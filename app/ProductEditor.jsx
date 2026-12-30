@@ -3,6 +3,7 @@ import React,{useState,useRef} from 'react'
 import {Package,FileDown,Wrench,Boxes,Wifi,Shirt,Car,Palette,Clock,Smartphone,CalendarDays,Ticket,Plus,X,Check,Trash2,Store} from 'lucide-react'
 import {kinds,fields,defaults,units,track,attributes,parseOptions} from './api/store/catalogue.js'
 import DigitalStudio from './DigitalStudio.jsx'
+import ModeStudio from './ModeStudio.jsx'
 const pics={Physique:Package,Numérique:FileDown,Service:Wrench,Pack:Boxes,Abonnement:Wifi,Variantes:Shirt,Location:Car,Personnalisable:Palette,'Sur commande':Clock,Recharge:Smartphone,Réservation:CalendarDays,Ticket}
 const steps=['Produit','Détails','Prix et stock','Publication']
 const money=n=>Number(n).toLocaleString('fr-FR')+' Ar'
@@ -41,6 +42,7 @@ export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,e
  // Boutique numérique en démo : on ouvre directement le Studio, sans
  // l'écran intermédiaire de choix du type (accessible depuis le Studio).
  const [studio,setStudio]=useState(!!demo&&!p.id&&initialKind==='Numérique')
+ const [modeStudio,setModeStudio]=useState(!!demo&&s.id==='mode'&&(!p.id||p.mode))
  const [v,set]=useState(()=>({name:'',cat:'',unit:modeUnit[initialKind]||'pièce',sku:createSku(s),qty:0,price:'',kind:initialKind,...p,...(p.unknown?{qty:''}:{}),options:{...defaults(initialKind),...(p.id&&p.kind==='Numérique'?{quota:'Stock de licences'}:{}),...p.options},parts:p.parts||[]}))
  const [rows,setRows]=useState([]),[sizes,sizesTo]=useState(''),[colors,colorsTo]=useState('')
  const k=v.kind,o=v.options,matrix=k==='Variantes'&&!p.id,watched=track(v)
@@ -104,6 +106,7 @@ export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,e
  onSave(payload)
  }catch(e){setWarn(e.message)}
  }
+ if(demo&&modeStudio)return <ModeStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setModeStudio(false):undefined}/>
  if(demo&&(studio||p.kind==='Numérique'))return <DigitalStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setStudio(false):undefined}/>
  const suppliers=s.contacts.filter(x=>x.type.startsWith('Fournisseur')).map(x=>[x.id,x.name])
  const categories=[...new Set([...s.products.map(x=>x.cat),...s.biz.categories.map(x=>x.name)])]

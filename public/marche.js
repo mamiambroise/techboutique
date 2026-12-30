@@ -253,6 +253,7 @@ const browse=()=>btn('reset','Parcourir le marché','primary')
 const coverTone9=p=>({vert:'#0c816d',bleu:'#2761bd',violet:'#6052cd',orange:'#c96a12',rose:'#c23a6b'}[p.digital?.cover]||'#0c816d')
 function artFor(p){
  if(!saving&&p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage)){const tone=coverTone9(p);return '<img loading="lazy" alt="Couverture de '+esc(p.name)+'" class="artwork fit8 cover9" style="background:'+tone+'" src="'+esc(p.digital.coverImage)+'">'}
+ if(p.mode?.photos?.[0]&&/^data:image\//.test(p.mode.photos[0]))return '<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.mode.photos[0])+'">'
  if(visual9(p))return visual9(p)
  if(!saving&&p.photos?.length)return '<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(p.photos[0])+'">'
  const n=p.name.toLowerCase(),i=/vidéoprojecteur/.test(n)?'Projector':/minibus|4×4/.test(n)?'Car':/salle/.test(n)?'Building2':/arche|décoration/.test(n)?'Flower2':/baskets/.test(n)?'Footprints':/polo|t-shirt|costume/.test(n)?'Shirt':p.kind==='Numérique'?'FileDown':p.kind==='Ticket'?'Ticket':p.kind==='Recharge'?'Smartphone':/caméra|camera/.test(n)?'Camera':/routeur|router/.test(n)?'Router':/écouteur|casque/.test(n)?'Headphones':/portable|ordinateur/.test(n)?'Laptop':/forfait|internet/.test(n)?'Wifi':/installation/.test(n)?'Wrench':/kit/.test(n)?'Boxes':/téléphone/.test(n)?'Smartphone':'Package'
@@ -260,10 +261,10 @@ function artFor(p){
  return '<div class="artwork" style="--tone:'+tone+'">'+icon(i)+'</div>'
 }
 const favBtn=p=>btn('heart',icon('Heart'),'fav '+(fav.includes(key(p))?'on':''),key(p),fav.includes(key(p))?'Retirer des favoris':'Ajouter aux favoris')
-function grid(a){return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
+function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
 const product=k=>d.catalog.find(x=>key(x)===k)
 function features(p){
- const group=p.series&&p.kind==='Variantes'?d.catalog.filter(x=>x.kind===p.kind&&x.sid===p.sid&&x.series===p.series):[]
+ const group=!p.mode&&p.series&&p.kind==='Variantes'?d.catalog.filter(x=>x.kind===p.kind&&x.sid===p.sid&&x.series===p.series):[]
  return (group.length>1?'<div class="chips">'+group.map(x=>btn('variant',esc(x.variant||x.name),'chip '+(key(x)===key(p)?'on':''),key(x))).join('')+'</div>':'')+
  (p.attributes||[]).map(([name,val])=>'<div class="between prop"><small>'+esc(name)+'</small><b>'+esc(val)+'</b></div>').join('')+
  (p.kind==='Location'?'<p>Ajustez la durée dans le panier et indiquez vos dates. La boutique les confirmera. La caution est séparée du prix de location.</p>':'')
@@ -306,11 +307,39 @@ function excerptReader9(){
  '<p>'+intro+'</p>'+
  body+btn('closeExcerpt','Fermer l’extrait','primary')+'</div></div>'
 }
+let modeChosen=''
+function modeDetail9(p){
+ if(!p.mode)return ''
+ const group=d.catalog.filter(x=>x.sid===p.sid&&x.series===p.series&&x.mode)
+ const sizes=[...new Set(group.map(x=>x.mode.size).filter(Boolean))]
+ const colors=[...new Set(group.map(x=>x.mode.color).filter(Boolean))]
+ const find=(size,color)=>group.find(x=>x.mode.size===size&&x.mode.color===color)
+ const sizeBtn=size=>{
+  const target=find(size,p.mode.color)||group.find(x=>x.mode.size===size&&x.inStock)||find(size,colors[0])
+  const anyStock=group.some(x=>x.mode.size===size&&x.inStock)
+  return btn('modeVariant',esc(size),'chip modeChip9 '+(p.mode.size===size&&modeChosen===p.series?'on':'')+(anyStock?'':' modeOut9'),target?key(target):'',anyStock?'Choisir '+(p.mode.template==='chaussures'?'pointure ':'taille ')+size:size+' épuisé')
+ }
+ const colorBtn=color=>{
+  const target=find(p.mode.size,color)||group.find(x=>x.mode.color===color&&x.inStock)||find(sizes[0],color)
+  const anyStock=group.some(x=>x.mode.color===color&&x.inStock)
+  return btn('modeVariant','<i class="modeDot9" style="background:'+esc(group.find(x=>x.mode.color===color)?.mode.colorHex||'#999')+'"></i>'+esc(color),'chip modeChip9 '+(p.mode.color===color&&modeChosen===p.series?'on':'')+(anyStock?'':' modeOut9'),target?key(target):'',anyStock?'Choisir couleur '+color:color+' épuisé')
+ }
+ const guide=p.mode.template==='chaussures'?[['36','22,5 cm'],['38','23,7 cm'],['40','25,0 cm'],['42','26,4 cm'],['44','27,7 cm']]:p.mode.template==='accessoire'?[['Unique','Convient à la plupart']]:[['S','84-88 cm'],['M','88-92 cm'],['L','92-96 cm'],['XL','96-100 cm']]
+ const low=p.inStock&&p.mode.stock>0&&p.mode.stock<=Math.max(2,p.mode.lowStock||0)
+ return '<div class="box stack modeBox9"><h2>'+(p.mode.template==='chaussures'?'Pointure et couleur':'Taille et couleur')+'</h2>'+
+ (p.mode.description?'<p>'+esc(p.mode.description)+'</p>':'')+
+ '<div><b>'+(p.mode.template==='chaussures'?'Pointure':'Taille')+'</b><div class="chips">'+sizes.map(sizeBtn).join('')+'</div></div>'+
+ '<div><b>Couleur</b><div class="chips">'+colors.map(colorBtn).join('')+'</div></div>'+
+ (modeChosen===p.series?'<p><b>Choisi : '+esc(p.variant||'')+'</b>'+(low?' · <span class="modeLow9">Plus que '+p.mode.stock+' !</span>':'')+'</p>':'<p><small>Choisissez '+(p.mode.template==='chaussures'?'votre pointure':'votre taille')+' et la couleur pour ajouter au panier. Les variantes épuisées sont grisées.</small></p>')+
+ '<details><summary>Guide des tailles</summary>'+guide.map(([a,b])=>'<div class="between prop"><small>'+esc(a)+'</small><b>'+esc(b)+'</b></div>').join('')+'</details>'+
+ '<p><small>'+esc([p.mode.delivery?.zones,p.mode.delivery?.pickup?'Retrait boutique possible':'',p.mode.delivery?.delay?'Délai '+p.mode.delivery.delay:'',p.mode.delivery?.exchange?'Échange de taille/pointure possible':''].filter(Boolean).join(' · '))+'</small></p></div>'
+}
+
 function detail(){
  const p=product(selected)
  if(!p)return emptyBox('Package','Article indisponible','',browse())
  const coverFrame=p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage)?'<div class="card coverCard9" style="background:'+coverTone9(p)+'">':'<div class="card">'
- return '<div class="box stack">'+coverFrame+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+digitalDetail9(p)+(p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
+ return '<div class="box stack">'+coverFrame+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:(p.mode?.photos||[]).slice(1)).map(x=>'<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8" src="'+esc(x)+'">').join('')+(saving||p.mode?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+modeDetail9(p)+digitalDetail9(p)+(p.mode&&modeChosen!==p.series?'<p><small>Choisissez d’abord '+(p.mode.template==='chaussures'?'pointure':'taille')+' et couleur ci-dessus.</small></p>':p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
 }
 const lines=()=>Object.entries(cart).filter(([k])=>product(k)).map(([k,qty])=>{let p=product(k);qty=Math.min(qty,qtyLimit9(p));let n=p.kind==='Location'?(periods[k]||1):1;return {pid:p.id,sid:p.sid,qty,periods:n,price:n*(p.bulkQty&&p.bulkPrice!=null&&qty>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price)}})
 const total=ls=>ls.reduce((t,l)=>t+l.qty*l.price,0)
@@ -355,7 +384,7 @@ function basket(){
  const sid=s.id,options=s.accounts||[]
  return '<section class="box stack"><h2>'+esc(s.name)+'</h2>'+items.map(l=>{
  let k=l.sid+'~'+l.pid,p=product(k)
- return '<div class="line stack"><div class="between"><label class="check8"><input type="checkbox" data-cart="'+esc(k)+'" '+(except.has(k)?'':'checked')+'>'+esc(p.name)+'</label>'+btn('remove',icon('Trash2'),'round danger',k,'Retirer du panier')+'</div>'+
+ return '<div class="line stack"><div class="between"><label class="check8"><input type="checkbox" data-cart="'+esc(k)+'" '+(except.has(k)?'':'checked')+'>'+esc(p.name)+(p.mode&&p.variant?'<small>'+esc(p.variant)+'</small>':'')+'</label>'+btn('remove',icon('Trash2'),'round danger',k,'Retirer du panier')+'</div>'+
  (p.kind==='Location'?'<div class="between"><small>Périodes de 1 '+esc(p.unit)+'</small><div class="row">'+btn('short',icon('Minus'),'round',k,'Réduire la durée')+l.periods+btn('long',icon('Plus'),'round',k,'Allonger la durée')+'</div></div><small>Nombre de biens</small>':'')+
  (qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small><b>'+priceLabel(l.price)+'</b></div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+'<b>'+priceLabel(l.qty*l.price)+'</b></div></div>')
  }).join('')+(!included.length?'<small>Aucun article sélectionné</small>':
@@ -532,7 +561,7 @@ async function handle(a,v,form){
 
  if(tabs.some(t=>t[0]===a)){if(a==='home')category=shop=search='';return go(a)}
  if(a==='reset'){category=shop=search='';return go('home')}
- if(a==='detail'){units=1;go(a,v);return}
+ if(a==='detail'){units=1;modeChosen='';go(a,v);return}
  if(a==='chat'){read9(v);thread=tab==='detail'?product(selected)?.name+' · ':'';go('chat',v);return}
  if(a==='print'){let panel=document.querySelector('section[data-order="'+CSS.escape(v)+'"]');panel.classList.add('print8');window.print();panel.classList.remove('print8');return}
  if(a==='coupon'){
@@ -549,6 +578,7 @@ async function handle(a,v,form){
  return
  }
  if(a==='variant'){units=1;selected=v;render();return}
+ if(a==='modeVariant'){if(!v)return;const p=product(v);if(!p?.inStock){toast('Variante épuisée, choisissez-en une autre');return}units=1;selected=v;modeChosen=p.series;render();return}
  if(a==='back'){backShop();return}
  if(a==='demo'||a==='demoLogin'||a==='demoGuest'){sort9=city9='';visualHits9=null;compare9=[];startDemo(a!=='demoGuest');return}
  if(a==='exit'){compare9=[];sort9=city9='';draft={};except.clear();contact='';

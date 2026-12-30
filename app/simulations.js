@@ -6,13 +6,14 @@ import {defaults} from './api/store/catalogue.js'
 import {today,plus} from './api/store/office.js'
 import {market,buyerAction} from './api/market/model.js'
 import {grantContents,publicDigital,licenceStock,formatFromContents,displayCategory} from './digital-studio.js'
+import {publicMode,modePlaceholder,colorHex,sizeLabel} from './mode-studio.js'
 const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
 const customer={userId:'demo_client',email:'mialy@demo.invalid'}
 const key='tb.shops.v9'
 const templates=[
  ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
  ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
- ['mode','Maison Soa','Antsirabe','Vêtements et chaussures par collection, taille, pointure et couleur.'],
+ ['mode','Mode boutique','Antsirabe','Vêtements, chaussures et accessoires mode : choisissez taille, pointure et couleur.'],
  ['techzone','TECHZONE','Fianarantsoa','Matériel, connexion Internet, installations et assistance.']
 ]
 export function makeData(){
@@ -54,13 +55,25 @@ export function makeData(){
  add('Visite de la salle','Réservation','Rendez-vous',0,6,{place:'Salle Ravinala',slot:plus(t,7)+'T10:00',minutes:30,down:0},{unit:'place'})
  }
  if(sid==='mode'){
- for(const [name,cat,family,material,price,sizes,colors] of [
- ['Polo Tsara','Polos','Vêtements','Coton',39000,['S','M','L'],['Marine','Blanc']],
- ['Baskets Tana','Baskets','Chaussures','Toile',89000,['38','39','40'],['Noir','Sable']]
- ])for(const [i,size] of sizes.entries())for(const [j,color] of colors.entries()){
- const variant=color+' · '+(family==='Chaussures'?'Pointure ':'Taille ')+size
- add(name+' · '+variant,'Variantes',cat,price+(i===2?2000:0),3+2*i+j,{family,material},{series:name,variant,unit:family==='Chaussures'?'paire':'pièce',limit:2})
+ const modeAdd=(name,template,audience,cat,material,price,sizes,colors,stockFn,desc)=>{
+  const family=template==='chaussures'?'Chaussures':'Vêtements'
+  const mode={template,audience,description:desc,material,
+   photos:[modePlaceholder(name,colorHex(colors[0]))],sizes,colors,lowStock:2,
+   delivery:{zones:'Centre-ville 3 000 Ar · Périphérie 6 000 Ar',delay:'24 à 48 h',pickup:true,exchange:true}}
+  for(const [i,size] of sizes.entries())for(const [j,color] of colors.entries()){
+   const variant=color+' · '+sizeLabel(template,size)
+   const id=add(name+' · '+variant,'Variantes',cat,price,stockFn(i,j),{family,material},
+    {series:name,variant,unit:template==='chaussures'?'paire':'pièce',limit:2})
+   const prod=s.products.find(x=>x.id===id);prod.mode=structuredClone(mode)
+  }
  }
+ modeAdd('Robe fleurie été','vetement','Femme','Robes','Viscose légère',65000,['S','M','L','XL'],['Rouge','Vert'],(i,j)=>i===1&&j===0?2:i===3&&j===1?0:4+i+j,'Robe fluide à fleurs, parfaite pour les journées ensoleillées. Échange de taille possible.')
+ modeAdd('Chemise homme lin','vetement','Homme','Chemises','Lin',55000,['M','L','XL','XXL'],['Blanc','Marine'],(i,j)=>3+i,'Chemise en lin respirante, coupe droite.')
+ modeAdd('Jean slim stretch','vetement','Mixte','Jeans','Denim stretch',72000,['S','M','L','XL'],['Marine','Noir'],(i,j)=>i===0&&j===1?0:5-i+j,'Jean slim confortable, légèrement élastique.')
+ modeAdd('Polo Tsara','vetement','Homme','Polos','Coton',39000,['S','M','L'],['Marine','Blanc'],(i,j)=>3+2*i+j,'Polo coton brodé, classique du quotidien.')
+ modeAdd('Baskets Tana','chaussures','Mixte','Baskets','Toile',89000,['38','39','40','41','42'],['Noir','Sable'],(i,j)=>i===2&&j===0?1:i===4?0:3+i,'Baskets toile légères, semelle confortable. Échange de pointure possible.')
+ modeAdd('Sandales cuir','chaussures','Femme','Sandales','Cuir',48000,['36','37','38','39','40'],['Marron','Noir'],(i,j)=>2+i+j,'Sandales en cuir véritable, fabriquées à Madagascar.')
+ modeAdd('Sac bandoulière','accessoire','Femme','Sacs','Similicuir',59000,['Unique'],['Noir','Beige','Rouge'],()=>6,'Sac bandoulière pratique, poche intérieure zippée.')
  add('T-shirt imprimé','Personnalisable','Impression',45000,0,{custom:'Taille, couleur, texte et motif',delay:3},{unit:'pièce'})
  add('Costume sur mesure','Sur commande','Cérémonie',250000,0,{origin:'Atelier local',delay:14,down:40},{unit:'pièce'})
  }
@@ -123,6 +136,11 @@ function attachDigital(s,a){
  const files=(prod.digital.contents||[]).filter(c=>c.type==='file'&&c.name)
  if(files.length)b.documents[prod.id]=files.map((c,i)=>({name:c.name,key:'studio-'+prod.id+'-'+c.id,size:c.size||0}))
 }
+function attachMode(s,a){
+ if(!a?.mode)return
+ for(const prod of s.products.filter(x=>x.series===a.series&&x.kind==='Variantes'))
+  prod.mode=structuredClone(a.mode)
+}
 function settleDigital(d){
  for(const s of d.shops)for(const o of s.orders){
   if(o.refunded||o.digitalSettled)continue
@@ -159,6 +177,7 @@ function enrichClient(d,payload){
    if(!(item.attributes||[]).some(([k])=>k==='Format ou support'))item.attributes=[...(item.attributes||[]),['Format ou support',fmt]]
    if(item.digital.licenceAvailable===0&&!(prod.digital.contents||[]).some(c=>c.type!=='licence'&&c.type!=='instructions'))item.inStock=false
   }
+  if(prod?.mode){item.mode=publicMode(prod);item.stock=prod.qty;item.name=prod.series||item.name}
  }
  for(const o of payload.orders){
   const s=d.shops.find(x=>x.id===o.sid),real=s?.orders.find(x=>x.id===o.id)
@@ -178,10 +197,10 @@ function data(){
  if(!memory)store(makeData())
  return structuredClone(memory)
 }
-export function reset(){store(makeData());try{localStorage.removeItem('tb.demoBag9');for(const k of Object.keys(localStorage))if(k.startsWith('tb.studioDraft.'))localStorage.removeItem(k)}catch{}}
+export function reset(){store(makeData());try{localStorage.removeItem('tb.demoBag9');for(const k of Object.keys(localStorage))if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.'))localStorage.removeItem(k)}catch{}}
 export function admin(a){
  let d=data()
- if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product')attachDigital(d.shops.find(x=>x.id===a.sid),a);settleDigital(d);store(d)}
+ if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a)}settleDigital(d);store(d)}
  return {...view(d,manager),demo:true}
 }
 export function client(auth,action){
@@ -216,7 +235,7 @@ export function asShop(sid){
  if(!templates.some(x=>x[0]===sid))throw Error('Compte inconnu')
  return a=>{
  const d=data(),s=d.shops.find(x=>x.id===sid),u={...manager,email:sid+'@demo.invalid',storeScope:sid}
- if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product')attachDigital(s,a);settleDigital(d);store(d)}
+ if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a)}settleDigital(d);store(d)}
  return {...view({...d,shops:[s]},u),demo:true}
  }
 }
