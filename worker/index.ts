@@ -1,9 +1,14 @@
 import handler from "vinext/server/fetch-handler";
+import { previewBlock } from "../lib/preview-guard.mjs";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 
 const worker = {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+    // Aperçu public en simulation uniquement : refuse les API réelles avant
+    // tout traitement, pour qu'aucun en-tête d'identité forgé ne soit honoré.
+    const blocked = previewBlock(request, env);
+    if (blocked) return blocked;
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
     // the auxiliary service binding are absent from production builds.
