@@ -3,7 +3,7 @@
 // réutilisable tel quel côté serveur en phase 2 (voir docs/produit-numerique-studio.md).
 
 export const TEMPLATES=[
- {id:'fichier',label:'Fichier à télécharger',recommended:true,desc:'Recommandé : vous téléversez vos fichiers (PDF, vidéo, Word…), accès contrôlé après paiement',cat:'Livres PDF',format:'PDF',contents:['file']},
+ {id:'fichier',label:'Fichier à télécharger',recommended:true,desc:'Recommandé : vous téléversez vos fichiers (PDF, vidéo, Word…), accès contrôlé après paiement',cat:'Produits numériques',format:'PDF',contents:['file']},
  {id:'formation',label:'Formation vidéo',desc:'Vidéos ou liens de cours en ligne',cat:'Cours vidéo',format:'Formation en ligne',contents:['video']},
  {id:'acces',label:'Accès par lien',desc:'Groupe privé, Drive, plateforme externe',cat:'Accès en ligne',format:'Autre',contents:['link']},
  {id:'pack',label:'Pack numérique',desc:'Plusieurs fichiers et liens dans un seul produit',cat:'Packs numériques',format:'Archive ZIP',contents:['file','link']},
@@ -46,6 +46,59 @@ export function isAcceptedFile(name){
 export function detectFileKind(name){
  const ext=String(name||'').split('.').at(-1)?.toLowerCase()
  return FILE_FORMATS.find(f=>f.ext.includes(ext))?.label||'Autre fichier'
+}
+export function formatSize(bytes){
+ const n=+bytes||0
+ if(!n)return ''
+ if(n<1024)return n+' o'
+ if(n<1e6)return Math.max(1,Math.round(n/1024))+' Ko'
+ return (n/1e6).toFixed(2).replace('.',',')+' Mo'
+}
+export const plural=(n,singular,pluralForm)=>n+' '+(n>1?pluralForm:singular)
+// Textes d'accès selon prix : un produit gratuit ne parle jamais de paiement.
+export function deliveryWording({free=false,delivery='automatique'}={}){
+ if(free)return 'Accès immédiat dès la commande gratuite, sans paiement'
+ return delivery==='automatique'?'Livraison automatique après paiement intégral confirmé':'Activation par la boutique après paiement'
+}
+export function visibilityWording(visibility,free=false){
+ if(visibility==='avant')return 'aperçu avant commande'
+ return free?'disponible dès la commande gratuite':'après paiement'
+}
+export function libraryWording(free=false){
+ return free?'Mes fichiers · dès la commande gratuite':'Mes fichiers · après paiement intégral'
+}
+// Format affiché : toujours déduit du fichier réel, jamais du modèle.
+const FORMAT_BY_KIND={'PDF':'PDF','Word':'Word','Excel':'Excel','PowerPoint':'PowerPoint','Vidéo MP4':'Vidéo','Audio':'Audio','Images':'Images','ZIP / archive':'Archive ZIP'}
+export function formatFromContents(contents,template){
+ const file=(contents||[]).find(c=>c.type==='file'&&c.name)
+ if(file)return FORMAT_BY_KIND[detectFileKind(file.name)]||'Autre'
+ const t=TEMPLATES.find(x=>x.id===template)
+ return t?.format||'Autre'
+}
+const CATEGORY_BY_KIND={'PDF':'Livres PDF','Word':'Documents','Excel':'Bureautique','PowerPoint':'Présentations','Vidéo MP4':'Cours vidéo','Audio':'Audio','Images':'Images','ZIP / archive':'Packs numériques'}
+export function categoryForFile(name){return CATEGORY_BY_KIND[detectFileKind(name)]||'Produits numériques'}
+// Un fichier numérique s'achète en un exemplaire : quantité limitée à 1
+// (les licences gardent la quantité, chaque exemplaire = une clé).
+export function quantityLimit(product){
+ if(product?.kind!=='Numérique')return 999
+ const contents=product.digital?.contents||[]
+ if(contents.some(c=>c.type==='licence'))return 999
+ return 1
+}
+const MOBILE_MONEY=['MVola','Orange Money','Airtel Money']
+export function preferredPaymentMethod(accounts,items){
+ const list=accounts||[]
+ const digital=(items||[]).some(l=>l.kind==='Numérique'||l.digital)
+ if(digital){
+  const mobile=list.find(a=>MOBILE_MONEY.includes(a.mode)&&a.number!==undefined||MOBILE_MONEY.includes(a.mode))
+  if(mobile)return mobile.id
+ }
+ return list[0]?.id||''
+}
+export function pendingAccessMessage(order){
+ const names=[...new Set((order?.lines||[]).map(l=>l.name).filter(Boolean))]
+ const label=names.length?'« '+names.join(' · ')+' »':'votre achat numérique'
+ return 'Votre achat '+label+' attend la confirmation du paiement par la boutique. Il apparaîtra ici dès le paiement intégral confirmé ; un acompte partiel ne donne pas encore accès.'
 }
 export const LINK_KINDS={
  drive:{label:'Lien Google Drive',protection:'Pratique, mais le client peut repartager le lien ; les permissions restent gérées dans Google Drive, pas dans TECHBOUTIQUE.',level:'Faible'},
@@ -144,8 +197,8 @@ export function validateStudio(d){
  const accessOk=d.access?.preset!=='perso'||((!d.access.days||+d.access.days>0)&&(!d.access.downloads||+d.access.downloads>0))
  const checks=[
   {key:'presentation',label:'Présentation',ok:!!txt(d.name)&&!!txt(d.cat),detail:txt(d.name)&&txt(d.cat)?'Nom et catégorie renseignés':'Indiquez le nom et la catégorie du produit.'},
-  {key:'contenu',label:'Contenu livré',ok:deliverable.length>0,detail:deliverable.length?deliverable.length+' contenu(s) prêt(s) à livrer':'Ajoutez au moins un contenu prêt : fichier, vidéo, lien ou licences disponibles.'},
-  ...(hasLicence?[{key:'licences',label:'Stock de licences',ok:stock.available>0,detail:stock.available?stock.available+' clé(s) disponible(s) sur '+stock.total:'Aucune clé disponible : importez des clés, une par ligne.'}]:[]),
+  {key:'contenu',label:'Contenu livré',ok:deliverable.length>0,detail:deliverable.length?plural(deliverable.length,'contenu prêt','contenus prêts')+' à livrer':'Ajoutez au moins un contenu prêt : fichier, vidéo, lien ou licences disponibles.'},
+  ...(hasLicence?[{key:'licences',label:'Stock de licences',ok:stock.available>0,detail:stock.available?plural(stock.available,'clé disponible','clés disponibles')+' sur '+stock.total:'Aucune clé disponible : importez des clés, une par ligne.'}]:[]),
   {key:'prix',label:'Prix et accès',ok:priceOk&&accessOk,detail:!priceOk?'Indiquez un prix en ariary, ou cochez Gratuit (0 Ar).':!accessOk?'Vérifiez la durée d’accès et la limite de téléchargements.':d.free?'Gratuit · 0 Ar':'Prix en ariary renseigné'},
   {key:'publication',label:'Publication',ok:d.delivery!=='automatique'||deliverable.length>0,detail:d.delivery==='automatique'?(deliverable.length?'Livraison automatique possible':'Livraison automatique impossible sans contenu : ajoutez un contenu ou choisissez la livraison manuelle.'):'Livraison manuelle par la boutique'}
  ]
@@ -164,8 +217,8 @@ export function productPayload(d,existing={}){
   visible:!!d.visible,freeLimit:d.free?1:existing.freeLimit||null,
   duration:d.access?.days?+d.access.days:null,
   options:{
-   format:t.format,
-   send:d.delivery==='automatique'?(hasLicence?'Code individuel':'Lien envoyé au client'):'Activation par la boutique',
+   format:formatFromContents(d.contents,d.template),
+   send:d.free?'Accès immédiat dès la commande gratuite':d.delivery==='automatique'?(hasLicence?'Code individuel':'Lien envoyé au client'):'Activation par la boutique',
    usage:existing.options?.usage||'Personnel',
    // Le stock réel est porté par les clés ; 'Illimitée' évite un double décompte
    // avec le stock générique tant que l'attribution serveur n'existe pas (phase 2).
@@ -244,9 +297,9 @@ export function publicDigital(product){
  if(!d)return null
  const stock=licenceStock(d.contents)
  return {
-  template:d.template,description:d.description||'',cover:d.cover||'',delivery:d.delivery,
+  template:d.template,description:d.description||'',cover:d.cover||'',delivery:d.delivery,format:formatFromContents(d.contents,d.template),
   access:d.access,licenceAvailable:licenceContents(d.contents).length?stock.available:null,
-  contents:(d.contents||[]).map(c=>({type:c.type,title:c.title||CONTENT_TYPES[c.type]?.label||c.type,visibility:c.visibility||'apres',
+  contents:(d.contents||[]).map(c=>({type:c.type,title:c.title||CONTENT_TYPES[c.type]?.label||c.type,visibility:c.visibility||'apres',...(c.type==='file'&&c.name?{fileKind:detectFileKind(c.name)}:{}),
    ...(c.visibility==='avant'&&c.type==='instructions'?{text:c.text}:{})}))
  }
 }

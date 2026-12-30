@@ -5,7 +5,7 @@ import {ensure} from './api/store/retail.js'
 import {defaults} from './api/store/catalogue.js'
 import {today,plus} from './api/store/office.js'
 import {market,buyerAction} from './api/market/model.js'
-import {grantContents,publicDigital,licenceStock} from './digital-studio.js'
+import {grantContents,publicDigital,licenceStock,formatFromContents} from './digital-studio.js'
 const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
 const customer={userId:'demo_client',email:'mialy@demo.invalid'}
 const key='tb.shops.v9'
@@ -153,6 +153,9 @@ function enrichClient(d,payload){
   const s=d.shops.find(x=>x.id===item.sid),prod=s?.products.find(p=>p.id===item.id)
   if(prod?.digital){
    item.digital=publicDigital(prod)
+   const fmt=formatFromContents(prod.digital.contents,prod.digital.template)
+   item.attributes=(item.attributes||[]).map(([k,v])=>k==='Format ou support'?[k,fmt]:[k,v])
+   if(!(item.attributes||[]).some(([k])=>k==='Format ou support'))item.attributes=[...(item.attributes||[]),['Format ou support',fmt]]
    if(item.digital.licenceAvailable===0&&!(prod.digital.contents||[]).some(c=>c.type!=='licence'&&c.type!=='instructions'))item.inStock=false
   }
  }
@@ -183,18 +186,23 @@ export function admin(a){
 export function client(auth,action){
  let d=data()
  if(action){
- if(action.op==='demoPartial'&&auth){
+ if((action.op==='demoPartial'||action.op==='demoPay')&&auth){
+ // Simulation uniquement : on joue déclaration client + vérification boutique,
+ // même si le moyen choisi est Espèces (sans numéro) ou si une preuve attend déjà.
  const s=d.shops.find(x=>x.id===action.sid),o=s.orders.find(x=>x.id===action.id&&x.user===customer.userId)
- if(!o||!o.method?.number||o.status!=='En attente'||o.total<=o.paid)throw Error('Commande non payable')
- const amount=Math.max(1,Math.floor((o.total-o.paid)/2))
- buyerAction(d,customer,{op:'proof',sid:s.id,id:o.id,ref:'SIMPART'+crypto.randomUUID(),amount,date:today(d)+'T10:00',method:o.method.id,token:crypto.randomUUID()})
- apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry:o.payments.at(-1).id,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})
- }else if(action.op==='demoPay'&&auth){
- const s=d.shops.find(x=>x.id===action.sid),o=s.orders.find(x=>x.id===action.id&&x.user===customer.userId)
- if(!o||!o.method?.number||o.status!=='En attente'||o.total<=o.paid)throw Error('Commande non payable')
- const amount=o.total-o.paid
- buyerAction(d,customer,{op:'proof',sid:s.id,id:o.id,ref:'SIM'+crypto.randomUUID(),amount,date:today(d)+'T10:00',method:o.method.id,token:crypto.randomUUID()})
- apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry:o.payments.at(-1).id,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})
+ if(!o||o.status!=='En attente'||o.total<=o.paid)throw Error('Commande non payable')
+ const b=ensure(s)
+ const account=(o.method?.number?o.method:null)||(b.accounts||[]).find(x=>x.active&&x.number)
+ if(!account)throw Error('Aucun compte de démonstration disponible')
+ const target=action.op==='demoPay'?o.total:o.paid+Math.max(1,Math.floor((o.total-o.paid)/2))
+ const verify=(entry,amount)=>apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})
+ const pendingEntry=(o.payments||[]).find(x=>x.state==='À vérifier')
+ if(pendingEntry)verify(pendingEntry.id,pendingEntry.amount)
+ if(o.paid<target){
+  const amount=target-o.paid
+  buyerAction(d,customer,{op:'proof',sid:s.id,id:o.id,ref:'SIM'+crypto.randomUUID(),amount,date:today(d)+'T10:00',method:account.id,token:crypto.randomUUID()})
+  verify(o.payments.at(-1).id,amount)
+ }
  }else buyerAction(d,auth?customer:null,{...action,token:crypto.randomUUID()})
  settleDigital(d)
  store(d)

@@ -1,6 +1,6 @@
 // Tests du Studio produit numérique (phase 1, simulation).
 import assert from 'node:assert'
-import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,FILE_ACCEPT,isAcceptedFile,TEMPLATES} from './app/digital-studio.js'
+import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,FILE_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage} from './app/digital-studio.js'
 import {reset,asShop,client} from './app/simulations.js'
 
 // 1. Publication bloquée : livraison automatique sans contenu prêt.
@@ -234,5 +234,67 @@ import {reset,asShop,client} from './app/simulations.js'
  const freeOrder=view.orders.find(o=>o.lines.some(l=>l.pid===freeItem.id))
  assert.ok(freeOrder.digitalGrants?.some(g=>g.type==='file'&&g.name==='guide.docx'),
   'gratuit 0 Ar : accès immédiat dès la commande')
+}
+// 12. Corrections du test navigateur réel : gratuit sans texte de paiement,
+// format/catégorie depuis le fichier réel, quantité numérique, paiement
+// présélectionné, message d'attente, pluriels et tailles.
+{
+ assert.ok(!deliveryWording({free:true}).includes('paiement intégral'))
+ assert.ok(deliveryWording({free:true}).includes('sans paiement'))
+ assert.ok(deliveryWording({free:false}).includes('paiement intégral'))
+ assert.equal(visibilityWording('apres',true),'disponible dès la commande gratuite')
+ assert.equal(visibilityWording('apres',false),'après paiement')
+ assert.ok(!libraryWording(true).includes('paiement intégral'))
+ // Format et catégorie déduits du fichier, pas du modèle.
+ const word=emptyDraft('fichier')
+ word.contents[0].name='guide-entrepreneuriat.docx'
+ assert.equal(formatFromContents(word.contents,'fichier'),'Word')
+ assert.equal(categoryForFile('guide.docx'),'Documents')
+ assert.equal(categoryForFile('livre.pdf'),'Livres PDF')
+ assert.notEqual(emptyDraft('fichier').cat,'Livres PDF','catégorie par défaut neutre')
+ word.name='Guide Word';word.cat=categoryForFile('guide.docx');word.free=true;word.price=0
+ const payload=productPayload(word,{})
+ assert.equal(payload.options.format,'Word','fiche : Format Word, pas PDF')
+ assert.ok(payload.options.send.includes('gratuite'))
+ // Quantité : fichier numérique = 1, licence et physique libres.
+ assert.equal(quantityLimit({kind:'Numérique',digital:{contents:[{type:'file'}]}}),1)
+ assert.equal(quantityLimit({kind:'Numérique',digital:{contents:[{type:'licence'}]}}),999)
+ assert.equal(quantityLimit({kind:'Physique'}),999)
+ // Paiement présélectionné : mobile money pour le numérique, espèces sinon.
+ const accounts=[{id:'cash',mode:'Espèces'},{id:'mvola',mode:'MVola'},{id:'orange',mode:'Orange Money'}]
+ assert.equal(preferredPaymentMethod(accounts,[{kind:'Numérique'}]),'mvola')
+ assert.equal(preferredPaymentMethod(accounts,[{kind:'Physique'}]),'cash')
+ // Message d'attente explicite et pluriels/tailles.
+ const msg=pendingAccessMessage({lines:[{name:'Esprit d’entrepreneuriat'}]})
+ assert.ok(msg.includes('attend la confirmation du paiement'))
+ assert.equal(plural(1,'contenu','contenus'),'1 contenu')
+ assert.equal(plural(2,'contenu','contenus'),'2 contenus')
+ assert.equal(formatSize(512),'512 o')
+ assert.equal(formatSize(240000),'234 Ko')
+ assert.equal(formatSize(2400000),'2,40 Mo')
+ assert.equal(formatSize(0),'')
+ // Boutons simulation même avec Espèces choisi au panier.
+ reset()
+ const admin=asShop('numerique')
+ const paid=emptyDraft('fichier')
+ paid.name='Livre Espèces Test';paid.cat='Livres PDF';paid.price=15000;paid.sku='NUM-ESPECES'
+ paid.contents[0].name='livre.pdf';paid.contents[0].title='Livre'
+ admin({...productPayload(paid,{}),op:'product',sid:'numerique'})
+ let view=client(true)
+ const item=view.catalog.find(p=>p.name==='Livre Espèces Test')
+ assert.equal(item.attributes.find(([k])=>k==='Format ou support')?.[1],'PDF')
+ view=client(true,{op:'order',sid:'numerique',note:'Mialy · simulation',
+  lines:[{sid:'numerique',pid:item.id,qty:1,price:item.price}],
+  checkout:[{sid:'numerique',method:'cash'}]})
+ let order=view.orders.find(o=>o.lines.some(l=>l.pid===item.id))
+ assert.ok(order,'commande espèces créée')
+ view=client(true,{op:'demoPartial',sid:'numerique',id:order.id})
+ order=view.orders.find(o=>o.id===order.id)
+ assert.ok(order.paid>0&&order.paid<order.total&&!order.digitalGrants?.length,
+  'acompte simulé possible même en espèces, sans accès')
+ view=client(true,{op:'demoPay',sid:'numerique',id:order.id})
+ order=view.orders.find(o=>o.id===order.id)
+ assert.ok(order.digitalGrants?.some(g=>g.type==='file'),
+  'paiement simulé complet même en espèces : accès ouvert')
 }
 console.log('OK • Studio produit numérique : validation, licences, accès, brouillon, parcours simulation complet')

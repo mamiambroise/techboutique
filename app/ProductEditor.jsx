@@ -27,10 +27,21 @@ const partsAllowed=(p,x)=>p.id!==x.id&&!p.unknown&&!['Pack','Ticket','Réservati
 const choices=(raw)=>[...new Set(raw.split(',').map(s=>s.trim()).filter(Boolean))]
 const createSku=(s,offset=0)=>'REF-'+String(s.products.length+1+offset).padStart(4,'0')
 function inputType(t){return ['number','percent','money'].includes(t)?'number':t}
+// Type présélectionné selon la boutique : une boutique numérique ne doit pas
+// ouvrir sur « Produit physique ». On prend le type majoritaire du catalogue.
+function shopKind(s){
+ const counts={}
+ for(const x of s.products||[])counts[x.kind]=(counts[x.kind]||0)+1
+ const top=Object.entries(counts).sort((a,b)=>b[1]-a[1])[0]
+ return top?top[0]:'Physique'
+}
 export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,error}){
  const [step,setStep]=useState(0),[warn,setWarn]=useState(''),panel=useRef(null)
- const [studio,setStudio]=useState(false)
- const [v,set]=useState(()=>({name:'',cat:'',unit:'pièce',sku:createSku(s),qty:0,price:'',kind:'Physique',...p,...(p.unknown?{qty:''}:{}),options:{...defaults(p.kind||'Physique'),...(p.id&&p.kind==='Numérique'?{quota:'Stock de licences'}:{}),...p.options},parts:p.parts||[]}))
+ const initialKind=p.kind||shopKind(s)
+ // Boutique numérique en démo : on ouvre directement le Studio, sans
+ // l'écran intermédiaire de choix du type (accessible depuis le Studio).
+ const [studio,setStudio]=useState(!!demo&&!p.id&&initialKind==='Numérique')
+ const [v,set]=useState(()=>({name:'',cat:'',unit:modeUnit[initialKind]||'pièce',sku:createSku(s),qty:0,price:'',kind:initialKind,...p,...(p.unknown?{qty:''}:{}),options:{...defaults(initialKind),...(p.id&&p.kind==='Numérique'?{quota:'Stock de licences'}:{}),...p.options},parts:p.parts||[]}))
  const [rows,setRows]=useState([]),[sizes,sizesTo]=useState(''),[colors,colorsTo]=useState('')
  const k=v.kind,o=v.options,matrix=k==='Variantes'&&!p.id,watched=track(v)
  const count=matrix?rows.length:1
@@ -93,7 +104,7 @@ export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,e
  onSave(payload)
  }catch(e){setWarn(e.message)}
  }
- if(demo&&(studio||p.kind==='Numérique'))return <DigitalStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error}/>
+ if(demo&&(studio||p.kind==='Numérique'))return <DigitalStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setStudio(false):undefined}/>
  const suppliers=s.contacts.filter(x=>x.type.startsWith('Fournisseur')).map(x=>[x.id,x.name])
  const categories=[...new Set([...s.products.map(x=>x.cat),...s.biz.categories.map(x=>x.name)])]
  const sizeName=({'Chaussures':'Pointures','Vêtements':'Tailles','Électronique':'Capacités'})[o.family]||'Options'

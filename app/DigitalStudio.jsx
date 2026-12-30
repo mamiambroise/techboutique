@@ -1,7 +1,7 @@
 'use client'
 import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {FileDown,PlayCircle,KeyRound,Link2,Boxes,Plus,X,Check,Trash2,Copy,ShieldCheck,Clock,Download,Store,Smartphone,Save,ArrowUp,ArrowDown,Star} from 'lucide-react'
-import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,detectFileKind,isAcceptedFile,LINK_KINDS,detectLinkKind,moveContent} from './digital-studio.js'
+import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,detectFileKind,isAcceptedFile,LINK_KINDS,detectLinkKind,moveContent,formatSize,plural,deliveryWording,visibilityWording,libraryWording,categoryForFile,TEMPLATES as _T} from './digital-studio.js'
 
 const money=n=>Number(n||0).toLocaleString('fr-FR')+' Ar'
 const templateIcons={fichier:FileDown,formation:PlayCircle,licence:KeyRound,acces:Link2,pack:Boxes}
@@ -9,7 +9,7 @@ const contentIcons={file:FileDown,video:PlayCircle,link:Link2,licence:KeyRound,i
 const covers=[['vert','Vert'],['bleu','Bleu'],['violet','Violet'],['orange','Orange'],['rose','Rose']]
 const steps=['Présentation','Contenu livré','Prix et accès','Aperçu client','Vérification']
 
-export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}){
+export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,onOtherTypes}){
  const isNew=!p.id
  const storageKey=draftKey(s.id)+(isNew?'':'-'+p.id)
  const [phase,setPhase]=useState(isNew?'template':'steps')
@@ -24,6 +24,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
   return isNew?emptyDraft('fichier'):draftFromProduct(p)
  })
  const panel=useRef(null)
+ const fileInputs=useRef({})
  const check=useMemo(()=>validateStudio(d),[d])
  const stock=licenceStock(d.contents)
 
@@ -88,8 +89,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
    <button type="button" className="ghost" aria-label="Descendre ce contenu" onClick={()=>patch({contents:moveContent(d.contents,c.id,1)})}><ArrowDown size={15}/></button>
    <button type="button" className="ghost" aria-label="Retirer ce contenu" onClick={()=>removeContent(c.id)}><Trash2 size={16}/></button></span></div>
    {c.type==='file'&&<>
-    <label>Choisir le fichier sur cet appareil (plusieurs fichiers possibles)
-     <input type="file" multiple onChange={e=>{
+    <input ref={el=>{fileInputs.current[c.id]=el}} type="file" multiple hidden aria-label="Choisir un fichier sur cet appareil" onChange={e=>{
       const picked=[...(e.target.files||[])];e.target.value=''
       if(!picked.length)return
       const files=picked.filter(f=>isAcceptedFile(f.name))
@@ -98,12 +98,16 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
       if(!files.length)return
       const label=f=>f.name.replace(/\.[^.]+$/,'')
       const [first,...rest]=files
-      patch({name:d.name||label(first),contents:d.contents.flatMap(x=>x.id===c.id?
+      const templateCat=_T.find(t=>t.id===d.template)?.cat
+      patch({name:d.name||label(first),
+       cat:(!d.cat||d.cat===templateCat||d.cat==='Livres PDF')?categoryForFile(first.name):d.cat,
+       contents:d.contents.flatMap(x=>x.id===c.id?
        [{...x,name:first.name,size:first.size,title:x.title&&x.title!==x.name?x.title:label(first)},
         ...rest.map(f=>({...emptyContent('file'),name:f.name,size:f.size,title:label(f)}))]:[x])})
-     }}/></label>
-    <small>PDF, Word, Excel, PowerPoint, vidéo, audio, images, ZIP… En simulation, seuls le nom, le type et la taille sont enregistrés : aucun envoi réel.</small>
-    {!!c.name&&<p><b>{c.name}</b><small> · {detectFileKind(c.name)}{c.size?' · '+(c.size/1e6).toFixed(2)+' Mo':''}</small></p>}
+     }}/>
+    <button type="button" onClick={()=>fileInputs.current[c.id]?.click()}><FileDown size={16}/> {c.name?'Changer de fichier ou en ajouter':'Choisir un fichier sur cet appareil'}</button>
+    <small>PDF, Word, Excel, PowerPoint, vidéo, audio, images, ZIP… Plusieurs fichiers possibles. En simulation, seuls le nom, le type et la taille sont enregistrés : aucun envoi réel.</small>
+    {!!c.name&&<p><b>{c.name}</b><small> · {detectFileKind(c.name)}{c.size?' · '+formatSize(c.size):''}</small></p>}
    </>}
    {(c.type==='video'||c.type==='link')&&<>
     {field(c.type==='video'?'Lien de la vidéo ou du cours':'Lien externe',
@@ -117,7 +121,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
     <div className="duo">
      {field('Titre vu par le client',<input value={c.title} placeholder={meta.label} onChange={e=>patchContent(c.id,{title:e.target.value})}/>)}
      {field('Visibilité',<select value={c.visibility} onChange={e=>patchContent(c.id,{visibility:e.target.value})}>
-      <option value="apres">Après paiement</option><option value="avant">Avant paiement (aperçu)</option></select>)}
+      <option value="apres">{d.free?'Dès la commande gratuite':'Après paiement'}</option><option value="avant">Avant commande (aperçu)</option></select>)}
     </div>
     {(c.type==='video'||c.type==='link')&&field('Type de lien',<select value={c.linkKind||detectLinkKind(c.url)} onChange={e=>patchContent(c.id,{linkKind:e.target.value})}>
      {Object.entries(LINK_KINDS).map(([id,k])=><option key={id} value={id}>{k.label}</option>)}</select>)}
@@ -142,13 +146,13 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
   const fakeOrder={id:'apercu',lines:[{pid:fakeProduct.id,qty:1}],digitalGrants:[]}
   const {grants}=grantContents(fakeProduct,fakeOrder)
   return <div className="studioPreview">
-   <small>Mes fichiers · après paiement intégral</small>
+   <small>{libraryWording(d.free)}</small>
    <h3>{d.name||'Nom du produit'}</h3>
    {grants.length?grants.map(g=>{
     const state=accessState(g)
     return <div className="row" key={g.id}><div><strong>{g.title}</strong>
      <small>{g.type==='licence'?(g.licences?.length?'Licence : '+g.licences[0]:'Licence en attente de stock'):g.type==='instructions'?g.text:g.name||g.url||CONTENT_TYPES[g.type].label}</small>
-     <small>{state.expiresAt?'Expire le '+new Date(state.expiresAt).toLocaleDateString('fr-FR'):'Accès sans expiration'}{state.downloadsLeft!=null?' · '+state.downloadsLeft+' téléchargement(s) restant(s)':''}</small></div>
+     <small>{state.expiresAt?'Expire le '+new Date(state.expiresAt).toLocaleDateString('fr-FR'):'Accès sans expiration'}{state.downloadsLeft!=null?' · '+state.downloadsLeft+' '+(state.downloadsLeft>1?'téléchargements restants':'téléchargement restant'):''}</small></div>
      <span className="chip">{g.type==='file'?'Télécharger':g.type==='licence'?'Copier':'Ouvrir'}</span></div>
    }):<p>Aucun contenu prêt pour le moment : ajoutez un contenu à l’étape 2.</p>}
   </div>
@@ -167,12 +171,13 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
    {phase==='template'&&<>
     <h3>Qu’est-ce que le client reçoit ?</h3>
     <p>Choisissez un modèle : le Studio prépare les bons contenus, vous pourrez tout ajuster ensuite.</p>
-    <p className="studioProtect"><Star size={15}/> Notre recommandation : téléversez vos fichiers (PDF, vidéo, Word…) directement dans TECHBOUTIQUE — fichier privé, accès contrôlé après paiement. Les liens externes sont pratiques, mais le client peut les repartager.</p>
+    <p className="studioProtect"><Star size={15}/> Notre recommandation : téléversez vos fichiers (PDF, vidéo, Word…) directement dans TECHBOUTIQUE — fichier privé, accès contrôlé après paiement confirmé (ou dès la commande si le produit est gratuit). Les liens externes sont pratiques, mais le client peut les repartager.</p>
     <div className="kindGrid studioTemplates">{TEMPLATES.map(t=>{
      const Icon=templateIcons[t.id]
      return <button type="button" key={t.id} aria-pressed={d.template===t.id} onClick={()=>chooseTemplate(t.id)}>
       <span className="pict"><Icon size={20}/></span><span>{t.label}{t.recommended?' ★':''}<small>{t.desc}</small></span></button>
     })}</div>
+    {onOtherTypes&&<p><button type="button" className="link" onClick={onOtherTypes}>Créer un autre type de produit (physique, service, location…)</button></p>}
    </>}
    {phase==='steps'&&step===0&&<>
     <div className="duo">{text('name','Nom du produit',{required:true,placeholder:'Ex. Formation photo sur mobile'})}
@@ -200,7 +205,8 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
     <h3>Prix et accès</h3>
     <label className="check"><input type="checkbox" checked={!!d.free} onChange={e=>patch({free:e.target.checked,price:e.target.checked?0:d.price})}/>Offrir gratuitement · 0 Ar</label>
     {!d.free&&field('Prix public (Ar)',<input type="number" min="0" step="1" value={d.price} onChange={e=>patch({price:e.target.value})}/>)}
-    {field('Livraison',<select value={d.delivery} onChange={e=>patch({delivery:e.target.value})}>
+    {d.free?<p className="studioProtect"><Check size={15}/> Produit gratuit : {deliveryWording({free:true})}. Aucun paiement, aucune preuve à vérifier.</p>
+    :field('Livraison',<select value={d.delivery} onChange={e=>patch({delivery:e.target.value})}>
      <option value="automatique">Automatique après paiement intégral confirmé</option>
      <option value="manuelle">Manuelle : la boutique active l’accès</option></select>,
      'Une preuve de paiement du client ne confirme jamais automatiquement le paiement : la boutique vérifie.')}
@@ -217,8 +223,8 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
    {phase==='steps'&&step===3&&<>
     <h3>Ce que voit le client</h3>
     <div className="duo studioPreviews"><div><small>Fiche dans le marché</small>{previewCard()}</div>
-    <div><small>Après paiement</small>{libraryPreview()}</div></div>
-    <p>Le test réel se fait après publication : ouvrez le compte Client Mialy, commandez ce produit, simulez le paiement, puis vérifiez « Mes fichiers ».</p>
+    <div><small>{d.free?'Dès la commande gratuite':'Après paiement'}</small>{libraryPreview()}</div></div>
+    <p>Le test réel se fait après publication : ouvrez le compte Client Mialy, commandez ce produit{d.free?', l’accès est immédiat':', simulez le paiement'}, puis vérifiez « Mes fichiers ».</p>
     <a className="testShop" href={'/marche?demo=1&boutique='+s.id} target="_blank" rel="noreferrer"><Smartphone size={16}/> Ouvrir le compte Client Mialy</a>
    </>}
    {phase==='steps'&&step===4&&<>
@@ -249,7 +255,7 @@ function LicenceBox({c,patchContent}){
  const stock=licenceStock([c])
  const pct=stock.total?Math.round(100*stock.available/stock.total):0
  return <div>
-  <p>Stock : <b>{stock.available} disponible(s)</b> sur {stock.total} · {stock.assigned} attribuée(s)</p>
+  <p>Stock : <b>{plural(stock.available,'disponible','disponibles')}</b> sur {stock.total} · {plural(stock.assigned,'attribuée','attribuées')}</p>
   <progress value={pct} max="100" aria-label="Stock de licences disponible"/>
   <label>Importer des clés, une par ligne
    <textarea rows={3} value={text} placeholder={'DEMO-AAAA-1111\nDEMO-BBBB-2222'} onChange={e=>setText(e.target.value)}/></label>
@@ -261,6 +267,6 @@ function LicenceBox({c,patchContent}){
   {!!(c.keys||[]).length&&<div className="studioKeys">{c.keys.slice(0,20).map(k=>
    <div className="row" key={k.code}><span>{k.code}</span><span className="chip">{k.status}</span>
    {k.status==='disponible'&&<button type="button" className="link" onClick={()=>patchContent(c.id,{keys:c.keys.filter(x=>x.code!==k.code)})}>Retirer</button>}</div>)}
-   {c.keys.length>20&&<small>… et {c.keys.length-20} autre(s) clé(s)</small>}</div>}
+   {c.keys.length>20&&<small>… et {plural(c.keys.length-20,'autre clé','autres clés')}</small>}</div>}
  </div>
 }

@@ -145,29 +145,42 @@ function download9(blob,name){
  const url=URL.createObjectURL(blob),a=document.createElement('a')
  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
-function grantCard9(o,g){
+function grantCard9(o,g,fileIndex){
  const labels={file:'Fichier',video:'Vidéo / formation',link:'Lien externe',licence:'Licence',instructions:'Instructions'}
  const expires=g.access?.days?new Date(new Date(g.grantedAt).getTime()+g.access.days*86400000):null
  const expired=expires&&Date.now()>expires.getTime()
  const left=g.access?.downloads==null?null:Math.max(0,g.access.downloads-(g.downloadsUsed||0))
+ const ext=g.type==='file'?(g.name||'').split('.').at(-1).toUpperCase():(labels[g.type]||g.type).slice(0,4).toUpperCase()
  let body=''
  if(g.type==='licence')body=g.licences?.length?g.licences.map(code=>'<div class="between"><code>'+esc(code)+'</code>'+btn('copyLicence','Copier','alt',code)+'</div>').join(''):'<small>Licence en attente : stock épuisé, contactez la boutique.</small>'
  else if(g.type==='instructions')body='<p>'+esc(g.text||'')+'</p>'
  else if(g.type==='video'||g.type==='link')body=expired?'<small>Accès expiré.</small>':'<a class="alt" target="_blank" rel="noopener" href="'+esc(g.url||'#')+'">Ouvrir</a>'
- else if(g.type==='file')body='<small>'+esc(g.name||'')+(demo?' · exemple de démonstration':'')+'</small>'
- return '<div class="file9"><b>'+esc((labels[g.type]||g.type).slice(0,4).toUpperCase())+'</b><span>'+esc(g.title)+'<small>'+esc(labels[g.type]||g.type)+' · '+(expired?'Expiré':expires?'Expire le '+expires.toLocaleDateString('fr-FR'):'Accès sans expiration')+(left!=null?' · '+left+' téléchargement(s) restant(s)':'')+'</small>'+body+'</span></div>'
+ const meta=[labels[g.type]||g.type,g.type==='file'&&g.name&&g.name!==g.title?g.name:'',g.size?size9(g.size):'',demo&&g.type==='file'?'exemple de démonstration':'',expired?'Expiré':expires?'Expire le '+expires.toLocaleDateString('fr-FR'):'Accès sans expiration',left!=null?plural9(left,'téléchargement restant','téléchargements restants'):''].filter(Boolean).join(' · ')
+ const action=g.type==='file'&&fileIndex!=null&&!expired?btn('download',icon('FileDown')+' Télécharger','alt',o.id+'~'+fileIndex):''
+ return '<div class="file9"><b>'+esc(ext)+'</b><span>'+esc(g.title)+'<small>'+esc(meta)+'</small>'+body+action+'</span></div>'
 }
 function library9(){
  if(!d.client)return invite()
  const orders=d.orders.filter(x=>x.files?.length||x.digitalGrants?.length)
  const pending=d.orders.filter(x=>x.digitalPending)
- return (pending.length?'<section class="box stack"><h2>Accès en attente</h2><p>Vos contenus numériques apparaîtront ici dès le paiement intégral confirmé par la boutique. Un acompte partiel ne donne pas encore accès.</p></section>':'')+
- (orders.length?orders.map(o=>'<section class="box stack"><small>'+esc(o.shop)+' · '+esc(o.date)+'</small><div class="success9">'+icon('CircleCheck')+(o.total?'Paiement confirmé':'Achat gratuit')+' · '+((o.files?.length||0)+(o.digitalGrants?.filter(g=>g.type!=='file').length||0))+' contenu(s)</div><h2>'+esc([...new Set([...(o.files||[]).map(f=>f.title),...(o.digitalGrants||[]).map(g=>g.title)])].join(' · '))+'</h2>'+
- (o.digitalGrants||[]).map(g=>grantCard9(o,g)).join('')+
- (o.files||[]).map(f=>{
- const ext=f.name.split('.').at(-1).toUpperCase(),k=o.id+'~'+f.index
- return '<div class="file9"><b>'+esc(ext)+'</b><span>'+esc(f.name)+'<small>'+(demo?'Exemple de démonstration':f.size?(f.size/1e6).toFixed(2)+' Mo':'')+(o.downloads?.[f.index]?' · Téléchargement demandé':'')+'</small></span>'+btn('download',icon('FileDown'),'round',k,'Télécharger '+f.name)+'</div>'
- }).join('')+(o.files?.length>1&&o.files.reduce((n,f)=>n+f.size,0)<60000000?btn('zip',icon('FileDown')+' Tout télécharger (.zip)','primary',o.id):'')+btn('chat','Contacter la boutique','alt',o.sid)+'</section>').join(''):emptyBox('FileDown','Votre bibliothèque','Vos fichiers seront disponibles dès le paiement intégral. Les articles numériques gratuits sont accessibles dès la commande.',demo?btn('shop','Découvrir Kanto Digital','primary','numerique'):browse()))
+ const pendingHtml=pending.length?'<section class="box stack"><h2>Accès en attente</h2>'+pending.map(o=>{
+  const names=[...new Set(o.lines.map(l=>l.name).filter(Boolean))]
+  return '<p>Votre achat '+(names.length?'« '+esc(names.join(' · '))+' » ':'')+'attend la confirmation du paiement par la boutique. Il apparaîtra ici dès le paiement intégral confirmé ; un acompte partiel ne donne pas encore accès.</p>'
+ }).join('')+(demo?'<small>Simulation : utilisez « Simuler un paiement réussi » dans Achats pour tester l’accès.</small>':'')+'</section>':''
+ if(!orders.length)return pendingHtml||emptyBox('FileDown','Votre bibliothèque','Vos fichiers seront disponibles dès le paiement intégral confirmé. Les articles numériques gratuits sont accessibles dès la commande.',demo?btn('shop','Découvrir Kanto Digital','primary','numerique'):browse())
+ return pendingHtml+orders.map(o=>{
+  const grants=o.digitalGrants||[]
+  const grantNames=new Set(grants.filter(g=>g.type==='file').map(g=>g.name))
+  const extraFiles=(o.files||[]).map((f,index)=>({f,index})).filter(({f})=>!grantNames.has(f.name))
+  const count=grants.length+extraFiles.length
+  const title=[...new Set([...grants.map(g=>g.title),...extraFiles.map(({f})=>f.title||f.name)])].join(' · ')
+  return '<section class="box stack"><small>'+esc(o.shop)+' · '+esc(o.date)+'</small><div class="success9">'+icon('CircleCheck')+(o.total?'Paiement confirmé':'Achat gratuit')+' · '+plural9(count,'contenu','contenus')+'</div><h2>'+esc(title)+'</h2>'+
+  grants.map(g=>grantCard9(o,g,g.type==='file'?(o.files||[]).findIndex(f=>f.name===g.name):null)).join('')+
+  extraFiles.map(({f,index})=>{
+   const ext=f.name.split('.').at(-1).toUpperCase(),k=o.id+'~'+index
+   return '<div class="file9"><b>'+esc(ext)+'</b><span>'+esc(f.name)+'<small>'+esc([demo?'Exemple de démonstration':'',size9(f.size),o.downloads?.[index]?'Téléchargement demandé':''].filter(Boolean).join(' · '))+'</small></span>'+btn('download',icon('FileDown'),'round',k,'Télécharger '+f.name)+'</div>'
+  }).join('')+((o.files?.length>1&&o.files.reduce((n,f)=>n+f.size,0)<60000000)?btn('zip',icon('FileDown')+' Tout télécharger (.zip)','primary',o.id):'')+btn('chat','Contacter la boutique','alt',o.sid)+'</section>'
+ }).join('')
 }
 function alerts9(){
  let a=list9('watch').map(x=>({...x,p:product(x.k)})).filter(x=>x.p)
@@ -251,11 +264,13 @@ function features(p){
 function digitalDetail9(p){
  if(!p.digital)return ''
  const labels={file:'Fichier à télécharger',video:'Formation vidéo',link:'Accès par lien',licence:'Clé de licence',instructions:'Instructions'}
- const access=p.digital.access?.days?'Accès '+p.digital.access.days+' jours':p.digital.access?.downloads?p.digital.access.downloads+' téléchargements':'Accès à vie'
+ const free=+p.price===0
+ const access=p.digital.access?.days?'Accès '+p.digital.access.days+' jours':p.digital.access?.downloads?plural9(p.digital.access.downloads,'téléchargement','téléchargements'):'Accès à vie'
+ const delivery=free?'Accès immédiat dès la commande gratuite, sans paiement':p.digital.delivery==='automatique'?'Livraison automatique après paiement intégral confirmé':'Activation par la boutique après paiement'
  return '<div class="box stack"><h2>Contenu numérique</h2>'+(p.digital.description?'<p>'+esc(p.digital.description)+'</p>':'')+
- '<p>'+esc(access)+' · '+(p.digital.delivery==='automatique'?'Livraison automatique après paiement intégral confirmé':'Activation par la boutique après paiement')+'</p>'+
- (p.digital.contents||[]).map(c=>'<div class="between prop"><small>'+esc(labels[c.type]||c.type)+'</small><b>'+esc(c.title)+(c.visibility==='avant'?' · aperçu':' · après paiement')+'</b>'+(c.text?'<p>'+esc(c.text)+'</p>':'')+'</div>').join('')+
- (p.digital.licenceAvailable!=null?'<small>'+p.digital.licenceAvailable+' licence(s) disponible(s)</small>':'')+'</div>'
+ '<p>'+esc(access)+' · '+esc(delivery)+'</p>'+
+ (p.digital.contents||[]).map(c=>'<div class="between prop"><small>'+esc(c.type==='file'&&c.fileKind?c.fileKind:labels[c.type]||c.type)+'</small><b>'+esc(c.title)+(c.visibility==='avant'?' · aperçu':free?' · dès la commande gratuite':' · après paiement')+'</b>'+(c.text?'<p>'+esc(c.text)+'</p>':'')+'</div>').join('')+
+ (p.digital.licenceAvailable!=null?'<small>'+plural9(p.digital.licenceAvailable,'licence disponible','licences disponibles')+'</small>':'')+'</div>'
 }
 
 function detail(){
@@ -263,16 +278,20 @@ function detail(){
  if(!p)return emptyBox('Package','Article indisponible','',browse())
  return '<div class="box stack"><div class="card">'+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+digitalDetail9(p)+(p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
 }
-const lines=()=>Object.entries(cart).filter(([k])=>product(k)).map(([k,qty])=>{let p=product(k);let n=p.kind==='Location'?(periods[k]||1):1;return {pid:p.id,sid:p.sid,qty,periods:n,price:n*(p.bulkQty&&p.bulkPrice!=null&&qty>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price)}})
+const lines=()=>Object.entries(cart).filter(([k])=>product(k)).map(([k,qty])=>{let p=product(k);qty=Math.min(qty,qtyLimit9(p));let n=p.kind==='Location'?(periods[k]||1):1;return {pid:p.id,sid:p.sid,qty,periods:n,price:n*(p.bulkQty&&p.bulkPrice!=null&&qty>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price)}})
 const total=ls=>ls.reduce((t,l)=>t+l.qty*l.price,0)
 const field=(name,label,value='',max=50,req=false)=>'<label>'+label+'<input name="'+name+'" value="'+esc(value)+'" maxlength="'+max+'" '+(req?'required':'')+'></label>'
 const submit=t=>'<button class="primary" type="submit">'+t+'</button>'
 let draft={},except=new Set(),units=1,contact='',only='',thread=''
 const code=x=>esc(x?.slice(0,8).toUpperCase())
 const priceLabel=n=>+n===0?'Gratuit · 0 Ar':currency(n)
+const plural9=(n,a,b)=>n+' '+(n>1?b:a)
+const size9=n=>!n?'':n<1024?n+' o':n<1e6?Math.max(1,Math.round(n/1024))+' Ko':(n/1e6).toFixed(2).replace('.',',')+' Mo'
+const isDigitalFile9=p=>p?.kind==='Numérique'&&!(p.digital?.contents||[]).some(c=>c.type==='licence')
+const qtyLimit9=p=>isDigitalFile9(p)?1:999
 const qtyInput=(n,k='')=>'<div class="row adjust">'+btn(k?'less':'down',icon('Minus'),'round',k,'Diminuer')+'<input aria-label="Quantité" data-qty="'+esc(k)+'" type="number" min="1" max="999" value="'+n+'">'+btn(k?'more':'up',icon('Plus'),'round',k,'Augmenter')+'</div>'
 const cost=(p,n)=>p.bulkQty&&p.bulkPrice!=null&&n>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price
-const controls=p=>'<div class="between flow"><b>Quantité</b>'+qtyInput(units)+'</div><div class="between"><span>Sous-total</span><b class="big" id="qtyTotal">'+priceLabel(cost(p,units)*units)+'</b></div>'+(p.promoUntil?'<small>Promotion jusqu’au '+esc(p.promoUntil)+'</small>':'')+(p.giftMinimum?'<small>Offert dès '+currency(p.giftMinimum)+' d’achat dans cette boutique, avant remise.</small>':'')+(p.freeLimit?'<small>Limite par client · '+p.freeLimit+'</small>':'')+btn('pick',icon('ShoppingCart')+' Ajouter au panier','primary',key(p))+btn('now','Acheter maintenant','alt',key(p))
+const controls=p=>(qtyLimit9(p)===1?'<p><small>Produit numérique : un seul exemplaire par achat.</small></p>':'<div class="between flow"><b>Quantité</b>'+qtyInput(units)+'</div>')+'<div class="between"><span>Sous-total</span><b class="big" id="qtyTotal">'+priceLabel(cost(p,qtyLimit9(p)===1?1:units)*(qtyLimit9(p)===1?1:units))+'</b></div>'+(p.promoUntil?'<small>Promotion jusqu’au '+esc(p.promoUntil)+'</small>':'')+(p.giftMinimum?'<small>Offert dès '+currency(p.giftMinimum)+' d’achat dans cette boutique, avant remise.</small>':'')+(p.freeLimit?'<small>Limite par client · '+p.freeLimit+'</small>':'')+btn('pick',icon('ShoppingCart')+' Ajouter au panier','primary',key(p))+btn('now','Acheter maintenant','alt',key(p))
 const input=(k,n,v='',type='text')=>'<input type="'+type+'" data-shop="'+esc(k)+'" data-key="'+n+'" value="'+esc(v)+'">'
 const select=(k,n,opts,val)=>'<select data-shop="'+esc(k)+'" data-key="'+n+'">'+opts.map(([id,t])=>'<option value="'+esc(id)+'" '+(id===val?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'
 const chosen=()=>lines().filter(l=>!except.has(l.sid+'~'+l.pid))
@@ -284,7 +303,9 @@ function groups(){
  if(!included.some(l=>!['Numérique','Recharge','Ticket','Abonnement'].includes(product(s.id+'~'+l.pid).kind))){a.zone='';a.address=''}
  const ship=s.zones?.find(x=>x.id===a.zone),amount=total(included),rebate=Math.round(amount*(a.percent||0)/100)
  let expected=amount-rebate+(ship?.amount||0)
- if(!s.accounts?.some(x=>x.id===a.method))a.method=s.accounts?.[0]?.id||''
+ const digitalIncluded=included.some(l=>product(s.id+'~'+l.pid)?.kind==='Numérique')
+ const mobile=(s.accounts||[]).find(x=>['MVola','Orange Money','Airtel Money'].includes(x.mode))
+ if(!s.accounts?.some(x=>x.id===a.method)||(digitalIncluded&&mobile&&!a.methodChosen))a.method=(digitalIncluded&&mobile?mobile.id:s.accounts?.[0]?.id)||''
  return {s,a,items,included,expected,rebate,ship}
  }).filter(g=>g.items.length)
 }
@@ -297,7 +318,7 @@ function basket(){
  let k=l.sid+'~'+l.pid,p=product(k)
  return '<div class="line stack"><div class="between"><label class="check8"><input type="checkbox" data-cart="'+esc(k)+'" '+(except.has(k)?'':'checked')+'>'+esc(p.name)+'</label>'+btn('remove',icon('Trash2'),'round danger',k,'Retirer du panier')+'</div>'+
  (p.kind==='Location'?'<div class="between"><small>Périodes de 1 '+esc(p.unit)+'</small><div class="row">'+btn('short',icon('Minus'),'round',k,'Réduire la durée')+l.periods+btn('long',icon('Plus'),'round',k,'Allonger la durée')+'</div></div><small>Nombre de biens</small>':'')+
- '<div class="between flow">'+qtyInput(l.qty,k)+'<b>'+priceLabel(l.qty*l.price)+'</b></div></div>'
+ qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small><b>'+priceLabel(l.price)+'</b></div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+'<b>'+priceLabel(l.qty*l.price)+'</b></div></div>'
  }).join('')+(!included.length?'<small>Aucun article sélectionné</small>':
  (included.some(x=>product(sid+'~'+x.pid).kind==='Location')?'<label>Début de location'+input(sid,'start',a.start,'date')+'</label>':'')+
  (included.some(l=>!['Numérique','Recharge','Ticket','Abonnement'].includes(product(sid+'~'+l.pid).kind))?'<label>Retrait ou livraison'+select(sid,'zone',[['','Retrait ou remise directe · 0 Ar'],...(s.zones||[]).map(x=>[x.id,x.label+' · '+currency(x.amount)])],a.zone)+'</label>':'<small>Remise numérique · sans livraison physique</small>')+
@@ -339,7 +360,7 @@ function orders(){
  (x.pickupCode?'<div class="settle8">Code de remise · <b>'+esc(x.pickupCode)+'</b><br>Donnez ce code au livreur uniquement à la réception.</div>':'')+
  ((x.files?.length||x.digitalGrants?.length)?btn('library',icon('FileDown')+' Voir mes fichiers','primary'):'')+
  (x.digitalPending?'<p>Contenu numérique : accès après paiement intégral confirmé. Un acompte partiel ne donne pas encore accès.</p>':'')+
- (demo&&x.method?.number&&due>0&&x.payment!=='À vérifier'&&x.status==='En attente'?btn('demoPartial','Simuler un acompte partiel','alt',x.id)+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
+ (demo&&due>0&&x.status==='En attente'?'<small>Simulation uniquement — aucun transfert réel :</small>'+btn('demoPartial','Simuler un acompte partiel','alt',x.id)+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
  proofForm(x)+
  (x.status==='Livrée'&&!x.review?'<form class="stack" id="review-'+esc(x.id)+'" data-op="review">'+refs(x)+'<label>Évaluer cet achat<select name="stars">'+[5,4,3,2,1].map(v=>'<option value="'+v+'">'+v+' / 5</option>').join('')+'</select></label>'+field('comment','Avis public','',240)+submit('Publier mon avis')+'</form>':'')+
  (x.status==='Livrée'?btn('print','Reçu / PDF','alt',x.id):'')+btn('chat','Contacter la boutique','text',x.sid)+
@@ -480,7 +501,7 @@ async function handle(a,v,form){
  }
  if(a==='up'||a==='down'){units=Math.max(1,Math.min(999,units+(a==='up'?1:-1)));render();return}
  if(a==='pick'||a==='now'){
- let p=product(v),q=a==='now'?units:(cart[v]||0)+units
+ let p=product(v),q=Math.min(qtyLimit9(p),a==='now'?units:(cart[v]||0)+units)
  if(!p?.inStock||q>999||p.freeLimit&&!p.price&&q>p.freeLimit)throw Error('Quantité indisponible ou limite atteinte')
  cart[v]=q;except.delete(v);persist()
  if(a==='now'){except=new Set(Object.keys(cart).filter(k=>k!==v));go('cart')}else{render();toast('Article ajouté au panier')}
@@ -567,13 +588,13 @@ document.addEventListener('change',e=>{
  if(k!==undefined){let q=Math.min(999,Math.max(1,Math.floor(+t.value||1)));if(k){cart[k]=q;persist();render()}else{units=q;t.value=q}return}
  if(t.dataset.cart){if(t.checked)except.delete(t.dataset.cart);else except.add(t.dataset.cart);render();return}
  if(t.name==='method'&&t.form?.dataset.op==='proof'){const x=d.orders.find(o=>o.id===t.form.elements.namedItem('id').value),m=x.accounts.find(z=>z.id===t.value);t.form.querySelector('.settle8').textContent=m.holder+' · '+m.number}
- if(t.dataset.shop&&t.tagName==='SELECT'){draft[t.dataset.shop][t.dataset.key]=t.value;render()}
+ if(t.dataset.shop&&t.tagName==='SELECT'){draft[t.dataset.shop][t.dataset.key]=t.value;if(t.dataset.key==='method')draft[t.dataset.shop].methodChosen=true;render()}
 })
 document.addEventListener('input',e=>{
  const t=e.target
  if(t.dataset.qty===''){
  units=Math.min(999,Math.max(1,Math.floor(+t.value||1)))
- const p=product(selected);if(p&&$('#qtyTotal'))$('#qtyTotal').textContent=priceLabel(cost(p,units)*units)
+ const p=product(selected);if(p&&$('#qtyTotal'))$('#qtyTotal').textContent=priceLabel(cost(p,qtyLimit9(p)===1?1:units)*(qtyLimit9(p)===1?1:units))
  }
  if(t.dataset.shop){const data=draft[t.dataset.shop];data[t.dataset.key]=t.value;if(t.dataset.key==='coupon')data.percent=0}
  if(t.name==='note')contact=t.value
