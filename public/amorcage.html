@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Amorçage Superadmin TECHBOUTIQUE</title>
+<style>
+  :root{--vert:#0c816d;--texte:#14201c;--fond:#f4f7f5;--carte:#fff;--bord:#d8e2dd}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--fond);color:var(--texte)}
+  main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
+  h1{font-size:26px;margin:12px 0 4px}
+  h2{font-size:19px;margin:4px 0 8px}
+  .sous{color:#4c5d56;margin:0 0 18px}
+  .carte{background:var(--carte);border:1px solid var(--bord);border-radius:16px;padding:18px;margin-bottom:16px}
+  label{display:block;font-weight:600;margin:14px 0 6px}
+  input{width:100%;padding:13px;border:1px solid var(--bord);border-radius:10px;font-size:16px}
+  input[readonly]{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:#f7faf8}
+  button{width:100%;padding:14px;border:0;border-radius:12px;background:var(--vert);color:#fff;font-size:16px;font-weight:700;margin-top:14px;cursor:pointer}
+  button.secondaire{background:#e7efec;color:var(--texte)}
+  button:disabled{opacity:.55;cursor:default}
+  .message{border-radius:10px;padding:12px;margin:14px 0;display:none}
+  .message.erreur{display:block;background:#fdecec;color:#7a1f1f}
+  .message.succes{display:block;background:#e2f4ec;color:#14532d}
+  .message.simulation{display:block;background:#fff4d6;color:#6b5200}
+  .alerte{background:#fff4d6;color:#6b5200;border-radius:10px;padding:12px;margin:12px 0}
+  small{color:#4c5d56}
+  a{color:var(--vert);font-weight:600}
+  ol{padding-left:20px}
+  li{margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>TECHBOUTIQUE</h1>
+  <p class="sous">Amorçage du premier compte Superadmin. À faire une seule fois, par le propriétaire de la plateforme.</p>
+  <div id="message" class="message" role="status"></div>
+
+  <section class="carte">
+    <h2>Étape A — Générer les deux secrets, ici même</h2>
+    <p>Les valeurs sont générées <strong>dans ce navigateur, sur cet appareil</strong>. Elles ne sont envoyées à aucun serveur par cette aide.</p>
+    <div class="alerte">Collez chaque valeur uniquement dans les réglages Cloudflare du Worker <strong>techboutique</strong> (Réglages → Variables et secrets). Ne les envoyez jamais dans un chat, un e-mail ou une capture d’écran.</div>
+
+    <label for="cle-totp">1. Clé TOTP — nom du secret : TECHBOUTIQUE_TOTP_KEY</label>
+    <input id="cle-totp" type="text" readonly autocomplete="off" placeholder="Pas encore générée">
+    <button id="generer-totp" type="button">Générer la clé TOTP</button>
+    <button id="copier-totp" class="secondaire" type="button" disabled>Copier la clé TOTP</button>
+    <p><small>Clé de chiffrement permanente : gardez-la dans Cloudflare. Ne la retirez pas après l’amorçage.</small></p>
+
+    <label for="jeton-genere">2. Jeton d’amorçage — nom du secret : TECHBOUTIQUE_BOOTSTRAP_TOKEN</label>
+    <input id="jeton-genere" type="text" readonly autocomplete="off" placeholder="Pas encore généré">
+    <button id="generer-jeton" type="button">Générer le jeton d’amorçage</button>
+    <button id="copier-jeton" class="secondaire" type="button" disabled>Copier le jeton d’amorçage</button>
+    <p><small>Jeton temporaire : vous le retirerez de Cloudflare juste après la création du Superadmin.</small></p>
+
+    <button id="effacer-secrets" class="secondaire" type="button">Effacer les valeurs affichées</button>
+  </section>
+
+  <section class="carte">
+    <h2>Étape B — Coller les secrets dans Cloudflare</h2>
+    <ol>
+      <li>Ouvrez Cloudflare → Workers &amp; Pages → <strong>techboutique</strong>.</li>
+      <li>Réglages → Variables et secrets → Ajouter.</li>
+      <li>Créez <strong>TECHBOUTIQUE_TOTP_KEY</strong> avec la clé générée ci-dessus, en type « Secret ».</li>
+      <li>Créez <strong>TECHBOUTIQUE_BOOTSTRAP_TOKEN</strong> avec le jeton généré ci-dessus, en type « Secret ».</li>
+      <li>Enregistrez / déployez si Cloudflare le demande, puis revenez sur cette page.</li>
+    </ol>
+  </section>
+
+  <section class="carte" id="carte-formulaire">
+    <h2>Étape C — Créer le compte Superadmin</h2>
+    <p>Le jeton ci-dessous doit être exactement celui collé dans Cloudflare. Le mot de passe est choisi par vous seul ; il n’est ni affiché ni enregistré sur cette page.</p>
+    <form id="form-amorcage">
+      <label for="a-nom">Votre nom</label>
+      <input id="a-nom" type="text" autocomplete="name" required>
+      <label for="a-email">Adresse e-mail du Superadmin</label>
+      <input id="a-email" type="email" autocomplete="email" required>
+      <label for="a-mdp">Mot de passe</label>
+      <input id="a-mdp" type="password" autocomplete="new-password" required>
+      <small>Au moins 10 caractères, avec une lettre et un chiffre.</small>
+      <label for="a-mdp2">Confirmer le mot de passe</label>
+      <input id="a-mdp2" type="password" autocomplete="new-password" required>
+      <label for="a-jeton">Jeton d’amorçage</label>
+      <input id="a-jeton" type="password" autocomplete="off" required placeholder="Le jeton collé dans Cloudflare">
+      <button id="bouton-creer" type="submit">Créer le compte Superadmin</button>
+    </form>
+  </section>
+
+  <section class="carte" id="carte-succes" hidden>
+    <h2>Superadmin créé</h2>
+    <p id="succes-texte"></p>
+    <ol>
+      <li>Retournez dans Cloudflare → techboutique → Réglages → Variables et secrets.</li>
+      <li><strong>Retirez TECHBOUTIQUE_BOOTSTRAP_TOKEN</strong> maintenant.</li>
+      <li>Gardez TECHBOUTIQUE_TOTP_KEY.</li>
+      <li>Connectez-vous ensuite sur la page compte pour vérifier l’accès Superadmin.</li>
+    </ol>
+    <p><a href="/compte.html">Aller à la page compte</a></p>
+  </section>
+
+  <p><small>Cette page ne permet rien sans le jeton défini côté serveur, et l’amorçage se ferme dès qu’un Superadmin existe. Sur l’aperçu de simulation, aucun compte réel n’est créé.</small></p>
+</main>
+
+<script id="generateur-local">
+/* Génération 100 % locale : ce bloc ne contient aucun envoi réseau.
+   Les valeurs produites restent dans ce navigateur jusqu'à ce que
+   l'utilisateur les copie lui-même dans ses réglages Cloudflare. */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function base64Aleatoire(nombreOctets) {
+    var octets = new Uint8Array(nombreOctets);
+    crypto.getRandomValues(octets);
+    var binaire = '';
+    for (var i = 0; i < octets.length; i++) binaire += String.fromCharCode(octets[i]);
+    return btoa(binaire);
+  }
+  function copier(champ, bouton) {
+    champ.select();
+    champ.setSelectionRange(0, champ.value.length);
+    function ok() { bouton.textContent = 'Copié ✓'; setTimeout(function () { bouton.textContent = bouton.dataset.libelle; }, 2000); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(champ.value).then(ok, function () { document.execCommand('copy'); ok(); });
+    } else {
+      document.execCommand('copy'); ok();
+    }
+  }
+  $('copier-totp').dataset.libelle = 'Copier la clé TOTP';
+  $('copier-jeton').dataset.libelle = 'Copier le jeton d’amorçage';
+  $('generer-totp').onclick = function () {
+    $('cle-totp').value = base64Aleatoire(32);
+    $('copier-totp').disabled = false;
+  };
+  $('generer-jeton').onclick = function () {
+    $('jeton-genere').value = base64Aleatoire(36);
+    $('copier-jeton').disabled = false;
+  };
+  $('copier-totp').onclick = function () { copier($('cle-totp'), $('copier-totp')); };
+  $('copier-jeton').onclick = function () { copier($('jeton-genere'), $('copier-jeton')); };
+  $('effacer-secrets').onclick = function () {
+    $('cle-totp').value = '';
+    $('jeton-genere').value = '';
+    $('copier-totp').disabled = true;
+    $('copier-jeton').disabled = true;
+  };
+})();
+</script>
+
+<script>
+const $=id=>document.getElementById(id);
+const message=$('message');
+function afficher(texte,type){message.textContent=texte;message.className='message '+type;message.scrollIntoView({behavior:'smooth',block:'center'})}
+
+$('form-amorcage').onsubmit=async e=>{
+  e.preventDefault();
+  const mdp=$('a-mdp').value;
+  if(mdp!==$('a-mdp2').value){afficher('Les deux mots de passe ne correspondent pas.','erreur');return}
+  const bouton=$('bouton-creer');
+  bouton.disabled=true;
+  try{
+    const res=await fetch('/api/auth',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-bootstrap-token':$('a-jeton').value},
+      body:JSON.stringify({action:'bootstrapSuperadmin',name:$('a-nom').value,email:$('a-email').value,password:mdp})
+    });
+    const data=await res.json().catch(()=>({}));
+    if(res.status===403&&data.preview){
+      afficher('Aperçu en mode simulation : aucun compte réel n’est créé ici. Cette page servira sur le Worker réel techboutique.','simulation');
+      return;
+    }
+    if(!res.ok)throw new Error(data.error||'Amorçage refusé.');
+    $('a-mdp').value='';$('a-mdp2').value='';$('a-jeton').value='';
+    $('carte-formulaire').hidden=true;
+    $('carte-succes').hidden=false;
+    $('succes-texte').textContent='Le compte Superadmin '+(data.user?.email||'')+' est créé. '+(data.message||'');
+    afficher('Superadmin créé. Retirez maintenant le jeton d’amorçage de Cloudflare.','succes');
+  }catch(err){
+    afficher(err.message||'Amorçage refusé. Vérifiez le jeton collé dans Cloudflare.','erreur');
+  }finally{
+    bouton.disabled=false;
+  }
+};
+</script>
+</body>
+</html>

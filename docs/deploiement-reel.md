@@ -72,24 +72,81 @@ Base vérifiée le 2026-12-30 : les 6 tables attendues sont présentes.
 Aucun compte réel n'existe encore : l'amorçage Superadmin se fera après
 le déploiement réel en accès contrôlé.
 
-## Amorçage du Superadmin (après déploiement réel en accès contrôlé)
+## Déploiement réel contrôlé et amorçage du Superadmin (guidé, sur téléphone)
 
-Uniquement quand le Worker réel `techboutique` sera déployé en accès
-contrôlé (adresse temporaire ou domaine, pas encore public) et les
-migrations appliquées. Détail dans `docs/comptes-techboutique.md` :
+Aucun appel API manuel, aucun secret dans le chat : la page
+`public/amorcage.html` (servie en `/amorcage.html`) génère les secrets
+**localement dans le navigateur de Mpividy** (`crypto.getRandomValues`,
+aucun envoi par le générateur, prouvé par `amorcage-test.mjs`) et
+présente le formulaire de création du Superadmin. Sur l'aperçu de
+simulation, la page s'affiche mais l'API répond 403 : aucun compte réel.
 
-1. Définir `TECHBOUTIQUE_TOTP_KEY` (32 octets aléatoires en base64,
-   chiffrement du secret TOTP au repos) puis
-   `TECHBOUTIQUE_BOOTSTRAP_TOKEN` (valeur aléatoire longue)
-   dans les réglages Cloudflare du Worker réel. Ces valeurs ne transitent
-   jamais par le chat.
-2. Appeler une fois `POST /api/auth` avec l'action
-   `bootstrapSuperadmin`, l'en-tête `x-bootstrap-token`, et le nom,
-   l'e-mail et le mot de passe choisis par Mpividy lui-même.
-3. Retirer immédiatement la variable. L'amorçage se ferme de toute
-   façon dès qu'un Superadmin existe.
+### Procédure écran par écran
 
-Le mot de passe et le jeton ne transitent jamais par le chat.
+1. **Créer le Worker réel depuis GitHub** : Cloudflare → Workers & Pages
+   → Créer → connecter le dépôt `mamiambroise/techboutique`, branche
+   `main`. Nom du Worker : `techboutique`. Commande de build :
+   `npm run build`. Commande de déploiement :
+   `npx wrangler deploy --config wrangler.production.jsonc`.
+   Attention : ce Worker est distinct de `techboutique-apercu` ; ne pas
+   toucher à l'aperçu. Si une carte ou un plan payant est demandé,
+   s'arrêter.
+2. **Activer temporairement l'adresse workers.dev** : Worker
+   `techboutique` → Réglages → Domaines et routes → activer le
+   sous-domaine `workers.dev`. La configuration du dépôt garde
+   `workers_dev: false` : un redéploiement peut donc refermer l'adresse,
+   ce qui est le comportement sûr par défaut. Noter l'adresse affichée
+   (`techboutique.<compte>.workers.dev`), sans la publier.
+3. **Générer les secrets** : ouvrir `https://<adresse temporaire>/amorcage.html`
+   sur le téléphone. Étape A de la page : « Générer la clé TOTP »
+   (32 octets, base64) puis « Générer le jeton d'amorçage » (valeur
+   aléatoire longue), bouton Copier pour chacun.
+4. **Coller les secrets dans Cloudflare** : Worker `techboutique` →
+   Réglages → Variables et secrets → Ajouter, type « Secret » :
+   `TECHBOUTIQUE_TOTP_KEY` = clé générée (permanente, chiffrement du
+   secret TOTP), puis `TECHBOUTIQUE_BOOTSTRAP_TOKEN` = jeton généré
+   (temporaire). Enregistrer/déployer si Cloudflare le demande, puis
+   réactiver l'adresse workers.dev si le redéploiement l'a refermée.
+5. **Créer le Superadmin** : revenir sur `/amorcage.html`, étape C :
+   nom, e-mail, mot de passe choisi par Mpividy (+ confirmation),
+   jeton d'amorçage collé. Toucher « Créer le compte Superadmin ».
+   Succès attendu : « Superadmin créé. Retirez maintenant le jeton
+   d'amorçage de Cloudflare. »
+6. **Retirer immédiatement le jeton** : Réglages → Variables et secrets
+   → supprimer `TECHBOUTIQUE_BOOTSTRAP_TOKEN`. Garder
+   `TECHBOUTIQUE_TOTP_KEY`. L'amorçage est de toute façon fermé dès
+   qu'un Superadmin existe (409), et refusé sans jeton serveur (403).
+7. **Tester les trois rôles** sur l'adresse temporaire : Superadmin
+   (plateforme, sans interne des boutiques), Admin boutique (créé par
+   le Superadmin, sa boutique seulement), Client (inscription publique,
+   marché, « Mes fichiers »). Ne pas annoncer l'adresse.
+8. **Fermer ou protéger l'adresse temporaire** : une fois les tests
+   finis, décider avec Mpividy : désactiver le sous-domaine workers.dev
+   (Réglages → Domaines et routes) jusqu'au domaine définitif, ou le
+   protéger par Cloudflare Access. Ne pas laisser l'adresse ouverte
+   sans décision explicite.
+
+### Risques de l'adresse temporaire et garde-fous
+
+Pendant la fenêtre d'amorçage, `/api/auth` et `/api/store` du réel sont
+joignables par qui connaît l'adresse. Risques et réponses :
+
+- **Amorçage par un tiers** : impossible sans le jeton fort défini par
+  Mpividy ; fermé définitivement après la première création ; jeton
+  retiré aussitôt après.
+- **Inscriptions publiques** : client uniquement, aucun rôle injectable ;
+  blocage progressif des connexions échouées.
+- **Gestion** : session native obligatoire, isolation entre boutiques
+  vérifiée serveur, Superadmin sans accès à l'interne, en-têtes de
+  l'ancien hébergement refusés, CSRF sur les écritures.
+- **Exposition durable** : adresse non publiée, fenêtre courte, puis
+  désactivation ou Cloudflare Access avant toute ouverture. Le marché
+  réel ne doit pas être annoncé tant que e-mail, R2 et sauvegardes ne
+  sont pas traités.
+
+Le mot de passe, la clé TOTP et le jeton ne transitent jamais par le
+chat, et l'assistant ne les voit pas : génération locale, copie directe
+dans les réglages Cloudflare de Mpividy.
 
 ## Ce qui bloque encore l'ouverture publique
 
