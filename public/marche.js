@@ -251,7 +251,7 @@ function invite(){
 function emptyBox(ic,h,t,action=''){return '<div class="box center stack">'+icon(ic)+'<h2>'+h+'</h2><p>'+esc(t)+'</p>'+action+'</div>'}
 const browse=()=>btn('reset','Parcourir le marché','primary')
 function artFor(p){
- if(!saving&&p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage))return '<img loading="lazy" alt="Couverture de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.digital.coverImage)+'">'
+ if(!saving&&p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage)){const tone={vert:'#0c816d',bleu:'#2761bd',violet:'#6052cd',orange:'#c96a12',rose:'#c23a6b'}[p.digital.cover]||'#0c816d';return '<img loading="lazy" alt="Couverture de '+esc(p.name)+'" class="artwork fit8 cover9" style="background:'+tone+'" src="'+esc(p.digital.coverImage)+'">'}
  if(visual9(p))return visual9(p)
  if(!saving&&p.photos?.length)return '<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(p.photos[0])+'">'
  const n=p.name.toLowerCase(),i=/vidéoprojecteur/.test(n)?'Projector':/minibus|4×4/.test(n)?'Car':/salle/.test(n)?'Building2':/arche|décoration/.test(n)?'Flower2':/baskets/.test(n)?'Footprints':/polo|t-shirt|costume/.test(n)?'Shirt':p.kind==='Numérique'?'FileDown':p.kind==='Ticket'?'Ticket':p.kind==='Recharge'?'Smartphone':/caméra|camera/.test(n)?'Camera':/routeur|router/.test(n)?'Router':/écouteur|casque/.test(n)?'Headphones':/portable|ordinateur/.test(n)?'Laptop':/forfait|internet/.test(n)?'Wifi':/installation/.test(n)?'Wrench':/kit/.test(n)?'Boxes':/téléphone/.test(n)?'Smartphone':'Package'
@@ -259,7 +259,7 @@ function artFor(p){
  return '<div class="artwork" style="--tone:'+tone+'">'+icon(i)+'</div>'
 }
 const favBtn=p=>btn('heart',icon('Heart'),'fav '+(fav.includes(key(p))?'on':''),key(p),fav.includes(key(p))?'Retirer des favoris':'Ajouter aux favoris')
-function grid(a){return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
+function grid(a){return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
 const product=k=>d.catalog.find(x=>key(x)===k)
 function features(p){
  const group=p.series&&p.kind==='Variantes'?d.catalog.filter(x=>x.kind===p.kind&&x.sid===p.sid&&x.series===p.series):[]
@@ -276,21 +276,21 @@ function digitalDetail9(p){
  return '<div class="box stack"><h2>Contenu numérique</h2>'+(p.digital.description?'<p>'+esc(p.digital.description)+'</p>':'')+
  '<p>'+esc(access)+' · '+esc(delivery)+'</p>'+
  (p.digital.contents||[]).map(c=>'<div class="between prop"><small>'+esc(c.type==='file'&&c.fileKind?c.fileKind:labels[c.type]||c.type)+'</small><b>'+esc(c.title)+(c.visibility==='avant'?' · aperçu':free?' · dès la commande gratuite':' · après paiement')+'</b>'+(c.text?'<p>'+esc(c.text)+'</p>':'')+'</div>').join('')+
- (+p.price>0&&p.digital.excerpt?btn('excerpt',icon('FileDown')+' Lire l’extrait gratuit · '+plural9(p.digital.excerpt.pages,'page','pages'),'alt',key(p)):'')+
+ (+p.price>0&&p.digital.excerpt?btn('excerpt',icon('FileDown')+' Lire l’extrait gratuit'+(excerptPages9(p)?' · '+plural9(excerptPages9(p),'page','pages'):''),'alt',key(p)):'')+
  (p.digital.licenceAvailable!=null?'<small>'+plural9(p.digital.licenceAvailable,'licence disponible','licences disponibles')+'</small>':'')+'</div>'
 }
 
 function excerptReader9(){
  const p=product(excerpt9)
  if(!p||+p.price===0||!p.digital?.excerpt)return ''
- const ex=p.digital.excerpt,total=+ex.totalPages||0,pages=Math.max(1,Math.min(10,+ex.pages||3,total||10))
+ const ex=p.digital.excerpt,total=+ex.totalPages||0,known=total>0||ex.pagesKnown,pages=Math.max(1,Math.min(10,+ex.pages||3,total||10))
  let body=''
  if(ex.image&&/^data:image\//.test(ex.image)){
   body='<div class="excerptPage9"><img alt="Extrait de '+esc(p.name)+'" src="'+esc(ex.image)+'"><small>Extrait fourni par la boutique</small></div>'
  }else{
   for(let i=1;i<=pages;i++){
    body+='<div class="excerptPage9">'+(i===1&&p.digital.coverImage?'<img alt="Couverture de '+esc(p.name)+'" src="'+esc(p.digital.coverImage)+'">':'')+
-   '<small>Page '+i+' sur '+pages+' · Extrait gratuit</small><h3>'+esc(p.name)+'</h3>'+
+   '<small>Page '+i+(known?' sur '+pages:'')+' · Extrait gratuit</small><h3>'+esc(p.name)+'</h3>'+
    '<p>'+esc(i===1?(p.digital.description||'Découvrez le début de ce produit numérique.'):'La suite de l’extrait se lira ici. En simulation, les pages sont un aperçu étiqueté : le fichier complet reste réservé aux acheteurs.')+'</p>'+
    '<p><small>Format : '+esc(ex.format||p.digital.format||'Numérique')+(ex.fileName?' · Extrait : '+esc(ex.fileName):'')+'</small></p></div>'
   }
@@ -316,6 +316,11 @@ const priceLabel=n=>+n===0?'Gratuit · 0 Ar':currency(n)
 const plural9=(n,a,b)=>n+' '+(n>1?b:a)
 const size9=n=>!n?'':n<1024?n+' o':n<1e6?Math.max(1,Math.round(n/1024))+' Ko':(n/1e6).toFixed(2).replace('.',',')+' Mo'
 const isDigitalFile9=p=>p?.kind==='Numérique'&&!(p.digital?.contents||[]).some(c=>c.type==='licence')
+// Extrait : nombre de pages annoncé seulement si le total réel est connu
+// (pagesKnown/totalPages) ; sinon aucun nombre inventé, badge comme fiche.
+const excerptPages9=p=>{const ex=p?.digital?.excerpt;if(!ex||+p.price===0)return 0;const total=+ex.totalPages||0;return total>0||ex.pagesKnown?Math.max(1,Math.min(10,+ex.pages||3,total||10)):0}
+const excerptLabel9=p=>{const n=excerptPages9(p);return n?'Extrait gratuit · '+plural9(n,'page','pages'):'Extrait gratuit'}
+const excerptBadge9=p=>(+p.price>0&&p.digital?.excerpt?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">'+esc(excerptLabel9(p))+'</span></div>':'')
 const qtyLimit9=p=>isDigitalFile9(p)?1:999
 const qtyInput=(n,k='')=>'<div class="row adjust">'+btn(k?'less':'down',icon('Minus'),'round',k,'Diminuer')+'<input aria-label="Quantité" data-qty="'+esc(k)+'" type="number" min="1" max="999" value="'+n+'">'+btn(k?'more':'up',icon('Plus'),'round',k,'Augmenter')+'</div>'
 const cost=(p,n)=>p.bulkQty&&p.bulkPrice!=null&&n>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price

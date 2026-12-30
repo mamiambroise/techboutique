@@ -1,7 +1,7 @@
 'use client'
 import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {FileDown,PlayCircle,KeyRound,Link2,Boxes,Plus,X,Check,Trash2,Copy,ShieldCheck,Clock,Download,Store,Smartphone,Save,ArrowUp,ArrowDown,Star} from 'lucide-react'
-import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,detectFileKind,isAcceptedFile,DOC_ACCEPT,MEDIA_ACCEPT,LINK_KINDS,detectLinkKind,moveContent,formatSize,plural,deliveryWording,visibilityWording,libraryWording,categoryForFile,autoCoverFor,COVER_COLORS,clampExcerptPages,TEMPLATES as _T} from './digital-studio.js'
+import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,detectFileKind,isAcceptedFile,DOC_ACCEPT,MEDIA_ACCEPT,LINK_KINDS,detectLinkKind,moveContent,formatSize,plural,deliveryWording,visibilityWording,libraryWording,categoryForFile,autoCoverFor,COVER_COLORS,clampExcerptPages,excerptTotalPages,excerptLabel,TEMPLATES as _T} from './digital-studio.js'
 
 const money=n=>Number(n||0).toLocaleString('fr-FR')+' Ar'
 const templateIcons={fichier:FileDown,formation:PlayCircle,licence:KeyRound,acces:Link2,pack:Boxes}
@@ -92,6 +92,10 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
  const coverInput=useRef(null),excerptDocInput=useRef(null),excerptMediaInput=useRef(null)
  const check=useMemo(()=>validateStudio(d),[d])
  const stock=licenceStock(d.contents)
+ // Total réel récupéré où qu'il soit stocké (ancien produit : métadonnées
+ // du fichier), pour borner/avertir dès la réouverture dans le Studio.
+ const excerptTotal=excerptTotalPages(d)
+ const excerptPages=clampExcerptPages(d.excerpt?.pages,excerptTotal)
 
  useEffect(()=>{
   try{
@@ -147,7 +151,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
  function regenerateCover(color=d.cover||'vert'){
   const file=d.contents.find(c=>c.type==='file'&&c.name)
   const meta=autoCoverFor(file?.name||'',d.name,color)
-  patch({cover:color,coverSource:'auto',coverImage:drawCover({...meta,pages:file?.pages||d.excerpt?.totalPages||0,fileName:file?.name||''})})
+  patch({cover:color,coverSource:'auto',coverImage:drawCover({...meta,pages:excerptTotalPages(d),fileName:file?.name||''})})
  }
  async function pickCoverImage(e){
   const file=e.target.files?.[0];e.target.value=''
@@ -234,7 +238,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
    <h3>{d.name||'Nom du produit'}</h3>
    <p>{d.description||'La description du produit apparaîtra ici.'}</p>
    <b>{d.free?'Gratuit · 0 Ar':money(d.price)}</b>
-   <div className="catChips">{d.contents.map(c=><span className="chip" key={c.id}>{CONTENT_TYPES[c.type].label}{c.visibility==='avant'?' · aperçu':''}</span>)}{!d.free&&d.excerpt?.enabled&&<span className="chip">Extrait gratuit · {clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)} {clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)>1?'pages':'page'}</span>}</div>
+   <div className="catChips">{d.contents.map(c=><span className="chip" key={c.id}>{CONTENT_TYPES[c.type].label}{c.visibility==='avant'?' · aperçu':''}</span>)}{!d.free&&d.excerpt?.enabled&&<span className="chip">{excerptLabel({...d.excerpt,pages:excerptPages,totalPages:excerptTotal})}</span>}</div>
   </div>
  }
  function libraryPreview(){
@@ -305,11 +309,12 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
      <label className="check"><input type="checkbox" checked={!!d.excerpt?.enabled}
       onChange={e=>patch({excerpt:{...d.excerpt,enabled:e.target.checked}})}/>Proposer un extrait gratuit avant l’achat</label>
      {!!d.excerpt?.enabled&&<>
-      {field('Premières pages offertes en extrait',<select value={clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)}
-       onChange={e=>patch({excerpt:{...d.excerpt,pages:clampExcerptPages(+e.target.value,d.excerpt.totalPages)}})}>
-       {[1,2,3,5,10].filter(n=>!d.excerpt.totalPages||n<=d.excerpt.totalPages||n===clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)).map(n=><option key={n} value={n}>{n} {n>1?'pages':'page'}</option>)}</select>,
+      {field('Premières pages offertes en extrait',<select value={excerptPages}
+       onChange={e=>patch({excerpt:{...d.excerpt,totalPages:excerptTotal,pages:clampExcerptPages(+e.target.value,excerptTotal)}})}>
+       {[1,2,3,5,10].filter(n=>!excerptTotal||n<=excerptTotal||n===excerptPages).map(n=><option key={n} value={n}>{n} {n>1?'pages':'page'}</option>)}</select>,
        'Le client lit seulement cet extrait : jamais le fichier complet, jamais les contenus après paiement.')}
-      {!!d.excerpt.totalPages&&<p className="studioProtect">Ce document compte {d.excerpt.totalPages} {d.excerpt.totalPages>1?'pages':'page'} : l’extrait montrera {clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)} {clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)>1?'pages':'page'}.</p>}
+      {!!excerptTotal&&<p className="studioProtect">Ce document compte {excerptTotal} {excerptTotal>1?'pages':'page'} : l’extrait montrera {excerptPages} {excerptPages>1?'pages':'page'}{d.excerpt.pages>excerptPages?' (borné au document réel)':''}.</p>}
+      {!excerptTotal&&<p className="studioProtect">Nombre de pages du document inconnu : côté client, aucun nombre de pages ne sera annoncé tant que le fichier n’aura pas été re-choisi.</p>}
       <input ref={excerptDocInput} type="file" hidden accept={DOC_ACCEPT} aria-label="Choisir un fichier d’extrait document" onChange={pickExcerptFile}/>
       <input ref={excerptMediaInput} type="file" hidden accept="image/*" aria-label="Choisir une image d’extrait" onChange={pickExcerptFile}/>
       <div className="catChips">

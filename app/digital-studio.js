@@ -115,27 +115,77 @@ export function autoCoverFor(fileName,productName='',color='vert'){
   color:COVER_COLORS[color]?color:'vert',fileName:txt(fileName,160)}
 }
 export const clampExcerptPages=(n,totalPages=0)=>Math.max(1,Math.min(10,Math.floor(+n)||3,+totalPages>0?Math.floor(+totalPages):10))
-export function normalizeExcerpt(excerpt,free=false){
+// Nombre de pages réel déjà connu, où qu'il ait été stocké : extrait,
+// couverture, ou métadonnées du fichier livré. Les produits créés avant le
+// bornage peuvent n'avoir le total que sur le contenu fichier (la couverture
+// affichait « PDF · 1 page » pendant que l'extrait annonçait 5 pages).
+export function excerptTotalPages(digital){
+ const d=digital||{}
+ const candidates=[d.excerpt?.totalPages,d.coverPages,d.pages,
+  ...(d.contents||[]).filter(c=>c.type==='file'&&c.name).map(c=>c.pages),
+  ...(d.contents||[]).filter(c=>c.type==='file').map(c=>c.pages)]
+ for(const x of candidates){const n=Math.floor(+x)||0;if(n>0)return n}
+ return 0
+}
+export function normalizeExcerpt(excerpt,free=false,fallbackTotalPages=0){
  const e=excerpt||{}
- const totalPages=Math.max(0,Math.floor(+e.totalPages)||0)
+ const totalPages=Math.max(0,Math.floor(+e.totalPages)||0)||Math.max(0,Math.floor(+fallbackTotalPages)||0)
  return {enabled:!free&&e.enabled!==false,pages:clampExcerptPages(e.pages,totalPages),totalPages,
   fileName:txt(e.fileName,160),fileSize:+e.fileSize||0,
   image:isCoverImage(e.image)?e.image:''}
 }
+// Libellé d'extrait côté client : aucun nombre de pages annoncé si le total
+// réel du document est inconnu (ancien produit) — ne jamais promettre plus
+// de pages que le document n'en contient.
+export function excerptLabel(excerpt){
+ if(!excerpt)return ''
+ const total=Math.floor(+excerpt.totalPages)||0
+ if(total>0||excerpt.pagesKnown){
+  const pages=clampExcerptPages(excerpt.pages,total)
+  return 'Extrait gratuit · '+plural(pages,'page','pages')
+ }
+ return 'Extrait gratuit'
+}
 // Extrait public : jamais le fichier complet, jamais de contenu privé.
 export function publicExcerpt(product){
  if(!product?.digital||+product.price===0)return null
- const e=normalizeExcerpt(product.digital.excerpt,false)
+ const totalPages=excerptTotalPages(product.digital)
+ const e=normalizeExcerpt(product.digital.excerpt,false,totalPages)
  if(!e.enabled)return null
  const file=(product.digital.contents||[]).find(c=>c.type==='file'&&c.name)
- const totalPages=e.totalPages||Math.max(0,Math.floor(+file?.pages)||0)
- return {pages:clampExcerptPages(e.pages,totalPages),totalPages,fileName:e.fileName||'',image:e.image||'',
+ const out={pages:e.pages,totalPages,pagesKnown:totalPages>0,fileName:e.fileName||'',image:e.image||'',
   format:file?FORMAT_BY_KIND[detectFileKind(file.name)]||detectFileKind(file.name):formatFromContents(product.digital.contents,product.digital.template)}
+ out.label=excerptLabel(out)
+ return out
 }
 // Libellé d'accès sur la fiche : un produit gratuit ne parle pas de paiement.
-export function sendAttribute(price,send){
+// Un produit Studio fichier ne parle pas de « lien envoyé » : l'accès se fait
+// dans « Mes fichiers », en cohérence avec la ligne de livraison affichée.
+export function sendAttribute(price,send,digital){
  if(+price===0)return ['Accès','Automatique dès la commande gratuite']
+ if(digital){
+  const hasLicence=(digital.contents||[]).some(c=>c.type==='licence')
+  if(digital.delivery==='manuelle')return ['Accès après paiement','Activation par la boutique']
+  if(hasLicence)return ['Remise après paiement','Code individuel dans Mes fichiers']
+  return ['Accès après paiement','Automatique dans Mes fichiers après paiement intégral confirmé']
+ }
  return ['Remise après paiement',send||'Lien envoyé au client']
+}
+// Disponibilité affichée : « Illimitée » seulement si l'accès est réellement
+// sans limite. Le quota stocké reste 'Illimitée' pour le suivi de stock
+// (track()), mais l'affichage reflète durée/téléchargements du Studio.
+export function availabilityAttribute(product){
+ const d=product?.digital
+ if(!d)return null
+ if((d.contents||[]).some(c=>c.type==='licence'))return ['Disponibilité','Stock de licences']
+ const days=+d.access?.days||0,downloads=+d.access?.downloads||0
+ if(days||downloads){
+  const parts=[]
+  if(days)parts.push('accès '+plural(days,'jour','jours'))
+  if(downloads)parts.push(plural(downloads,'téléchargement','téléchargements'))
+  return ['Disponibilité','Accès limité : '+parts.join(' · ')]
+ }
+ return ['Disponibilité','Illimitée']
 }
 // Un fichier numérique s'achète en un exemplaire : quantité limitée à 1
 // (les licences gardent la quantité, chaque exemplaire = une clé).
@@ -208,7 +258,7 @@ export function emptyDraft(templateId='fichier'){
 export function draftFromProduct(p){
  if(p?.digital){
   const d=structuredClone(p.digital)
-  return {...emptyDraft(d.template),...d,cover:d.cover||'vert',coverImage:isCoverImage(d.coverImage)?d.coverImage:'',coverSource:d.coverSource||'',excerpt:normalizeExcerpt(d.excerpt,+p.price===0),name:p.name,cat:p.cat,sku:p.sku||'',price:p.price,free:+p.price===0,visible:!!p.visible}
+  return {...emptyDraft(d.template),...d,cover:d.cover||'vert',coverImage:isCoverImage(d.coverImage)?d.coverImage:'',coverSource:d.coverSource||'',excerpt:normalizeExcerpt(d.excerpt,+p.price===0,excerptTotalPages(d)),name:p.name,cat:p.cat,sku:p.sku||'',price:p.price,free:+p.price===0,visible:!!p.visible}
  }
  // Ancien produit numérique sans modèle Studio : on reconstruit un brouillon minimal.
  const format=p?.options?.format||''
@@ -285,7 +335,7 @@ export function productPayload(d,existing={}){
    quota:'Illimitée'
   },
   digital:{
-   template:d.template,description:txt(d.description,600),cover:COVER_COLORS[d.cover]?d.cover:'vert',coverImage:isCoverImage(d.coverImage)?d.coverImage:'',coverSource:['auto','image','custom'].includes(d.coverSource)?d.coverSource:'',excerpt:normalizeExcerpt(d.excerpt,d.free),
+   template:d.template,description:txt(d.description,600),cover:COVER_COLORS[d.cover]?d.cover:'vert',coverImage:isCoverImage(d.coverImage)?d.coverImage:'',coverSource:['auto','image','custom'].includes(d.coverSource)?d.coverSource:'',excerpt:normalizeExcerpt(d.excerpt,d.free,excerptTotalPages(d)),
    contents:structuredClone(d.contents||[]),delivery:d.delivery,
    access:{preset:d.access?.preset||'vie',days:d.access?.days?+d.access.days:null,downloads:d.access?.downloads?+d.access.downloads:null},
    versionPolicy:d.versionPolicy||'nouvelle',

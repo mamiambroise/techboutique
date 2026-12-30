@@ -1,6 +1,6 @@
 // Tests du Studio produit numérique (phase 1, simulation).
 import assert from 'node:assert'
-import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,DOC_ACCEPT,MEDIA_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage,displayCategory,sendAttribute,autoCoverFor,normalizeExcerpt,publicExcerpt,clampExcerptPages,isCoverImage} from './app/digital-studio.js'
+import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,DOC_ACCEPT,MEDIA_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage,displayCategory,sendAttribute,autoCoverFor,normalizeExcerpt,publicExcerpt,clampExcerptPages,isCoverImage,excerptTotalPages,excerptLabel,availabilityAttribute,draftFromProduct} from './app/digital-studio.js'
 import {reset,asShop,client} from './app/simulations.js'
 
 // 1. Publication bloquée : livraison automatique sans contenu prêt.
@@ -443,5 +443,74 @@ import {reset,asShop,client} from './app/simulations.js'
  assert.ok(page.includes("objectFit:'contain'"),'Admin : couverture en entier')
 }
 
+
+// 16. Incohérences du retest couverture/extrait : anciens produits,
+// attributs fiche Studio, badge extrait sur la carte marché.
+{
+ const {attributes}=await import('./app/api/store/catalogue.js')
+ const {readFileSync}=await import('node:fs')
+ // Ancien produit SANS total stocké nulle part : aucun nombre inventé.
+ const oldUnknown={id:'OLD1',name:'Ancien livre',price:15000,kind:'Numérique',
+  options:{format:'PDF',send:'Lien envoyé au client',usage:'Personnel',quota:'Illimitée'},
+  digital:{template:'fichier',delivery:'automatique',access:{preset:'vie',days:null,downloads:null},
+   excerpt:{enabled:true,pages:5,totalPages:0,fileName:'',fileSize:0,image:''},
+   contents:[{id:'f1',type:'file',name:'ancien.pdf',title:'ancien',visibility:'apres',version:1}]}}
+ const pubUnknown=publicExcerpt(oldUnknown)
+ assert.equal(pubUnknown.pagesKnown,false,'ancien produit : total inconnu signalé')
+ assert.equal(pubUnknown.totalPages,0)
+ assert.equal(pubUnknown.label,'Extrait gratuit','ancien produit : aucune page annoncée')
+ assert.equal(excerptLabel(pubUnknown),'Extrait gratuit')
+ // Ancien produit avec pages connues sur le contenu (couverture « 1 page »)
+ // mais extrait stocké à 5 sans total : borné partout, Studio compris.
+ const oldKnown=structuredClone(oldUnknown)
+ oldKnown.digital.contents[0].pages=1
+ assert.equal(excerptTotalPages(oldKnown.digital),1,'total récupéré depuis le contenu fichier')
+ const pubKnown=publicExcerpt(oldKnown)
+ assert.equal(pubKnown.pages,1,'ancien produit : extrait borné à 1 page')
+ assert.equal(pubKnown.pagesKnown,true)
+ assert.equal(pubKnown.label,'Extrait gratuit · 1 page')
+ const reopened=draftFromProduct(oldKnown)
+ assert.equal(reopened.excerpt.totalPages,1,'Studio réouvert : total récupéré')
+ assert.equal(reopened.excerpt.pages,1,'Studio réouvert : extrait borné dès l’ouverture')
+ // Attributs fiche Studio payant : plus de « Lien envoyé au client ».
+ const paidAttrs=attributes(oldKnown)
+ assert.ok(paidAttrs.some(([k,v])=>k==='Accès après paiement'&&v.includes('Mes fichiers')),'fiche Studio payante : accès Mes fichiers')
+ assert.ok(!JSON.stringify(paidAttrs).includes('Lien envoyé'),'fiche Studio : plus de lien envoyé contradictoire')
+ assert.ok(paidAttrs.some(([k,v])=>k==='Disponibilité'&&v==='Illimitée'),'accès à vie sans limite : Illimitée légitime')
+ assert.ok(paidAttrs.some(([k,v])=>k==='Droit d’utilisation'&&v==='Personnel'))
+ // Accès limité : jamais « Illimitée ».
+ const limited=structuredClone(oldKnown)
+ limited.digital.access={preset:'perso',days:30,downloads:3};limited.duration=30
+ const limitedAttrs=attributes(limited)
+ assert.ok(limitedAttrs.some(([k,v])=>k==='Disponibilité'&&v.includes('30 jours')&&v.includes('3 téléchargements')),'accès limité affiché')
+ assert.ok(!limitedAttrs.some(([,v])=>v==='Illimitée'),'accès limité : pas d’Illimitée')
+ assert.deepEqual(availabilityAttribute({digital:{contents:[{type:'licence'}],access:{}}}),['Disponibilité','Stock de licences'])
+ // Gratuit Studio : accès dès la commande, inchangé.
+ const freeStudio=structuredClone(oldKnown);freeStudio.price=0
+ assert.ok(attributes(freeStudio).some(([k,v])=>k==='Accès'&&v.includes('gratuite')),'fiche Studio gratuite : Accès dès la commande')
+ // Parcours simulation : ancien produit servi au marché, badge/attributs cohérents.
+ reset()
+ const admin=asShop('numerique')
+ admin({...oldKnown,id:undefined,sku:'NUM-OLDKNOWN',cat:'Livres PDF',unit:'licence',qty:0,visible:true,op:'product',sid:'numerique'})
+ const view=client(true)
+ const item=view.catalog.find(p=>p.name==='Ancien livre')
+ assert.ok(item,'ancien produit au marché')
+ assert.equal(item.digital.excerpt.pages,1,'marché : extrait ancien produit borné')
+ assert.equal(item.digital.excerpt.label,'Extrait gratuit · 1 page')
+ assert.ok(!JSON.stringify(item.attributes).includes('Lien envoyé'),'marché : attributs harmonisés')
+ // Garde-fous source UI : badge carte, bouton/lecteur sans nombre inventé,
+ // cadre couverture assorti, avertissement Studio.
+ const marche=readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
+ assert.ok(marche.includes('excerptBadge9(p)'),'marché : badge extrait sur la carte')
+ assert.ok(marche.includes("excerptLabel9(p)"),'marché : libellé extrait borné ou sans nombre')
+ assert.ok(marche.includes("known?' sur '+pages:''"),'lecteur : pas de total inventé')
+ assert.ok(marche.includes("style=\"background:'+tone+'\""),'marché : fond couverture assorti à la couleur')
+ const css=readFileSync(new URL('./public/marche.css',import.meta.url),'utf8')
+ assert.ok(css.includes('.narrow .card .artwork.cover9{aspect-ratio:3/4'),'fiche : cadre au ratio couverture')
+ assert.ok(css.includes('.excerptTag9'),'marché : style badge extrait')
+ const studio=readFileSync(new URL('./app/DigitalStudio.jsx',import.meta.url),'utf8')
+ assert.ok(studio.includes('excerptTotalPages(d)'),'Studio : total récupéré à la réouverture')
+ assert.ok(studio.includes('aucun nombre de pages ne sera annoncé'),'Studio : avertissement total inconnu')
+}
 
 console.log('OK • Studio produit numérique : validation, licences, accès, brouillon, parcours simulation complet')
