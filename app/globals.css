@@ -107,3 +107,11 @@ summary{cursor:pointer}
 .studioKeys .row{padding:8px 0}
 @media(max-width:760px){.studioSteps button{font-size:11px;padding:7px 1px}.studioCover{height:88px}}
 .modePhotos{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.modePhotos figure{margin:0;width:130px}.modePhotos img{width:130px;height:160px;object-fit:cover;border-radius:12px;display:block}.modePhotos figcaption{font-size:12px;font-weight:700;color:#00705d;display:flex;gap:4px;align-items:center;margin-top:4px}.modePhotos figure div{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.modeColors{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.modeColors button{background:#eff3f9;color:#24425f;border-radius:30px;padding:7px 12px;font-weight:500}.modeColors button i,.modeDot{display:inline-block;width:16px;height:16px;border-radius:50%;border:1px solid #c8d2de;vertical-align:-3px;margin-right:6px}.catChips button.modeOn,.modeColors button.modeOn{background:#087864;color:#fff}
+
+/* Mode boutique : étapes honnêtes, alertes lisibles, sélecteur photo Android */
+.wizSteps.modeSteps{grid-template-columns:repeat(3,minmax(0,1fr))}
+.wizSteps button.stepTodo{color:#8a5a00;border-color:#e8c87a}
+.wizSteps button.stepTodo span{background:#fff2d9;color:#8a5a00}
+.wizSteps button small{display:block;font-size:11px;margin-top:2px}
+.wizFoot .warning,.warning{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.45}
+.modePhotoInput{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}

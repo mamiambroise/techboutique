@@ -1,11 +1,11 @@
 'use client'
 import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {Shirt,Footprints,ShoppingBag,X,Check,Copy,Trash2,Star,Camera} from 'lucide-react'
-import {MODE_TEMPLATES,AUDIENCES,MODE_CATEGORIES,MODE_COLORS,colorHex,emptyModeDraft,buildVariants,totalStock,validateMode,modePayload,modeDraftKey,serializeModeDraft,parseModeDraft,duplicateModeDraft,sizeLabel} from './mode-studio.js'
+import {MODE_TEMPLATES,AUDIENCES,MODE_CATEGORIES,MODE_COLORS,colorHex,emptyModeDraft,buildVariants,totalStock,validateMode,modePayload,modeDraftKey,serializeModeDraft,parseModeDraft,duplicateModeDraft,sizeLabel,modeStepDone} from './mode-studio.js'
 
 const money=n=>Number(n||0).toLocaleString('fr-FR')+' Ar'
 const icons={vetement:Shirt,chaussures:Footprints,accessoire:ShoppingBag}
-const steps=['Présentation','Variantes','Prix et stock','Livraison','Aperçu client','Vérification']
+const steps=['Présentation','Variantes et stock','Prix et récapitulatif','Livraison','Aperçu client','Vérification']
 
 async function resizeImage(file,max=800){
  const url=URL.createObjectURL(file)
@@ -23,7 +23,7 @@ export default function ModeStudio({shop:s,product:p,onSave,close,busy,error,onO
  const isNew=!p.id
  const storageKey=modeDraftKey(s.id)
  const [phase,setPhase]=useState(isNew?'template':'steps')
- const [step,setStep]=useState(0),[warn,setWarn]=useState(''),[restored,setRestored]=useState(false)
+ const [step,setStep]=useState(0),[maxStep,setMaxStep]=useState(0),[warn,setWarn]=useState(''),[restored,setRestored]=useState(false)
  const panel=useRef(null),photoInput=useRef(null)
  const [d,setD]=useState(()=>{
   if(isNew){try{const saved=parseModeDraft(localStorage.getItem(storageKey));if(saved)return saved}catch{}}
@@ -49,7 +49,7 @@ export default function ModeStudio({shop:s,product:p,onSave,close,busy,error,onO
  useEffect(()=>{if(isNew){try{localStorage.setItem(storageKey,serializeModeDraft(d))}catch{}}},[d])
  const patch=x=>{setD(prev=>({...prev,...x}));setWarn('')}
  const toggleIn=(field,value)=>patch({[field]:d[field].includes(value)?d[field].filter(x=>x!==value):[...d[field],value]})
- function move(n){setStep(n);setWarn('');panel.current?.scrollTo(0,0)}
+ function move(n){setStep(n);setMaxStep(m=>Math.max(m,n));setWarn('');panel.current?.scrollTo(0,0)}
  function chooseTemplate(id){
   const base=emptyModeDraft(id)
   setD(prev=>({...base,name:prev.name,description:prev.description,photos:prev.photos,price:prev.price}))
@@ -59,9 +59,13 @@ export default function ModeStudio({shop:s,product:p,onSave,close,busy,error,onO
   const images=[]
   for(const f of [...files].slice(0,6)){
    if(!/^image\//.test(f.type)){setWarn('Choisissez des photos (image) uniquement.');continue}
-   try{images.push(await resizeImage(f))}catch{setWarn('Photo illisible, essayez une autre image.')}
+   try{images.push(await resizeImage(f))}catch{
+    // Repli Android (HEIC et formats que decode() refuse) : lecture directe.
+    try{images.push(await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)}))}
+    catch{setWarn('Photo illisible, essayez une autre image.')}
+   }
   }
-  if(images.length)patch({photos:[...d.photos,...images].slice(0,6)})
+  if(images.length)setD(prev=>({...prev,photos:[...prev.photos,...images].slice(0,6)}))
  }
  function publish(visible){
   const final={...d,visible}
@@ -74,7 +78,7 @@ export default function ModeStudio({shop:s,product:p,onSave,close,busy,error,onO
  return <div className="overlay wizard"><form aria-label="Mode boutique" onSubmit={e=>e.preventDefault()}>
   <div className="wizHead"><div className="heading"><div><small>{s.name} · Simulation</small><h2>Mode boutique</h2></div>
   <button type="button" className="ghost" aria-label="Fermer" onClick={close}><X size={20}/></button></div>
-  {phase==='steps'&&<><div className="wizSteps studioSteps">{steps.map((t,i)=><button type="button" key={t} className={i<=step?'reached':''} disabled={i>step} onClick={()=>move(i)}><span>{i<step?<Check size={15}/>:i+1}</span>{t}</button>)}</div>
+  {phase==='steps'&&<><div className="wizSteps studioSteps modeSteps">{steps.map((t,i)=>{const done=modeStepDone(d,i);return <button type="button" key={t} className={(i<=maxStep?'reached ':'')+(done?'stepDone':'stepTodo')} disabled={i>maxStep} onClick={()=>move(i)} title={done?t+' : fait':t+' : à compléter'}><span>{done?<Check size={15}/>:i+1}</span>{t}<small>{done?'Fait':'À compléter'}</small></button>})}</div>
   <p className="studioReady">Prêt à publier : {check.done}/{check.total} · Brouillon enregistré automatiquement sur cet appareil{restored?' · brouillon repris':''}</p></>}
   </div>
   <div className="wizBody" ref={panel}>
@@ -92,8 +96,8 @@ export default function ModeStudio({shop:s,product:p,onSave,close,busy,error,onO
    <label>Description<textarea rows={3} maxLength={600} value={d.description} placeholder="Coupe, style, occasion, entretien…" onChange={e=>patch({description:e.target.value})}/></label>
    <h3>Photos *</h3>
    <p><small>La première photo est la photo principale. En simulation, les photos restent sur cet appareil.</small></p>
-   <input ref={photoInput} type="file" accept="image/*" multiple hidden onChange={e=>{addPhotos(e.target.files);e.target.value=''}}/>
-   <button type="button" onClick={()=>photoInput.current?.click()}><Camera size={17}/> Ajouter des photos</button>
+   <input ref={photoInput} type="file" accept="image/*" multiple className="modePhotoInput" aria-label="Choisir des photos" onChange={e=>{addPhotos(e.target.files);e.target.value=''}}/>
+   <button type="button" onClick={()=>{if(photoInput.current){photoInput.current.value='';photoInput.current.click()}}}><Camera size={17}/> Ajouter des photos</button>
    <div className="modePhotos">{d.photos.map((src,i)=><figure key={i}><img src={src} alt={'Photo '+(i+1)}/>{i===0&&<figcaption><Star size={13}/> Principale</figcaption>}
     <div>{i>0&&<button type="button" className="ghost" onClick={()=>patch({photos:[src,...d.photos.filter((_,j)=>j!==i)]})}>Mettre en principale</button>}
     <button type="button" className="ghost" aria-label="Retirer la photo" onClick={()=>patch({photos:d.photos.filter((_,j)=>j!==i)})}><Trash2 size={15}/></button></div></figure>)}</div>
@@ -120,6 +124,9 @@ export default function ModeStudio({shop:s,product:p,onSave,close,busy,error,onO
     <label>Alerte stock faible<input type="number" min="0" value={d.lowStock} onChange={e=>patch({lowStock:e.target.value})}/><small>Le client verra « Plus que X » à ce seuil.</small></label>
    </div>
    <p>Stock total : <b>{totalStock(d)}</b> · {rows.filter(r=>!r.disabled&&r.qty===0).length} variante(s) en rupture</p>
+   <h3>Récapitulatif du stock par variante</h3>
+   {rows.map(r=><div className="row" key={r.key}><span>{r.variant}{r.disabled?' · désactivée':''}</span><b>{r.disabled?'—':r.qty>0?r.qty+' en stock':'Rupture'}</b></div>)}
+   <p><small>Pour modifier les stocks, revenez à l’étape « Variantes et stock » : vos données sont conservées.</small></p>
   </>}
   {phase==='steps'&&step===3&&<>
    <label>Zones et frais de livraison<input value={d.delivery.zones} maxLength={160} onChange={e=>patch({delivery:{...d.delivery,zones:e.target.value}})}/></label>

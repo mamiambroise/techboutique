@@ -213,6 +213,7 @@ export function client(auth,action){
  if(!o||o.status!=='En attente'||o.total<=o.paid)throw Error('Commande non payable')
  const b=ensure(s)
  const account=(o.method?.number?o.method:null)||(b.accounts||[]).find(x=>x.active&&x.number)
+  if(account)o.method={id:account.id,mode:account.mode,label:account.label,holder:account.holder,number:account.number}
  if(!account)throw Error('Aucun compte de démonstration disponible')
  const target=action.op==='demoPay'?o.total:o.paid+Math.max(1,Math.floor((o.total-o.paid)/2))
  const verify=(entry,amount)=>apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})

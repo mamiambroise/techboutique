@@ -1,7 +1,7 @@
 // Tests Mode boutique (simulation) : vêtements, chaussures, accessoires.
 import assert from 'node:assert'
 import fs from 'node:fs'
-import {emptyModeDraft,buildVariants,activeVariants,totalStock,validateMode,modePayload,publicMode,sizeGuide,duplicateModeDraft} from './app/mode-studio.js'
+import {emptyModeDraft,buildVariants,activeVariants,totalStock,validateMode,modePayload,publicMode,sizeGuide,duplicateModeDraft,groupModeCards,countDisplayedProducts,modeStepDone,variantChoiceState} from './app/mode-studio.js'
 import {reset,asShop,client} from './app/simulations.js'
 
 // 1. Matrice taille × couleur générée, stock par variante, désactivation.
@@ -103,4 +103,75 @@ import {reset,asShop,client} from './app/simulations.js'
  assert.ok(marche.includes('Plus que')&&marche.includes('modeOut9'))
  assert.ok(marche.includes('Échange de taille/pointure possible')||marche.includes('exchange'))
 }
+
+// 6. Corrections test navigateur : regroupement, compteur, choix forcé,
+// rupture par combinaison, étapes honnêtes, panier/paiement cohérents.
+{
+ // Regroupement liste Admin + compteur recherche client.
+ const prods=[
+  {id:'a1',sid:'mode',series:'Baskets TEST',name:'Baskets TEST',mode:{},qty:5,price:95000,visible:true},
+  {id:'a2',sid:'mode',series:'Baskets TEST',name:'Baskets TEST',mode:{},qty:0,price:95000,visible:true},
+  {id:'a3',sid:'mode',series:'Baskets TEST',name:'Baskets TEST',mode:{},qty:3,price:99000,visible:true},
+  {id:'b1',sid:'mode',name:'Sac',qty:2,price:40000,visible:true}]
+ const cards=groupModeCards(prods)
+ assert.equal(cards.length,2,'une carte par produit mode')
+ assert.equal(cards[0].variantCount,3);assert.equal(cards[0].totalStock,8)
+ assert.equal(cards[0].outCount,1);assert.equal(cards[0].visible,true)
+ assert.equal(cards[0].minPrice,95000);assert.equal(cards[0].maxPrice,99000)
+ assert.equal(countDisplayedProducts(prods.slice(0,3)),1,'compteur = produits affichés, pas variantes')
+ // Aucune pré-sélection ; couleur seule ne suffit pas ; rupture par combinaison.
+ const vars=[
+  {size:'40',color:'Noir',inStock:true},{size:'41',color:'Noir',inStock:true},{size:'42',color:'Noir',inStock:false},
+  {size:'40',color:'Blanc',inStock:true},{size:'41',color:'Blanc',inStock:true},{size:'42',color:'Blanc',inStock:true}]
+ let st=variantChoiceState(vars,{})
+ assert.equal(st.complete,false);assert.equal(st.buyable,false)
+ st=variantChoiceState(vars,{color:'Noir'})
+ assert.equal(st.complete,false,'couleur seule : pointure non pré-sélectionnée')
+ assert.equal(st.sizeState['42'],false,'Noir 42 épuisé grisé')
+ assert.equal(st.sizeState['41'],true)
+ st=variantChoiceState(vars,{size:'42'})
+ assert.equal(st.colorState['Noir'],false,'Noir épuisé pour 42')
+ assert.equal(st.colorState['Blanc'],true)
+ st=variantChoiceState(vars,{size:'41',color:'Noir'})
+ assert.equal(st.complete,true);assert.equal(st.buyable,true)
+ // Étapes honnêtes.
+ const d=emptyModeDraft('chaussures')
+ assert.equal(modeStepDone(d,0),false);assert.equal(modeStepDone(d,2),false)
+ d.name='Baskets TEST';d.photos=['data:image/jpeg;base64,x']
+ assert.equal(modeStepDone(d,0),true);assert.equal(modeStepDone(d,1),false)
+ d.stock={'40|Noir':5};assert.equal(modeStepDone(d,1),true)
+ d.price=95000;assert.equal(modeStepDone(d,2),true);assert.equal(modeStepDone(d,5),true)
+ // Paiement simulé : la commande porte le moyen réellement simulé.
+ reset()
+ const admin2=asShop('mode');const shop2=admin2().shops.find(x=>x.id==='mode')
+ const dd=emptyModeDraft('chaussures')
+ Object.assign(dd,{name:'Baskets paiement',price:95000,photos:['data:image/jpeg;base64,x']})
+ dd.sizes=['41'];dd.colors=['Noir'];dd.stock={'41|Noir':3}
+ admin2({op:'product',sid:'mode',...modePayload(dd,shop2)})
+ let mk=client(true)
+ const item=mk.catalog.find(x=>x.series==='Baskets paiement')
+ mk=client(true,{op:'order',sid:'mode',note:'Mialy · simulation',
+  lines:[{sid:'mode',pid:item.id,qty:1,price:item.price}],
+  checkout:[{sid:'mode',method:'cash'}]})
+ let ord=mk.orders.find(o=>o.lines.some(l=>l.pid===item.id))
+ assert.equal(ord.method.mode,'Espèces')
+ mk=client(true,{op:'demoPay',sid:'mode',id:ord.id})
+ ord=mk.orders.find(o=>o.id===ord.id)
+ assert.notEqual(ord.method.mode,'Espèces','moyen affiché = moyen simulé')
+ assert.ok(ord.payments.some(t=>t.state==='Validé'&&t.mode===ord.method.mode))
+ // Garde-fous source client/Admin.
+ const marche=fs.readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
+ assert.ok(marche.includes('modeSel')&&marche.includes('countShown9'))
+ assert.ok(marche.includes('disabled aria-disabled')&&marche.includes('épuisé pour la couleur choisie'))
+ assert.ok(marche.includes('Sous-total')&&marche.includes('count>1'))
+ assert.ok(marche.includes('orderSteps9')&&marche.includes('Paiement : '))
+ assert.ok(!marche.includes("modeChosen"))
+ const page=fs.readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
+ assert.ok(page.includes('groupModeCards(arr)')&&page.includes('variante(s) en rupture'))
+ const studio=fs.readFileSync(new URL('./app/ModeStudio.jsx',import.meta.url),'utf8')
+ assert.ok(studio.includes('maxStep')&&studio.includes('modeStepDone'))
+ assert.ok(studio.includes('Récapitulatif du stock par variante'))
+ assert.ok(studio.includes('FileReader'),'repli photo Android')
+}
+
 console.log('mode-test OK')

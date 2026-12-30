@@ -106,3 +106,54 @@ export function modePlaceholder(name,color='#1e7a5a',label='Mode boutique'){
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="#10223b"/></linearGradient></defs><rect width="600" height="750" fill="url(#g)"/><circle cx="510" cy="90" r="150" fill="rgba(255,255,255,.14)"/><circle cx="60" cy="700" r="130" fill="rgba(255,255,255,.12)"/><text x="48" y="90" font-family="sans-serif" font-size="30" font-weight="700" fill="rgba(255,255,255,.92)">${esc(label)}</text><text x="48" y="360" font-family="sans-serif" font-size="52" font-weight="800" fill="#fff">${esc(String(name||'').slice(0,26))}</text><text x="48" y="430" font-family="sans-serif" font-size="28" fill="rgba(255,255,255,.9)">Collection simulation</text></svg>`
  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)
 }
+
+// --- Regroupement liste Admin / compteur client ---
+export function groupModeCards(products){
+ const out=[],seen=new Map()
+ for(const p of products||[]){
+  if(!p.mode){out.push({key:p.id,product:p,variants:[p],grouped:false});continue}
+  const k=(p.sid||'')+'~'+(p.series||p.name)
+  if(seen.has(k)){seen.get(k).variants.push(p);continue}
+  const card={key:k,product:p,variants:[p],grouped:true}
+  seen.set(k,card);out.push(card)
+ }
+ for(const c of out){
+  c.name=c.grouped?(c.product.series||c.product.name):c.product.name
+  c.variantCount=c.variants.length
+  c.totalStock=c.variants.reduce((t,x)=>t+Math.max(0,+x.qty||0),0)
+  c.outCount=c.variants.filter(x=>(+x.qty||0)<=0).length
+  c.visible=c.variants.some(x=>x.visible)
+  const prices=c.variants.map(x=>+x.price).filter(x=>x>0)
+  c.minPrice=prices.length?Math.min(...prices):+c.product.price||0
+  c.maxPrice=prices.length?Math.max(...prices):c.minPrice
+ }
+ return out
+}
+export const countDisplayedProducts=list=>groupModeCards(list).length
+
+// État honnête de chaque étape du parcours création.
+export function modeStepDone(d,i){
+ const rows=activeVariants(d)
+ switch(i){
+  case 0:return txt(d.name,90).length>=3&&(d.photos||[]).length>0
+  case 1:return rows.length>0&&rows.some(r=>r.qty>0)
+  case 2:return +d.price>0
+  case 3:return !!(txt(d.delivery?.zones)||d.delivery?.pickup)
+  case 4:return modeStepDone(d,0)&&modeStepDone(d,1)&&modeStepDone(d,2)
+  case 5:return validateMode(d).ready
+  default:return false
+ }
+}
+
+// Choix client : aucune pré-sélection, rupture par combinaison.
+export function variantChoiceState(variants,chosen={}){
+ const size=chosen.size||'',color=chosen.color||''
+ const sizeState={},colorState={}
+ for(const v of variants||[]){
+  if(!(v.size in sizeState))sizeState[v.size]=color?variants.some(x=>x.size===v.size&&x.color===color&&x.inStock):variants.some(x=>x.size===v.size&&x.inStock)
+  if(!(v.color in colorState))colorState[v.color]=size?variants.some(x=>x.color===v.color&&x.size===size&&x.inStock):variants.some(x=>x.color===v.color&&x.inStock)
+ }
+ const complete=!!(size&&color)
+ const selected=complete?variants.find(x=>x.size===size&&x.color===color)||null:null
+ return {size,color,sizeState,colorState,complete,selected,buyable:!!selected?.inStock}
+}
