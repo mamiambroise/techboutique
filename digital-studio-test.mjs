@@ -1,6 +1,6 @@
 // Tests du Studio produit numérique (phase 1, simulation).
 import assert from 'node:assert'
-import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,DOC_ACCEPT,MEDIA_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage,displayCategory,sendAttribute,autoCoverFor,normalizeExcerpt,publicExcerpt,clampExcerptPages,isCoverImage,excerptTotalPages,excerptLabel,availabilityAttribute,draftFromProduct} from './app/digital-studio.js'
+import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,DOC_ACCEPT,MEDIA_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage,displayCategory,sendAttribute,autoCoverFor,normalizeExcerpt,publicExcerpt,clampExcerptPages,isCoverImage,excerptTotalPages,excerptLabel,excerptReaderPlan,availabilityAttribute,draftFromProduct} from './app/digital-studio.js'
 import {reset,asShop,client} from './app/simulations.js'
 
 // 1. Publication bloquée : livraison automatique sans contenu prêt.
@@ -371,7 +371,7 @@ import {reset,asShop,client} from './app/simulations.js'
  const pub=publicDigital(paid)
  assert.equal(pub.coverImage,d.coverImage,'couverture dans le résumé public')
  assert.equal(pub.coverSource,'auto')
- assert.deepEqual({pages:pub.excerpt.pages,format:pub.excerpt.format},{pages:3,format:'PDF'})
+ assert.deepEqual({pages:pub.excerpt.pages,format:pub.excerpt.format},{pages:1,format:'PDF'},'total inconnu : résumé public limité à 1 page d’exemple')
  const pubJson=JSON.stringify(pub)
  assert.ok(!pubJson.includes('CODE-SECRET'),'extrait/résumé : aucune instruction privée')
  assert.ok(!pubJson.includes('prive-secret'),'extrait/résumé : aucun lien privé')
@@ -397,7 +397,7 @@ import {reset,asShop,client} from './app/simulations.js'
  const item=view.catalog.find(p=>p.name==='Livre Couverture Test')
  assert.ok(item,'produit couverture au marché')
  assert.equal(item.digital.coverImage,'data:image/jpeg;base64,BBBB')
- assert.equal(item.digital.excerpt.pages,5)
+ assert.equal(item.digital.excerpt.pages,1,'marché : total inconnu, 1 page d’exemple au plus')
  // Garde-fous source UI : boutons et lecteur d’extrait, couverture marché/Admin.
  const {readFileSync}=await import('node:fs')
  const studio=readFileSync(new URL('./app/DigitalStudio.jsx',import.meta.url),'utf8')
@@ -503,7 +503,7 @@ import {reset,asShop,client} from './app/simulations.js'
  const marche=readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
  assert.ok(marche.includes('excerptBadge9(p)'),'marché : badge extrait sur la carte')
  assert.ok(marche.includes("excerptLabel9(p)"),'marché : libellé extrait borné ou sans nombre')
- assert.ok(marche.includes("known?' sur '+pages:''"),'lecteur : pas de total inventé')
+ assert.ok(marche.includes("known?'Page '+i+'/'+pages"),'lecteur : pagination seulement si total connu')
  assert.ok(marche.includes("style=\"background:'+tone+'\""),'marché : fond couverture assorti à la couleur')
  const css=readFileSync(new URL('./public/marche.css',import.meta.url),'utf8')
  assert.ok(css.includes('.narrow .card .artwork.cover9{aspect-ratio:3/4'),'fiche : cadre au ratio couverture')
@@ -511,6 +511,26 @@ import {reset,asShop,client} from './app/simulations.js'
  const studio=readFileSync(new URL('./app/DigitalStudio.jsx',import.meta.url),'utf8')
  assert.ok(studio.includes('excerptTotalPages(d)'),'Studio : total récupéré à la réouverture')
  assert.ok(studio.includes('aucun nombre de pages ne sera annoncé'),'Studio : avertissement total inconnu')
+}
+
+// 17. Lecteur d'extrait cohérent avec le résumé public + cadre fiche assorti.
+{
+ const {readFileSync}=await import('node:fs')
+ // Total inconnu, pages stockées à 5 : aucun total, 1 page d'exemple au plus.
+ assert.deepEqual(excerptReaderPlan({pages:5,totalPages:0}),{known:false,totalPages:0,pages:1,example:true},'lecteur inconnu : pas de total inventé')
+ // Total connu 1, pages stockées à 5 : borné, Page 1/1.
+ assert.deepEqual(excerptReaderPlan({pages:5,totalPages:1}),{known:true,totalPages:1,pages:1,example:false},'lecteur connu : borné au document')
+ assert.deepEqual(excerptReaderPlan({pages:5,totalPages:40}),{known:true,totalPages:40,pages:5,example:false})
+ const marche=readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
+ assert.ok(marche.includes("const pages=known?Math.max(1,Math.min(10,+ex.pages||3,total||10)):1"),'lecteur marché : inconnu = 1 page d’exemple')
+ assert.ok(marche.includes('Extrait d’exemple — simulation'),'lecteur marché : exemple étiqueté')
+ assert.ok(marche.includes('Le vrai extrait sera généré côté serveur'),'lecteur marché : mention génération serveur')
+ assert.ok(!marche.includes("'Extrait gratuit · simulation</small>'"),'lecteur marché : ancien en-tête sans logique retiré')
+ assert.ok(marche.includes('coverCard9'),'fiche : conteneur couverture assorti')
+ assert.ok(marche.includes("style=\"background:'+coverTone9(p)+'\"")||marche.includes('background:'),'fiche : fond du conteneur = couleur couverture')
+ const css=readFileSync(new URL('./public/marche.css',import.meta.url),'utf8')
+ assert.ok(css.includes('.narrow .card.coverCard9{align-items:center}'),'fiche : couverture centrée dans le cadre assorti')
+ assert.ok(css.includes('.narrow .card .artwork.cover9{aspect-ratio:3/4'),'fiche : ratio 3/4 conservé')
 }
 
 console.log('OK • Studio produit numérique : validation, licences, accès, brouillon, parcours simulation complet')

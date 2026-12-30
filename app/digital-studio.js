@@ -146,6 +146,15 @@ export function excerptLabel(excerpt){
  }
  return 'Extrait gratuit'
 }
+// Plan du lecteur d'extrait, même logique que le résumé public : borné au
+// document réel si le total est connu ; si le total est inconnu (ancien
+// produit), aucun total inventé et au plus 1 page d'exemple étiquetée.
+export function excerptReaderPlan(excerpt){
+ const e=excerpt||{}
+ const total=Math.floor(+e.totalPages)||0
+ const known=total>0||!!e.pagesKnown
+ return {known,totalPages:total,pages:known?clampExcerptPages(e.pages,total):1,example:!known}
+}
 // Extrait public : jamais le fichier complet, jamais de contenu privé.
 export function publicExcerpt(product){
  if(!product?.digital||+product.price===0)return null
@@ -153,7 +162,7 @@ export function publicExcerpt(product){
  const e=normalizeExcerpt(product.digital.excerpt,false,totalPages)
  if(!e.enabled)return null
  const file=(product.digital.contents||[]).find(c=>c.type==='file'&&c.name)
- const out={pages:e.pages,totalPages,pagesKnown:totalPages>0,fileName:e.fileName||'',image:e.image||'',
+ const out={pages:excerptReaderPlan({...e,totalPages}).pages,totalPages,pagesKnown:totalPages>0,fileName:e.fileName||'',image:e.image||'',
   format:file?FORMAT_BY_KIND[detectFileKind(file.name)]||detectFileKind(file.name):formatFromContents(product.digital.contents,product.digital.template)}
  out.label=excerptLabel(out)
  return out

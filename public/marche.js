@@ -250,8 +250,9 @@ function invite(){
 }
 function emptyBox(ic,h,t,action=''){return '<div class="box center stack">'+icon(ic)+'<h2>'+h+'</h2><p>'+esc(t)+'</p>'+action+'</div>'}
 const browse=()=>btn('reset','Parcourir le marché','primary')
+const coverTone9=p=>({vert:'#0c816d',bleu:'#2761bd',violet:'#6052cd',orange:'#c96a12',rose:'#c23a6b'}[p.digital?.cover]||'#0c816d')
 function artFor(p){
- if(!saving&&p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage)){const tone={vert:'#0c816d',bleu:'#2761bd',violet:'#6052cd',orange:'#c96a12',rose:'#c23a6b'}[p.digital.cover]||'#0c816d';return '<img loading="lazy" alt="Couverture de '+esc(p.name)+'" class="artwork fit8 cover9" style="background:'+tone+'" src="'+esc(p.digital.coverImage)+'">'}
+ if(!saving&&p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage)){const tone=coverTone9(p);return '<img loading="lazy" alt="Couverture de '+esc(p.name)+'" class="artwork fit8 cover9" style="background:'+tone+'" src="'+esc(p.digital.coverImage)+'">'}
  if(visual9(p))return visual9(p)
  if(!saving&&p.photos?.length)return '<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(p.photos[0])+'">'
  const n=p.name.toLowerCase(),i=/vidéoprojecteur/.test(n)?'Projector':/minibus|4×4/.test(n)?'Car':/salle/.test(n)?'Building2':/arche|décoration/.test(n)?'Flower2':/baskets/.test(n)?'Footprints':/polo|t-shirt|costume/.test(n)?'Shirt':p.kind==='Numérique'?'FileDown':p.kind==='Ticket'?'Ticket':p.kind==='Recharge'?'Smartphone':/caméra|camera/.test(n)?'Camera':/routeur|router/.test(n)?'Router':/écouteur|casque/.test(n)?'Headphones':/portable|ordinateur/.test(n)?'Laptop':/forfait|internet/.test(n)?'Wifi':/installation/.test(n)?'Wrench':/kit/.test(n)?'Boxes':/téléphone/.test(n)?'Smartphone':'Package'
@@ -283,28 +284,33 @@ function digitalDetail9(p){
 function excerptReader9(){
  const p=product(excerpt9)
  if(!p||+p.price===0||!p.digital?.excerpt)return ''
- const ex=p.digital.excerpt,total=+ex.totalPages||0,known=total>0||ex.pagesKnown,pages=Math.max(1,Math.min(10,+ex.pages||3,total||10))
+ const ex=p.digital.excerpt,total=+ex.totalPages||0,known=total>0||ex.pagesKnown
+ // Même logique que le résumé public : borné si le total réel est connu ;
+ // inconnu (ancien produit) = aucun total inventé, 1 page d'exemple au plus.
+ const pages=known?Math.max(1,Math.min(10,+ex.pages||3,total||10)):1
  let body=''
  if(ex.image&&/^data:image\//.test(ex.image)){
-  body='<div class="excerptPage9"><img alt="Extrait de '+esc(p.name)+'" src="'+esc(ex.image)+'"><small>Extrait fourni par la boutique</small></div>'
+  body='<div class="excerptPage9"><img alt="Extrait de '+esc(p.name)+'" src="'+esc(ex.image)+'"><small>'+(known?'Extrait fourni par la boutique':'Extrait d’exemple — simulation')+'</small></div>'
  }else{
   for(let i=1;i<=pages;i++){
-   body+='<div class="excerptPage9">'+(i===1&&p.digital.coverImage?'<img alt="Couverture de '+esc(p.name)+'" src="'+esc(p.digital.coverImage)+'">':'')+
-   '<small>Page '+i+(known?' sur '+pages:'')+' · Extrait gratuit</small><h3>'+esc(p.name)+'</h3>'+
+   body+='<div class="excerptPage9">'+(i===1&&p.digital.coverImage?'<img alt="Couverture de '+esc(p.name)+'" style="background:'+coverTone9(p)+'" src="'+esc(p.digital.coverImage)+'">':'')+
+   '<small>'+(known?'Page '+i+'/'+pages+' · Extrait gratuit':'Extrait d’exemple — simulation')+'</small><h3>'+esc(p.name)+'</h3>'+
    '<p>'+esc(i===1?(p.digital.description||'Découvrez le début de ce produit numérique.'):'La suite de l’extrait se lira ici. En simulation, les pages sont un aperçu étiqueté : le fichier complet reste réservé aux acheteurs.')+'</p>'+
    '<p><small>Format : '+esc(ex.format||p.digital.format||'Numérique')+(ex.fileName?' · Extrait : '+esc(ex.fileName):'')+'</small></p></div>'
   }
  }
+ const head=known?'Extrait gratuit · simulation ('+plural9(pages,'page','pages')+')':'Extrait d’exemple — simulation'
+ const intro=known?'Cet aperçu montre uniquement l’extrait offert par la boutique. Le fichier complet est disponible dans « Mes fichiers » après paiement intégral confirmé.':'Le nombre de pages de ce document n’est pas encore connu : cet aperçu d’exemple ne promet aucun total. Le vrai extrait sera généré côté serveur ; le fichier complet reste réservé aux acheteurs, dans « Mes fichiers » après paiement intégral confirmé.'
  return '<div class="excerptOverlay9" role="dialog" aria-label="Extrait gratuit de '+esc(p.name)+'"><div class="excerptBox9 stack">'+
- '<div class="between"><div><small>Extrait gratuit · simulation</small><h2>'+esc(p.name)+'</h2></div>'+btn('closeExcerpt','Fermer','alt')+'</div>'+
- '<p>Cet aperçu montre uniquement l’extrait offert par la boutique. Le fichier complet est disponible dans « Mes fichiers » après paiement intégral confirmé.</p>'+
+ '<div class="between"><div><small>'+head+'</small><h2>'+esc(p.name)+'</h2></div>'+btn('closeExcerpt','Fermer','alt')+'</div>'+
+ '<p>'+intro+'</p>'+
  body+btn('closeExcerpt','Fermer l’extrait','primary')+'</div></div>'
 }
-
 function detail(){
  const p=product(selected)
  if(!p)return emptyBox('Package','Article indisponible','',browse())
- return '<div class="box stack"><div class="card">'+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+digitalDetail9(p)+(p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
+ const coverFrame=p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage)?'<div class="card coverCard9" style="background:'+coverTone9(p)+'">':'<div class="card">'
+ return '<div class="box stack">'+coverFrame+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+digitalDetail9(p)+(p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
 }
 const lines=()=>Object.entries(cart).filter(([k])=>product(k)).map(([k,qty])=>{let p=product(k);qty=Math.min(qty,qtyLimit9(p));let n=p.kind==='Location'?(periods[k]||1):1;return {pid:p.id,sid:p.sid,qty,periods:n,price:n*(p.bulkQty&&p.bulkPrice!=null&&qty>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price)}})
 const total=ls=>ls.reduce((t,l)=>t+l.qty*l.price,0)
