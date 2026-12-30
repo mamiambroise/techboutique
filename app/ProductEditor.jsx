@@ -2,6 +2,7 @@
 import React,{useState,useRef} from 'react'
 import {Package,FileDown,Wrench,Boxes,Wifi,Shirt,Car,Palette,Clock,Smartphone,CalendarDays,Ticket,Plus,X,Check,Trash2,Store} from 'lucide-react'
 import {kinds,fields,defaults,units,track,attributes,parseOptions} from './api/store/catalogue.js'
+import DigitalStudio from './DigitalStudio.jsx'
 const pics={Physique:Package,Numérique:FileDown,Service:Wrench,Pack:Boxes,Abonnement:Wifi,Variantes:Shirt,Location:Car,Personnalisable:Palette,'Sur commande':Clock,Recharge:Smartphone,Réservation:CalendarDays,Ticket}
 const steps=['Produit','Détails','Prix et stock','Publication']
 const money=n=>Number(n).toLocaleString('fr-FR')+' Ar'
@@ -28,12 +29,14 @@ const createSku=(s,offset=0)=>'REF-'+String(s.products.length+1+offset).padStart
 function inputType(t){return ['number','percent','money'].includes(t)?'number':t}
 export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,error}){
  const [step,setStep]=useState(0),[warn,setWarn]=useState(''),panel=useRef(null)
+ const [studio,setStudio]=useState(false)
  const [v,set]=useState(()=>({name:'',cat:'',unit:'pièce',sku:createSku(s),qty:0,price:'',kind:'Physique',...p,...(p.unknown?{qty:''}:{}),options:{...defaults(p.kind||'Physique'),...(p.id&&p.kind==='Numérique'?{quota:'Stock de licences'}:{}),...p.options},parts:p.parts||[]}))
  const [rows,setRows]=useState([]),[sizes,sizesTo]=useState(''),[colors,colorsTo]=useState('')
  const k=v.kind,o=v.options,matrix=k==='Variantes'&&!p.id,watched=track(v)
  const count=matrix?rows.length:1
  function patch(x){set(prev=>({...prev,...x}));setWarn('')}
  function pick(kind){
+ if(demo&&kind==='Numérique'){setStudio(true);return}
  if(kind===k)return
  patch({kind,options:defaults(kind),parts:[],unit:modeUnit[kind]||'unité',duration:'',serial:'',variant:'',qty:0,supplier:'',warranty:'',limit:''})
  setRows([]);sizesTo('');colorsTo('')
@@ -90,6 +93,7 @@ export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,e
  onSave(payload)
  }catch(e){setWarn(e.message)}
  }
+ if(demo&&(studio||p.kind==='Numérique'))return <DigitalStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error}/>
  const suppliers=s.contacts.filter(x=>x.type.startsWith('Fournisseur')).map(x=>[x.id,x.name])
  const categories=[...new Set([...s.products.map(x=>x.cat),...s.biz.categories.map(x=>x.name)])]
  const sizeName=({'Chaussures':'Pointures','Vêtements':'Tailles','Électronique':'Capacités'})[o.family]||'Options'

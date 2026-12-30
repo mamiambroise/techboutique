@@ -1,0 +1,252 @@
+// Studio produit numérique — modèle de données et logique pure (phase 1 : simulation).
+// Ce module est volontairement sans dépendance navigateur/serveur pour être
+// réutilisable tel quel côté serveur en phase 2 (voir docs/produit-numerique-studio.md).
+
+export const TEMPLATES=[
+ {id:'fichier',label:'Fichier à télécharger',recommended:true,desc:'Recommandé : vous téléversez vos fichiers (PDF, vidéo, Word…), accès contrôlé après paiement',cat:'Livres PDF',format:'PDF',contents:['file','instructions']},
+ {id:'formation',label:'Formation vidéo',desc:'Vidéos ou liens de cours en ligne',cat:'Cours vidéo',format:'Formation en ligne',contents:['video','instructions']},
+ {id:'licence',label:'Clé de licence',desc:'Stock de clés attribuées une par une',cat:'Logiciels',format:'Clé de licence',contents:['licence','instructions']},
+ {id:'acces',label:'Accès par lien',desc:'Groupe privé, Drive, plateforme externe',cat:'Accès en ligne',format:'Autre',contents:['link','instructions']},
+ {id:'pack',label:'Pack numérique',desc:'Combinaison de fichiers, vidéos, licences et liens',cat:'Packs numériques',format:'Archive ZIP',contents:['file','video','licence','link','instructions']}
+]
+export const CONTENT_TYPES={
+ file:{label:'Fichier téléversé',add:'Ajouter un fichier',protection:'Le plus sûr : fichier privé dans TECHBOUTIQUE, accès contrôlé après paiement. Un fichier téléchargé peut ensuite être partagé par le client.',level:'La plus élevée'},
+ video:{label:'Vidéo / formation',add:'Ajouter une vidéo',protection:'Un lien vidéo (YouTube non répertorié, Drive…) peut être partagé par le client.',level:'Faible'},
+ link:{label:'Lien externe',add:'Ajouter un lien',protection:'Un lien externe peut être partagé ; ses permissions restent gérées par le service externe (ex. Google Drive).',level:'Faible'},
+ licence:{label:'Clés de licence',add:'Ajouter des licences',protection:'Chaque clé est attribuée à un seul achat ; une clé communiquée peut être réutilisée hors TECHBOUTIQUE.',level:'Moyenne'},
+ instructions:{label:'Instructions client',add:'Ajouter des instructions',protection:'Texte visible uniquement après paiement (ou avant, au choix).',level:'—'}
+}
+export const ACCESS_PRESETS=[
+ {id:'vie',label:'Accès à vie',days:null,downloads:null},
+ {id:'30j',label:'30 jours',days:30,downloads:null},
+ {id:'3dl',label:'3 téléchargements',days:null,downloads:3},
+ {id:'perso',label:'Personnalisé',days:null,downloads:null}
+]
+export const FILE_FORMATS=[
+ {id:'pdf',label:'PDF',ext:['pdf']},
+ {id:'word',label:'Word',ext:['doc','docx','odt','rtf','txt']},
+ {id:'excel',label:'Excel',ext:['xls','xlsx','ods','csv']},
+ {id:'powerpoint',label:'PowerPoint',ext:['ppt','pptx','odp']},
+ {id:'video',label:'Vidéo MP4',ext:['mp4','mov','webm','mkv']},
+ {id:'audio',label:'Audio',ext:['mp3','wav','m4a','ogg']},
+ {id:'image',label:'Images',ext:['jpg','jpeg','png','webp','gif']},
+ {id:'archive',label:'ZIP / archive',ext:['zip','rar','7z']}
+]
+export const FILE_ACCEPT='.pdf,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.odp,.mp4,.mov,.webm,.mkv,.mp3,.wav,.m4a,.ogg,.jpg,.jpeg,.png,.webp,.gif,.zip,.rar,.7z'
+export function detectFileKind(name){
+ const ext=String(name||'').split('.').at(-1)?.toLowerCase()
+ return FILE_FORMATS.find(f=>f.ext.includes(ext))?.label||'Autre fichier'
+}
+export const LINK_KINDS={
+ drive:{label:'Lien Google Drive',protection:'Pratique, mais le client peut repartager le lien ; les permissions restent gérées dans Google Drive, pas dans TECHBOUTIQUE.',level:'Faible'},
+ youtube:{label:'Vidéo YouTube',protection:'Une vidéo non répertoriée reste accessible à toute personne ayant le lien, qui peut être repartagé.',level:'Faible'},
+ vimeo:{label:'Vidéo Vimeo',protection:'Même limite que YouTube, sauf réglages de confidentialité Vimeo (domaine autorisé, mot de passe).',level:'Faible à moyenne'},
+ direct:{label:'Lien direct de fichier',protection:'Le lien mène directement au fichier hébergé ailleurs : toute personne ayant le lien peut le télécharger et le repartager.',level:'Faible'},
+ groupe:{label:'Groupe / canal (Telegram, WhatsApp, Facebook)',protection:'Le lien d’invitation peut être repartagé ; vous devrez retirer manuellement les personnes non autorisées du groupe.',level:'Faible'},
+ personnalise:{label:'Lien personnalisé',protection:'Lien de votre choix : TECHBOUTIQUE ne contrôle ni son accès ni son repartage.',level:'Variable'}
+}
+export function detectLinkKind(url){
+ const u=String(url||'').toLowerCase()
+ if(/drive\.google\.|docs\.google\./.test(u))return 'drive'
+ if(/youtube\.com|youtu\.be/.test(u))return 'youtube'
+ if(/vimeo\.com/.test(u))return 'vimeo'
+ if(/t\.me\/|telegram|chat\.whatsapp\.com|facebook\.com\/groups/.test(u))return 'groupe'
+ if(/\.(pdf|docx?|xlsx?|pptx?|mp4|mp3|zip)(\?|$)/.test(u))return 'direct'
+ return 'personnalise'
+}
+export function moveContent(contents,id,dir){
+ const list=[...(contents||[])],i=list.findIndex(c=>c.id===id),j=i+dir
+ if(i<0||j<0||j>=list.length)return list
+ ;[list[i],list[j]]=[list[j],list[i]]
+ return list
+}
+const uid=()=>globalThis.crypto?.randomUUID?crypto.randomUUID():'id-'+Math.random().toString(36).slice(2)+Date.now().toString(36)
+const txt=(x,n=200)=>String(x??'').trim().slice(0,n)
+
+export function emptyContent(type){
+ const base={id:uid(),type,title:'',visibility:'apres',version:1}
+ if(type==='file')return {...base,name:'',size:0}
+ if(type==='video')return {...base,url:'',linkKind:'youtube'}
+ if(type==='link')return {...base,url:'',linkKind:'drive'}
+ if(type==='licence')return {...base,keys:[]}
+ if(type==='instructions')return {...base,text:''}
+ return base
+}
+export function emptyDraft(templateId='fichier'){
+ const t=TEMPLATES.find(x=>x.id===templateId)||TEMPLATES[0]
+ return {
+  template:t.id,name:'',cat:t.cat,description:'',cover:'',sku:'',
+  contents:t.contents.map(emptyContent),
+  price:'',free:false,delivery:'automatique',
+  access:{preset:'vie',days:null,downloads:null},
+  versionPolicy:'nouvelle',visible:true
+ }
+}
+export function draftFromProduct(p){
+ if(p?.digital){
+  const d=structuredClone(p.digital)
+  return {...emptyDraft(d.template),...d,name:p.name,cat:p.cat,sku:p.sku||'',price:p.price,free:+p.price===0,visible:!!p.visible}
+ }
+ // Ancien produit numérique sans modèle Studio : on reconstruit un brouillon minimal.
+ const format=p?.options?.format||''
+ const template=format==='Clé de licence'?'licence':format==='Formation en ligne'||format==='Vidéo'?'formation':'fichier'
+ const d=emptyDraft(template)
+ return {...d,name:p?.name||'',cat:p?.cat||d.cat,sku:p?.sku||'',price:p?.price??'',free:+p?.price===0,visible:!!p?.visible,
+  access:{preset:p?.duration?'perso':'vie',days:p?.duration||null,downloads:null}}
+}
+export function parseLicenceKeys(text,existing=[]){
+ const seen=new Set(existing.map(k=>k.code.toLowerCase()))
+ const out=[]
+ for(const line of String(text||'').split(/[\n,;]+/)){
+  const code=line.trim().slice(0,120)
+  if(!code||seen.has(code.toLowerCase()))continue
+  seen.add(code.toLowerCase())
+  out.push({code,status:'disponible',orderId:null,assignedAt:null})
+ }
+ return out
+}
+export const licenceContents=contents=>(contents||[]).filter(c=>c.type==='licence')
+export function licenceStock(contents){
+ let total=0,available=0,assigned=0
+ for(const c of licenceContents(contents))for(const k of c.keys||[]){
+  total++
+  if(k.status==='disponible')available++;else assigned++
+ }
+ return {total,available,assigned}
+}
+export function contentReady(c){
+ if(!c)return false
+ if(c.type==='file')return !!txt(c.name)
+ if(c.type==='video'||c.type==='link')return /^https?:\/\/\S+\.\S+/.test(txt(c.url))
+ if(c.type==='licence')return (c.keys||[]).some(k=>k.status==='disponible')
+ if(c.type==='instructions')return !!txt(c.text)
+ return false
+}
+// Contenus qui constituent la livraison (les instructions seules ne suffisent pas).
+export const deliverableContents=contents=>(contents||[]).filter(c=>c.type!=='instructions'&&contentReady(c))
+
+export function validateStudio(d){
+ const contents=d.contents||[]
+ const deliverable=deliverableContents(contents)
+ const stock=licenceStock(contents)
+ const hasLicence=licenceContents(contents).length>0
+ const priceOk=d.free||(d.price!==''&&Number.isSafeInteger(+d.price)&&+d.price>=0)
+ const accessOk=d.access?.preset!=='perso'||((!d.access.days||+d.access.days>0)&&(!d.access.downloads||+d.access.downloads>0))
+ const checks=[
+  {key:'presentation',label:'Présentation',ok:!!txt(d.name)&&!!txt(d.cat),detail:txt(d.name)&&txt(d.cat)?'Nom et catégorie renseignés':'Indiquez le nom et la catégorie du produit.'},
+  {key:'contenu',label:'Contenu livré',ok:deliverable.length>0,detail:deliverable.length?deliverable.length+' contenu(s) prêt(s) à livrer':'Ajoutez au moins un contenu prêt : fichier, vidéo, lien ou licences disponibles.'},
+  {key:'licences',label:'Stock de licences',ok:!hasLicence||stock.available>0,detail:!hasLicence?'Aucune licence dans ce produit':stock.available?stock.available+' clé(s) disponible(s) sur '+stock.total:'Aucune clé disponible : importez des clés, une par ligne.'},
+  {key:'prix',label:'Prix et accès',ok:priceOk&&accessOk,detail:!priceOk?'Indiquez un prix en ariary, ou cochez Gratuit (0 Ar).':!accessOk?'Vérifiez la durée d’accès et la limite de téléchargements.':d.free?'Gratuit · 0 Ar':'Prix en ariary renseigné'},
+  {key:'publication',label:'Publication',ok:d.delivery!=='automatique'||deliverable.length>0,detail:d.delivery==='automatique'?(deliverable.length?'Livraison automatique possible':'Livraison automatique impossible sans contenu : ajoutez un contenu ou choisissez la livraison manuelle.'):'Livraison manuelle par la boutique'}
+ ]
+ const ready=checks.filter(c=>c.ok).length
+ return {checks,ready,total:checks.length,canPublish:ready===checks.length,stock,deliverable:deliverable.length}
+}
+
+export function productPayload(d,existing={}){
+ const t=TEMPLATES.find(x=>x.id===d.template)||TEMPLATES[0]
+ const stock=licenceStock(d.contents)
+ const hasLicence=licenceContents(d.contents).length>0
+ return {
+  ...existing,
+  id:existing.id,name:txt(d.name,120),cat:txt(d.cat,80),kind:'Numérique',unit:'licence',
+  sku:txt(d.sku,50),price:d.free?0:+d.price,qty:hasLicence?stock.available:0,
+  visible:!!d.visible,freeLimit:d.free?1:existing.freeLimit||null,
+  duration:d.access?.days?+d.access.days:null,
+  options:{
+   format:t.format,
+   send:d.delivery==='automatique'?(hasLicence?'Code individuel':'Lien envoyé au client'):'Activation par la boutique',
+   usage:existing.options?.usage||'Personnel',
+   // Le stock réel est porté par les clés ; 'Illimitée' évite un double décompte
+   // avec le stock générique tant que l'attribution serveur n'existe pas (phase 2).
+   quota:'Illimitée'
+  },
+  digital:{
+   template:d.template,description:txt(d.description,600),cover:txt(d.cover,200),
+   contents:structuredClone(d.contents||[]),delivery:d.delivery,
+   access:{preset:d.access?.preset||'vie',days:d.access?.days?+d.access.days:null,downloads:d.access?.downloads?+d.access.downloads:null},
+   versionPolicy:d.versionPolicy||'nouvelle',
+   contentVersion:existing.digital?.contentVersion||1
+  }
+ }
+}
+
+export function duplicateDraft(d){
+ const copy=structuredClone(d)
+ copy.name=(txt(d.name,110)||'Produit')+' (copie)'
+ copy.sku=''
+ // Les clés déjà attribuées ou en stock ne sont jamais dupliquées :
+ // la copie repart sans clés, à réimporter par le vendeur.
+ for(const c of copy.contents||[])if(c.type==='licence')c.keys=[]
+ return copy
+}
+
+// Attribution des contenus à une commande payée intégralement (ou gratuite).
+// Idempotent par commande : un second appel ne réattribue ni ne redécrémente.
+// Retourne {grants, contents} ; contents est une copie à persister sur le produit.
+export function grantContents(product,order,now=new Date()){
+ const digital=product?.digital
+ if(!digital||!order)return {grants:[],contents:digital?.contents||[]}
+ const existing=(order.digitalGrants||[]).filter(g=>g.pid===product.id)
+ if(existing.length)return {grants:existing,contents:digital.contents}
+ const contents=structuredClone(digital.contents||[])
+ const grants=[]
+ const qty=Math.max(1,order.lines?.find(l=>l.pid===product.id)?.qty||1)
+ for(const c of contents){
+  if(!contentReady(c)&&c.type!=='licence')continue
+  const grant={id:uid(),pid:product.id,contentId:c.id,type:c.type,title:c.title||CONTENT_TYPES[c.type]?.label||c.type,
+   visibility:c.visibility||'apres',version:c.version||1,grantedAt:now.toISOString(),
+   access:{...(digital.access||{})},downloadsUsed:0}
+  if(c.type==='file'){grant.name=c.name;grant.size=c.size||0}
+  if(c.type==='video'||c.type==='link'){grant.url=c.url;grant.linkKind=c.linkKind||detectLinkKind(c.url)}
+  if(c.type==='instructions')grant.text=c.text
+  if(c.type==='licence'){
+   grant.licences=[]
+   for(let i=0;i<qty;i++){
+    const key=(c.keys||[]).find(k=>k.status==='disponible')
+    if(!key)break
+    key.status='attribuée';key.orderId=order.id;key.assignedAt=now.toISOString()
+    grant.licences.push(key.code)
+   }
+   grant.licencePending=grant.licences.length<qty
+  }
+  grants.push(grant)
+ }
+ return {grants,contents}
+}
+
+export function accessState(grant,now=new Date()){
+ if(!grant)return {active:false,reason:'Aucun accès'}
+ const days=grant.access?.days,limit=grant.access?.downloads
+ let expiresAt=null
+ if(days){
+  expiresAt=new Date(new Date(grant.grantedAt).getTime()+days*86400000)
+  if(now>expiresAt)return {active:false,reason:'Accès expiré',expiresAt:expiresAt.toISOString(),downloadsLeft:limit==null?null:Math.max(0,limit-(grant.downloadsUsed||0))}
+ }
+ const downloadsLeft=limit==null?null:Math.max(0,limit-(grant.downloadsUsed||0))
+ if(downloadsLeft===0)return {active:false,reason:'Limite de téléchargements atteinte',expiresAt:expiresAt?.toISOString()||null,downloadsLeft}
+ return {active:true,expiresAt:expiresAt?.toISOString()||null,downloadsLeft}
+}
+
+// Résumé public d'un produit Studio : jamais de clé, d'URL ni d'instructions « après paiement ».
+export function publicDigital(product){
+ const d=product?.digital
+ if(!d)return null
+ const stock=licenceStock(d.contents)
+ return {
+  template:d.template,description:d.description||'',cover:d.cover||'',delivery:d.delivery,
+  access:d.access,licenceAvailable:licenceContents(d.contents).length?stock.available:null,
+  contents:(d.contents||[]).map(c=>({type:c.type,title:c.title||CONTENT_TYPES[c.type]?.label||c.type,visibility:c.visibility||'apres',
+   ...(c.visibility==='avant'&&c.type==='instructions'?{text:c.text}:{})}))
+ }
+}
+
+export const draftKey=sid=>'tb.studioDraft.'+sid
+export function serializeDraft(d){return JSON.stringify({v:1,savedAt:new Date().toISOString(),draft:d})}
+export function parseDraft(raw){
+ try{
+  const x=JSON.parse(raw)
+  if(x?.v!==1||!x.draft||!Array.isArray(x.draft.contents))return null
+  return x
+ }catch{return null}
+}

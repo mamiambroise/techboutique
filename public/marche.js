@@ -145,13 +145,29 @@ function download9(blob,name){
  const url=URL.createObjectURL(blob),a=document.createElement('a')
  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
+function grantCard9(o,g){
+ const labels={file:'Fichier',video:'Vidéo / formation',link:'Lien externe',licence:'Licence',instructions:'Instructions'}
+ const expires=g.access?.days?new Date(new Date(g.grantedAt).getTime()+g.access.days*86400000):null
+ const expired=expires&&Date.now()>expires.getTime()
+ const left=g.access?.downloads==null?null:Math.max(0,g.access.downloads-(g.downloadsUsed||0))
+ let body=''
+ if(g.type==='licence')body=g.licences?.length?g.licences.map(code=>'<div class="between"><code>'+esc(code)+'</code>'+btn('copyLicence','Copier','alt',code)+'</div>').join(''):'<small>Licence en attente : stock épuisé, contactez la boutique.</small>'
+ else if(g.type==='instructions')body='<p>'+esc(g.text||'')+'</p>'
+ else if(g.type==='video'||g.type==='link')body=expired?'<small>Accès expiré.</small>':'<a class="alt" target="_blank" rel="noopener" href="'+esc(g.url||'#')+'">Ouvrir</a>'
+ else if(g.type==='file')body='<small>'+esc(g.name||'')+(demo?' · exemple de démonstration':'')+'</small>'
+ return '<div class="file9"><b>'+esc((labels[g.type]||g.type).slice(0,4).toUpperCase())+'</b><span>'+esc(g.title)+'<small>'+esc(labels[g.type]||g.type)+' · '+(expired?'Expiré':expires?'Expire le '+expires.toLocaleDateString('fr-FR'):'Accès sans expiration')+(left!=null?' · '+left+' téléchargement(s) restant(s)':'')+'</small>'+body+'</span></div>'
+}
 function library9(){
  if(!d.client)return invite()
- const orders=d.orders.filter(x=>x.files?.length)
- return (orders.length?orders.map(o=>'<section class="box stack"><small>'+esc(o.shop)+' · '+esc(o.date)+'</small><div class="success9">'+icon('CircleCheck')+(o.total?'Paiement confirmé':'Achat gratuit')+' · '+o.files.length+' fichier(s)</div><h2>'+esc([...new Set(o.files.map(f=>f.title))].join(' · '))+'</h2>'+o.files.map(f=>{
+ const orders=d.orders.filter(x=>x.files?.length||x.digitalGrants?.length)
+ const pending=d.orders.filter(x=>x.digitalPending)
+ return (pending.length?'<section class="box stack"><h2>Accès en attente</h2><p>Vos contenus numériques apparaîtront ici dès le paiement intégral confirmé par la boutique. Un acompte partiel ne donne pas encore accès.</p></section>':'')+
+ (orders.length?orders.map(o=>'<section class="box stack"><small>'+esc(o.shop)+' · '+esc(o.date)+'</small><div class="success9">'+icon('CircleCheck')+(o.total?'Paiement confirmé':'Achat gratuit')+' · '+((o.files?.length||0)+(o.digitalGrants?.filter(g=>g.type!=='file').length||0))+' contenu(s)</div><h2>'+esc([...new Set([...(o.files||[]).map(f=>f.title),...(o.digitalGrants||[]).map(g=>g.title)])].join(' · '))+'</h2>'+
+ (o.digitalGrants||[]).map(g=>grantCard9(o,g)).join('')+
+ (o.files||[]).map(f=>{
  const ext=f.name.split('.').at(-1).toUpperCase(),k=o.id+'~'+f.index
- return '<div class="file9"><b>'+esc(ext)+'</b><span>'+esc(f.name)+'<small>'+(demo?'Exemple de démonstration':f.size?(f.size/1e6).toFixed(2)+' Mo':'')+(o.downloads?.[f.index]?' · Téléchargement demandé':'')+'</small></span>'+btn('download',icon('FileDown'),'round',k,'Télécharger '+f.name)+'</div>'+(!demo&&['MP4','PDF','MP3','WAV','PNG','JPG','JPEG','WEBP'].includes(ext)?'<a class="text" target="_blank" rel="noopener" href="'+esc(fileUrl9(o,f)+'&preview=1')+'">Ouvrir '+esc(f.name)+'</a>':'')
- }).join('')+(o.files.length>1&&o.files.reduce((n,f)=>n+f.size,0)<60000000?btn('zip',icon('FileDown')+' Tout télécharger (.zip)','primary',o.id):'')+btn('chat','Contacter la boutique','alt',o.sid)+'</section>').join(''):emptyBox('FileDown','Votre bibliothèque','Vos fichiers seront disponibles dès le paiement intégral. Les articles numériques gratuits sont accessibles dès la commande.',demo?btn('shop','Découvrir Kanto Digital','primary','numerique'):browse()))
+ return '<div class="file9"><b>'+esc(ext)+'</b><span>'+esc(f.name)+'<small>'+(demo?'Exemple de démonstration':f.size?(f.size/1e6).toFixed(2)+' Mo':'')+(o.downloads?.[f.index]?' · Téléchargement demandé':'')+'</small></span>'+btn('download',icon('FileDown'),'round',k,'Télécharger '+f.name)+'</div>'
+ }).join('')+(o.files?.length>1&&o.files.reduce((n,f)=>n+f.size,0)<60000000?btn('zip',icon('FileDown')+' Tout télécharger (.zip)','primary',o.id):'')+btn('chat','Contacter la boutique','alt',o.sid)+'</section>').join(''):emptyBox('FileDown','Votre bibliothèque','Vos fichiers seront disponibles dès le paiement intégral. Les articles numériques gratuits sont accessibles dès la commande.',demo?btn('shop','Découvrir Kanto Digital','primary','numerique'):browse()))
 }
 function alerts9(){
  let a=list9('watch').map(x=>({...x,p:product(x.k)})).filter(x=>x.p)
@@ -232,10 +248,20 @@ function features(p){
  (p.attributes||[]).map(([name,val])=>'<div class="between prop"><small>'+esc(name)+'</small><b>'+esc(val)+'</b></div>').join('')+
  (p.kind==='Location'?'<p>Ajustez la durée dans le panier et indiquez vos dates. La boutique les confirmera. La caution est séparée du prix de location.</p>':'')
 }
+function digitalDetail9(p){
+ if(!p.digital)return ''
+ const labels={file:'Fichier à télécharger',video:'Formation vidéo',link:'Accès par lien',licence:'Clé de licence',instructions:'Instructions'}
+ const access=p.digital.access?.days?'Accès '+p.digital.access.days+' jours':p.digital.access?.downloads?p.digital.access.downloads+' téléchargements':'Accès à vie'
+ return '<div class="box stack"><h2>Contenu numérique</h2>'+(p.digital.description?'<p>'+esc(p.digital.description)+'</p>':'')+
+ '<p>'+esc(access)+' · '+(p.digital.delivery==='automatique'?'Livraison automatique après paiement intégral confirmé':'Activation par la boutique après paiement')+'</p>'+
+ (p.digital.contents||[]).map(c=>'<div class="between prop"><small>'+esc(labels[c.type]||c.type)+'</small><b>'+esc(c.title)+(c.visibility==='avant'?' · aperçu':' · après paiement')+'</b>'+(c.text?'<p>'+esc(c.text)+'</p>':'')+'</div>').join('')+
+ (p.digital.licenceAvailable!=null?'<small>'+p.digital.licenceAvailable+' licence(s) disponible(s)</small>':'')+'</div>'
+}
+
 function detail(){
  const p=product(selected)
  if(!p)return emptyBox('Package','Article indisponible','',browse())
- return '<div class="box stack"><div class="card">'+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+(p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
+ return '<div class="box stack"><div class="card">'+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+digitalDetail9(p)+(p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
 }
 const lines=()=>Object.entries(cart).filter(([k])=>product(k)).map(([k,qty])=>{let p=product(k);let n=p.kind==='Location'?(periods[k]||1):1;return {pid:p.id,sid:p.sid,qty,periods:n,price:n*(p.bulkQty&&p.bulkPrice!=null&&qty>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price)}})
 const total=ls=>ls.reduce((t,l)=>t+l.qty*l.price,0)
@@ -311,8 +337,9 @@ function orders(){
  ((x.status==='En attente'||x.status==='Livrée'&&x.batch)&&due>0?'<b>Reste à régler · '+currency(due)+'</b>':'')+
  (x.status==='En attente'&&x.expires&&!x.paid&&x.payment!=='À vérifier'?'<small>Réservation jusqu’au '+esc(new Date(x.expires).toLocaleString('fr-FR',{timeZone:'Indian/Antananarivo'}))+' (Madagascar)</small>':'')+
  (x.pickupCode?'<div class="settle8">Code de remise · <b>'+esc(x.pickupCode)+'</b><br>Donnez ce code au livreur uniquement à la réception.</div>':'')+
- (x.files?.length?btn('library',icon('FileDown')+' Voir mes fichiers','primary'):'')+
- (demo&&x.method?.number&&due>0&&x.payment!=='À vérifier'&&x.status==='En attente'?btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
+ ((x.files?.length||x.digitalGrants?.length)?btn('library',icon('FileDown')+' Voir mes fichiers','primary'):'')+
+ (x.digitalPending?'<p>Contenu numérique : accès après paiement intégral confirmé. Un acompte partiel ne donne pas encore accès.</p>':'')+
+ (demo&&x.method?.number&&due>0&&x.payment!=='À vérifier'&&x.status==='En attente'?btn('demoPartial','Simuler un acompte partiel','alt',x.id)+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
  proofForm(x)+
  (x.status==='Livrée'&&!x.review?'<form class="stack" id="review-'+esc(x.id)+'" data-op="review">'+refs(x)+'<label>Évaluer cet achat<select name="stars">'+[5,4,3,2,1].map(v=>'<option value="'+v+'">'+v+' / 5</option>').join('')+'</select></label>'+field('comment','Avis public','',240)+submit('Publier mon avis')+'</form>':'')+
  (x.status==='Livrée'?btn('print','Reçu / PDF','alt',x.id):'')+btn('chat','Contacter la boutique','text',x.sid)+
@@ -417,6 +444,14 @@ async function handle(a,v,form){
  if(a==='demoPay'&&demo){
  const x=d.orders.find(o=>o.id===v)
  await action('demoPay',{id:v,sid:x.sid});render();toast('Paiement simulé · aucun transfert réel');return
+ }
+ if(a==='demoPartial'&&demo){
+ const x=d.orders.find(o=>o.id===v)
+ await action('demoPartial',{id:v,sid:x.sid});render();toast('Acompte partiel simulé · accès pas encore ouvert');return
+ }
+ if(a==='copyLicence'){
+ try{await navigator.clipboard.writeText(v);toast('Licence copiée')}catch{toast('Copie impossible sur cet appareil')}
+ return
  }
  if(a==='download'||a==='zip'){
  const [oid,n]=v.split('~'),o=d.orders.find(x=>x.id===oid)

@@ -1,0 +1,168 @@
+// Tests du Studio produit numérique (phase 1, simulation).
+import assert from 'node:assert'
+import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS} from './app/digital-studio.js'
+import {reset,asShop,client} from './app/simulations.js'
+
+// 1. Publication bloquée : livraison automatique sans contenu prêt.
+{
+ const d=emptyDraft('fichier');d.name='Guide';d.cat='Livres PDF';d.price=10000
+ const v=validateStudio(d)
+ assert.equal(v.canPublish,false)
+ assert.ok(v.checks.find(c=>c.key==='contenu'&&!c.ok))
+ assert.ok(v.checks.find(c=>c.key==='publication'&&!c.ok))
+ d.contents[0].name='guide.pdf'
+ assert.equal(validateStudio(d).canPublish,true)
+ // Livraison manuelle sans contenu : publication possible mais contenu signalé.
+ const m=emptyDraft('acces');m.name='Groupe';m.cat='Accès';m.price=5000;m.delivery='manuelle'
+ assert.equal(validateStudio(m).checks.find(c=>c.key==='publication').ok,true)
+}
+
+// 2. Import de clés en lot : doublons et lignes vides ignorés.
+{
+ const keys=parseLicenceKeys('AAA-1\nAAA-2\n\naaa-1\nAAA-3, AAA-4')
+ assert.deepEqual(keys.map(k=>k.code),['AAA-1','AAA-2','AAA-3','AAA-4'])
+ const more=parseLicenceKeys('AAA-2\nAAA-5',keys)
+ assert.deepEqual(more.map(k=>k.code),['AAA-5'])
+}
+
+// 3. Attribution unique et idempotente, stock décrémenté une seule fois.
+{
+ const d=emptyDraft('licence');d.name='Licence X';d.cat='Logiciels';d.price=85000
+ d.contents[0].keys=parseLicenceKeys('K-1\nK-2')
+ const product={id:'P1',...productPayload(d,{id:'P1'})}
+ const order={id:'O1',lines:[{pid:'P1',qty:1}],digitalGrants:[]}
+ const first=grantContents(product,order)
+ product.digital.contents=first.contents;order.digitalGrants=first.grants
+ assert.deepEqual(first.grants[0].licences,['K-1'])
+ assert.equal(licenceStock(product.digital.contents).available,1)
+ const again=grantContents(product,order)
+ assert.deepEqual(again.grants[0].licences,['K-1'])
+ assert.equal(licenceStock(product.digital.contents).available,1)
+ const order2={id:'O2',lines:[{pid:'P1',qty:1}],digitalGrants:[]}
+ const second=grantContents(product,order2)
+ assert.deepEqual(second.grants[0].licences,['K-2'])
+ const order3={id:'O3',lines:[{pid:'P1',qty:1}],digitalGrants:[]}
+ product.digital.contents=second.contents
+ const third=grantContents(product,order3)
+ assert.equal(third.grants[0].licencePending,true)
+ assert.deepEqual(third.grants[0].licences,[])
+}
+
+// 4. Accès : expiration et limite de téléchargements.
+{
+ const grant={grantedAt:'2026-01-01T00:00:00.000Z',access:{days:30,downloads:3},downloadsUsed:1}
+ assert.equal(accessState(grant,new Date('2026-01-15T00:00:00Z')).active,true)
+ assert.equal(accessState(grant,new Date('2026-01-15T00:00:00Z')).downloadsLeft,2)
+ assert.equal(accessState(grant,new Date('2026-03-01T00:00:00Z')).active,false)
+ assert.equal(accessState({...grant,downloadsUsed:3},new Date('2026-01-15T00:00:00Z')).active,false)
+ assert.equal(accessState({grantedAt:grant.grantedAt,access:{days:null,downloads:null},downloadsUsed:99}).active,true)
+}
+
+// 5. Résumé public : aucune clé, URL ni instruction après paiement.
+{
+ const d=emptyDraft('pack');d.name='Pack';d.cat='Packs';d.price=1000
+ d.contents.find(c=>c.type==='licence').keys=parseLicenceKeys('SECRET-1')
+ d.contents.find(c=>c.type==='link').url='https://example.invalid/prive'
+ d.contents.find(c=>c.type==='instructions').text='Secret après paiement'
+ const pub=publicDigital(productPayload(d,{}))
+ const raw=JSON.stringify(pub)
+ assert.ok(!raw.includes('SECRET-1')&&!raw.includes('example.invalid')&&!raw.includes('Secret après paiement'))
+ assert.equal(pub.licenceAvailable,1)
+}
+
+// 6. Brouillon : sérialisation et reprise, données invalides rejetées.
+{
+ const d=emptyDraft('formation');d.name='Cours'
+ assert.equal(parseDraft(serializeDraft(d)).draft.name,'Cours')
+ assert.equal(parseDraft('pas du json'),null)
+ assert.equal(parseDraft('{"v":2}'),null)
+}
+
+// 7. Duplication : contenus copiés, clés jamais dupliquées.
+{
+ const d=emptyDraft('licence');d.name='Licence Y'
+ d.contents[0].keys=parseLicenceKeys('K-9')
+ const copy=duplicateDraft(d)
+ assert.equal(copy.name,'Licence Y (copie)')
+ assert.equal(licenceStock(copy.contents).total,0)
+}
+
+// 8. Parcours simulation complet : Studio -> marché -> acompte -> paiement -> Mes fichiers.
+{
+ reset()
+ const admin=asShop('numerique')
+ const d=emptyDraft('licence')
+ d.name='Licence Studio Test';d.cat='Logiciels';d.price=20000;d.sku='NUM-TEST'
+ d.description='Licence de test du Studio.'
+ d.contents[0].title='Licence Studio Test'
+ d.contents[0].keys=parseLicenceKeys('TEST-KEY-1\nTEST-KEY-2')
+ d.contents[1].text='Activez votre clé dans le menu Licence.'
+ assert.equal(validateStudio(d).canPublish,true)
+ admin({...productPayload(d,{}),op:'product',sid:'numerique'})
+ const shopView=admin()
+ const created=shopView.shops[0].products.find(p=>p.name==='Licence Studio Test')
+ assert.ok(created?.digital,'produit Studio créé avec modèle digital')
+ assert.equal(licenceStock(created.digital.contents).available,2)
+
+ let view=client(true)
+ const item=view.catalog.find(p=>p.name==='Licence Studio Test')
+ assert.ok(item?.digital,'produit visible dans le marché démo')
+ assert.ok(!JSON.stringify(item).includes('TEST-KEY'),'aucune clé dans le catalogue public')
+ const account={id:'numerique0'} // compte MVola de démonstration de Kanto Digital
+ view=client(true,{op:'order',sid:'numerique',note:'Mialy · simulation',
+  lines:[{sid:'numerique',pid:item.id,qty:1,price:item.price}],
+  checkout:[{sid:'numerique',method:account.id}]})
+ let order=view.orders.find(o=>o.lines.some(l=>l.pid===item.id))
+ assert.ok(order,'commande créée')
+ assert.ok(!order.digitalGrants?.length,'pas d’accès avant paiement')
+ assert.equal(order.digitalPending,true)
+
+ // Acompte partiel : toujours pas d'accès.
+ view=client(true,{op:'demoPartial',sid:'numerique',id:order.id})
+ order=view.orders.find(o=>o.id===order.id)
+ assert.ok(order.paid>0&&order.paid<order.total,'acompte partiel enregistré')
+ assert.ok(!order.digitalGrants?.length,'pas d’accès après acompte partiel')
+
+ // Paiement intégral simulé : licence attribuée une seule fois.
+ view=client(true,{op:'demoPay',sid:'numerique',id:order.id})
+ order=view.orders.find(o=>o.id===order.id)
+ const licenceGrant=order.digitalGrants?.find(g=>g.type==='licence')
+ assert.deepEqual(licenceGrant?.licences,['TEST-KEY-1'])
+ assert.equal(order.digitalPending,false)
+ const after=admin().shops[0].products.find(p=>p.id===item.id)
+ assert.equal(licenceStock(after.digital.contents).available,1)
+ assert.equal(licenceStock(after.digital.contents).assigned,1)
+
+ // Produit gratuit : accès dès la commande, sans paiement.
+ const free=emptyDraft('fichier')
+ free.name='Guide Studio Gratuit';free.cat='Gratuit';free.free=true;free.price=0;free.sku='NUM-GRATUIT'
+ free.contents[0].name='guide-gratuit.pdf';free.contents[0].title='Guide gratuit'
+ admin({...productPayload(free,{}),op:'product',sid:'numerique'})
+ view=client(true)
+ const freeItem=view.catalog.find(p=>p.name==='Guide Studio Gratuit')
+ assert.ok(freeItem&&freeItem.price===0)
+ view=client(true,{op:'order',sid:'numerique',note:'Mialy · simulation',
+  lines:[{sid:'numerique',pid:freeItem.id,qty:1,price:0}],
+  checkout:[{sid:'numerique',method:account.id}]})
+ const freeOrder=view.orders.find(o=>o.lines.some(l=>l.pid===freeItem.id))
+ assert.ok(freeOrder.digitalGrants?.some(g=>g.type==='file'),'accès gratuit immédiat')
+}
+// 9. Formats de fichiers, types de liens et ordre des contenus.
+{
+ assert.equal(detectFileKind('guide.PDF'),'PDF')
+ assert.equal(detectFileKind('contrat.docx'),'Word')
+ assert.equal(detectFileKind('budget.xlsx'),'Excel')
+ assert.equal(detectFileKind('cours.mp4'),'Vidéo MP4')
+ assert.equal(detectFileKind('archive.zip'),'ZIP / archive')
+ assert.ok(FILE_FORMATS.length>=8)
+ assert.equal(detectLinkKind('https://drive.google.com/file/d/x'),'drive')
+ assert.equal(detectLinkKind('https://youtu.be/abc'),'youtube')
+ assert.equal(detectLinkKind('https://vimeo.com/123'),'vimeo')
+ assert.equal(detectLinkKind('https://chat.whatsapp.com/abc'),'groupe')
+ assert.equal(detectLinkKind('https://exemple.mg/fichier.pdf'),'direct')
+ assert.equal(detectLinkKind('https://exemple.mg/page'),'personnalise')
+ const list=[{id:'a'},{id:'b'},{id:'c'}]
+ assert.deepEqual(moveContent(list,'c',-1).map(x=>x.id),['a','c','b'])
+ assert.deepEqual(moveContent(list,'a',-1).map(x=>x.id),['a','b','c'])
+}
+console.log('OK • Studio produit numérique : validation, licences, accès, brouillon, parcours simulation complet')

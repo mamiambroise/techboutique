@@ -1,0 +1,257 @@
+'use client'
+import React,{useEffect,useMemo,useRef,useState} from 'react'
+import {FileDown,PlayCircle,KeyRound,Link2,Boxes,Plus,X,Check,Trash2,Copy,ShieldCheck,Clock,Download,Store,Smartphone,Save,ArrowUp,ArrowDown,Star} from 'lucide-react'
+import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,FILE_FORMATS,FILE_ACCEPT,detectFileKind,LINK_KINDS,detectLinkKind,moveContent} from './digital-studio.js'
+
+const money=n=>Number(n||0).toLocaleString('fr-FR')+' Ar'
+const templateIcons={fichier:FileDown,formation:PlayCircle,licence:KeyRound,acces:Link2,pack:Boxes}
+const contentIcons={file:FileDown,video:PlayCircle,link:Link2,licence:KeyRound,instructions:ShieldCheck}
+const covers=[['vert','Vert'],['bleu','Bleu'],['violet','Violet'],['orange','Orange'],['rose','Rose']]
+const steps=['Présentation','Contenu livré','Prix et accès','Aperçu client','Vérification']
+
+export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}){
+ const isNew=!p.id
+ const storageKey=draftKey(s.id)+(isNew?'':'-'+p.id)
+ const [phase,setPhase]=useState(isNew?'template':'steps')
+ const [step,setStep]=useState(0)
+ const [warn,setWarn]=useState('')
+ const [restored,setRestored]=useState(false)
+ const [d,setD]=useState(()=>{
+  try{
+   const saved=parseDraft(localStorage.getItem(storageKey))
+   if(saved){return saved.draft}
+  }catch{}
+  return isNew?emptyDraft('fichier'):draftFromProduct(p)
+ })
+ const panel=useRef(null)
+ const check=useMemo(()=>validateStudio(d),[d])
+ const stock=licenceStock(d.contents)
+
+ useEffect(()=>{
+  try{
+   if(parseDraft(localStorage.getItem(storageKey)))setRestored(true)
+  }catch{}
+ },[])
+ useEffect(()=>{
+  try{localStorage.setItem(storageKey,serializeDraft(d))}catch{}
+ },[d,storageKey])
+
+ const patch=x=>{setD(prev=>({...prev,...x}));setWarn('')}
+ const patchContent=(id,x)=>patch({contents:d.contents.map(c=>c.id===id?{...c,...x}:c)})
+ const removeContent=id=>patch({contents:d.contents.filter(c=>c.id!==id)})
+ const addContent=type=>patch({contents:[...d.contents,emptyContent(type)]})
+ function move(n){setStep(n);setWarn('');panel.current?.scrollTo(0,0)}
+ function chooseTemplate(id){
+  const base=emptyDraft(id)
+  setD(prev=>({...base,name:prev.name,cat:base.cat,description:prev.description,cover:prev.cover,sku:prev.sku,price:prev.price,free:prev.free}))
+  setPhase('steps');move(0)
+ }
+ function clearDraft(){
+  try{localStorage.removeItem(storageKey)}catch{}
+  setRestored(false)
+  setD(isNew?emptyDraft(d.template):draftFromProduct(p))
+ }
+ function save(visible){
+  const draft={...d,visible}
+  const v=validateStudio(draft)
+  if(visible&&!v.canPublish){
+   setWarn('Publication bloquée : '+v.checks.filter(c=>!c.ok).map(c=>c.detail).join(' '))
+   move(4);return
+  }
+  if(!draft.name.trim()||!draft.cat.trim()){setWarn('Indiquez le nom et la catégorie du produit.');move(0);return}
+  const existing=isNew?{}:{...p}
+  if(!isNew&&p.digital&&JSON.stringify(p.digital.contents)!==JSON.stringify(draft.contents)){
+   existing.digital={...p.digital,contentVersion:(p.digital.contentVersion||1)+1}
+  }
+  const payload=productPayload(draft,existing)
+  if(isNew&&!payload.sku)payload.sku='NUM-'+String(s.products.length+1).padStart(3,'0')
+  try{localStorage.removeItem(storageKey)}catch{}
+  onSave(payload)
+ }
+ function duplicate(){
+  const copy=duplicateDraft(d)
+  copy.sku='NUM-'+String(s.products.length+1).padStart(3,'0')
+  const payload=productPayload({...copy,visible:false},{})
+  payload.id=undefined
+  onSave(payload)
+ }
+ const field=(label,node,hint)=><label>{label}{node}{hint&&<small>{hint}</small>}</label>
+ const text=(key,label,props={})=>field(label,<input value={d[key]??''} onChange={e=>patch({[key]:e.target.value})} {...props}/>,props.hint)
+
+ function contentCard(c){
+  const Icon=contentIcons[c.type]||FileDown
+  const meta=CONTENT_TYPES[c.type]
+  return <div className="matrix studioCard" key={c.id}>
+   <div className="heading"><span className="typeLine studioType"><Icon size={18}/><b>{meta.label}</b><span className={contentReady(c)?'chip':'chip chipWarn'}>{contentReady(c)?'Prêt':'À compléter'}</span></span>
+   <span className="inline">
+   <button type="button" className="ghost" aria-label="Monter ce contenu" onClick={()=>patch({contents:moveContent(d.contents,c.id,-1)})}><ArrowUp size={15}/></button>
+   <button type="button" className="ghost" aria-label="Descendre ce contenu" onClick={()=>patch({contents:moveContent(d.contents,c.id,1)})}><ArrowDown size={15}/></button>
+   <button type="button" className="ghost" aria-label="Retirer ce contenu" onClick={()=>removeContent(c.id)}><Trash2 size={16}/></button></span></div>
+   <div className="duo">
+    {field('Titre vu par le client',<input value={c.title} placeholder={meta.label} onChange={e=>patchContent(c.id,{title:e.target.value})}/>)}
+    {field('Visibilité',<select value={c.visibility} onChange={e=>patchContent(c.id,{visibility:e.target.value})}>
+     <option value="apres">Après paiement</option><option value="avant">Avant paiement (aperçu)</option></select>)}
+   </div>
+   {c.type==='file'&&<>
+    <p className="studioProtect"><ShieldCheck size={15}/> Recommandé : téléversez vos fichiers dans TECHBOUTIQUE. Après paiement, seul l’acheteur y accède depuis « Mes fichiers ».</p>
+    <div className="catChips">{FILE_FORMATS.map(f=><span className="chip" key={f.id}>{f.label}</span>)}</div>
+    {field('Nom du fichier livré',<input value={c.name} placeholder="Ex. Guide-boutique.pdf" onChange={e=>patchContent(c.id,{name:e.target.value})}/>,'En simulation, seuls le nom, le type et la taille sont enregistrés : aucun envoi réel.')}
+    <label>Téléverser depuis cet appareil (plusieurs fichiers possibles)
+     <input type="file" multiple accept={FILE_ACCEPT} onChange={e=>{
+      const files=[...(e.target.files||[])];if(!files.length)return
+      const [first,...rest]=files
+      patch({contents:d.contents.flatMap(x=>x.id===c.id?
+       [{...x,name:first.name,size:first.size,title:x.title||first.name},
+        ...rest.map(f=>({...emptyContent('file'),name:f.name,size:f.size,title:f.name}))]:[x])})
+     }}/></label>
+    {!!c.name&&<small>Type détecté : {detectFileKind(c.name)}{c.size?' · '+(c.size/1e6).toFixed(2)+' Mo':''}</small>}
+   </>}
+   {(c.type==='video'||c.type==='link')&&<>
+    {field('Type de lien',<select value={c.linkKind||detectLinkKind(c.url)} onChange={e=>patchContent(c.id,{linkKind:e.target.value})}>
+     {Object.entries(LINK_KINDS).map(([id,k])=><option key={id} value={id}>{k.label}</option>)}</select>)}
+    {field(c.type==='video'?'Lien de la vidéo ou du cours':'Lien externe',
+     <input value={c.url} placeholder="https://…" inputMode="url" onChange={e=>patchContent(c.id,{url:e.target.value,linkKind:detectLinkKind(e.target.value)})}/>)}
+    <p className="studioProtect"><ShieldCheck size={15}/> Protection {LINK_KINDS[c.linkKind||detectLinkKind(c.url)].level} — {LINK_KINDS[c.linkKind||detectLinkKind(c.url)].protection}</p>
+   </>}
+   {c.type==='instructions'&&field('Instructions pour le client',
+    <textarea rows={3} value={c.text} placeholder="Ex. Après paiement, ouvrez le lien puis saisissez votre licence…" onChange={e=>patchContent(c.id,{text:e.target.value})}/>)}
+   {c.type==='licence'&&<LicenceBox c={c} patchContent={patchContent}/>}
+   {!['video','link'].includes(c.type)&&<p className="studioProtect"><ShieldCheck size={15}/> Protection {meta.level} — {meta.protection}</p>}
+  </div>
+ }
+
+ function previewCard(){
+  const Icon=templateIcons[d.template]||FileDown
+  return <div className={'studioPreview cover-'+(d.cover||'vert')}>
+   <div className="studioCover"><Icon size={34}/></div>
+   <small>{s.name} · {d.cat||'Catégorie'}</small>
+   <h3>{d.name||'Nom du produit'}</h3>
+   <p>{d.description||'La description du produit apparaîtra ici.'}</p>
+   <b>{d.free?'Gratuit · 0 Ar':money(d.price)}</b>
+   <div className="catChips">{d.contents.map(c=><span className="chip" key={c.id}>{CONTENT_TYPES[c.type].label}{c.visibility==='avant'?' · aperçu':''}</span>)}</div>
+  </div>
+ }
+ function libraryPreview(){
+  const fakeProduct=productPayload(d,{id:p.id||'APERCU'})
+  const fakeOrder={id:'apercu',lines:[{pid:fakeProduct.id,qty:1}],digitalGrants:[]}
+  const {grants}=grantContents(fakeProduct,fakeOrder)
+  return <div className="studioPreview">
+   <small>Mes fichiers · après paiement intégral</small>
+   <h3>{d.name||'Nom du produit'}</h3>
+   {grants.length?grants.map(g=>{
+    const state=accessState(g)
+    return <div className="row" key={g.id}><div><strong>{g.title}</strong>
+     <small>{g.type==='licence'?(g.licences?.length?'Licence : '+g.licences[0]:'Licence en attente de stock'):g.type==='instructions'?g.text:g.name||g.url||CONTENT_TYPES[g.type].label}</small>
+     <small>{state.expiresAt?'Expire le '+new Date(state.expiresAt).toLocaleDateString('fr-FR'):'Accès sans expiration'}{state.downloadsLeft!=null?' · '+state.downloadsLeft+' téléchargement(s) restant(s)':''}</small></div>
+     <span className="chip">{g.type==='file'?'Télécharger':g.type==='licence'?'Copier':'Ouvrir'}</span></div>
+   }):<p>Aucun contenu prêt pour le moment : ajoutez un contenu à l’étape 2.</p>}
+  </div>
+ }
+
+ return <div className="overlay wizard"><form aria-label="Studio produit numérique" onSubmit={e=>{e.preventDefault();if(step<4)move(step+1);else save(true)}}>
+  <div className="wizHead">
+   <div className="heading"><div><small>{s.name} · Simulation</small><h2>Studio produit numérique</h2></div>
+   <button type="button" className="ghost" aria-label="Fermer" onClick={close}><X size={20}/></button></div>
+   {phase==='steps'&&<><div className="wizSteps studioSteps">{steps.map((t,i)=>
+    <button type="button" key={t} className={i<=step?'reached':''} onClick={()=>move(i)}><span>{i<step?<Check size={15}/>:i+1}</span>{t}</button>)}</div>
+   <p className="studioReady">Prêt à publier : {check.ready}/{check.total} · Brouillon enregistré automatiquement sur cet appareil</p></>}
+  </div>
+  <div className="wizBody" ref={panel}>
+   {restored&&phase==='steps'&&<div className="warning">Brouillon repris automatiquement. <button type="button" className="link" onClick={clearDraft}>Recommencer à zéro</button></div>}
+   {phase==='template'&&<>
+    <h3>Qu’est-ce que le client reçoit ?</h3>
+    <p>Choisissez un modèle : le Studio prépare les bons contenus, vous pourrez tout ajuster ensuite.</p>
+    <p className="studioProtect"><Star size={15}/> Notre recommandation : téléversez vos fichiers (PDF, vidéo, Word…) directement dans TECHBOUTIQUE — fichier privé, accès contrôlé après paiement. Les liens externes sont pratiques, mais le client peut les repartager.</p>
+    <div className="kindGrid studioTemplates">{TEMPLATES.map(t=>{
+     const Icon=templateIcons[t.id]
+     return <button type="button" key={t.id} aria-pressed={d.template===t.id} onClick={()=>chooseTemplate(t.id)}>
+      <span className="pict"><Icon size={20}/></span><span>{t.label}{t.recommended?' ★':''}<small>{t.desc}</small></span></button>
+    })}</div>
+   </>}
+   {phase==='steps'&&step===0&&<>
+    <div className="duo">{text('name','Nom du produit',{required:true,placeholder:'Ex. Formation photo sur mobile'})}
+    {text('cat','Catégorie',{required:true})}</div>
+    {field('Description pour le client',<textarea rows={3} value={d.description} placeholder="Ce que le client va apprendre ou recevoir…" onChange={e=>patch({description:e.target.value})}/>)}
+    {field('Couverture',<div className="catChips">{covers.map(([id,label])=>
+     <button type="button" key={id} aria-pressed={(d.cover||'vert')===id} onClick={()=>patch({cover:id})}>{label}</button>)}</div>)}
+    <h3>Aperçu de la fiche client</h3>{previewCard()}
+   </>}
+   {phase==='steps'&&step===1&&<>
+    <h3>Contenu livré au client</h3>
+    <p>Chaque carte indique si le client la voit avant ou après paiement. Les clés et liens « après paiement » ne sont jamais affichés sur la fiche publique.</p>
+    {d.contents.map(contentCard)}
+    <div className="catChips">{Object.entries(CONTENT_TYPES).map(([type,meta])=>
+     <button type="button" key={type} onClick={()=>addContent(type)}><Plus size={15}/> {meta.add}</button>)}</div>
+    {stock.total>0&&<p>Stock de licences : <b>{stock.available} disponible(s)</b> sur {stock.total} ({stock.assigned} attribuée(s)).</p>}
+    {field('Si le contenu est mis à jour',<select value={d.versionPolicy} onChange={e=>patch({versionPolicy:e.target.value})}>
+     <option value="nouvelle">Les anciens acheteurs reçoivent la nouvelle version</option>
+     <option value="ancienne">Les anciens acheteurs gardent leur version</option></select>)}
+   </>}
+   {phase==='steps'&&step===2&&<>
+    <h3>Prix et accès</h3>
+    <label className="check"><input type="checkbox" checked={!!d.free} onChange={e=>patch({free:e.target.checked,price:e.target.checked?0:d.price})}/>Offrir gratuitement · 0 Ar</label>
+    {!d.free&&field('Prix public (Ar)',<input type="number" min="0" step="1" value={d.price} onChange={e=>patch({price:e.target.value})}/>)}
+    {field('Livraison',<select value={d.delivery} onChange={e=>patch({delivery:e.target.value})}>
+     <option value="automatique">Automatique après paiement intégral confirmé</option>
+     <option value="manuelle">Manuelle : la boutique active l’accès</option></select>,
+     'Une preuve de paiement du client ne confirme jamais automatiquement le paiement : la boutique vérifie.')}
+    <h3>Durée et limites d’accès</h3>
+    <div className="kindGrid studioTemplates">{ACCESS_PRESETS.map(a=>
+     <button type="button" key={a.id} aria-pressed={d.access.preset===a.id}
+      onClick={()=>patch({access:{preset:a.id,days:a.days,downloads:a.downloads}})}>
+      <span className="pict">{a.id==='3dl'?<Download size={20}/>:<Clock size={20}/>}</span><span>{a.label}</span></button>)}</div>
+    {d.access.preset==='perso'&&<div className="duo">
+     {field('Durée d’accès (jours, vide = à vie)',<input type="number" min="1" value={d.access.days??''} onChange={e=>patch({access:{...d.access,days:e.target.value?+e.target.value:null}})}/>)}
+     {field('Téléchargements max (vide = illimité)',<input type="number" min="1" value={d.access.downloads??''} onChange={e=>patch({access:{...d.access,downloads:e.target.value?+e.target.value:null}})}/>)}
+    </div>}
+   </>}
+   {phase==='steps'&&step===3&&<>
+    <h3>Ce que voit le client</h3>
+    <div className="duo studioPreviews"><div><small>Fiche dans le marché</small>{previewCard()}</div>
+    <div><small>Après paiement</small>{libraryPreview()}</div></div>
+    <p>Le test réel se fait après publication : ouvrez le compte Client Mialy, commandez ce produit, simulez le paiement, puis vérifiez « Mes fichiers ».</p>
+    <a className="testShop" href={'/marche?demo=1&boutique='+s.id} target="_blank" rel="noreferrer"><Smartphone size={16}/> Ouvrir le compte Client Mialy</a>
+   </>}
+   {phase==='steps'&&step===4&&<>
+    <h3>Vérification avant publication</h3>
+    <p>Prêt à publier : <b>{check.ready}/{check.total}</b></p>
+    {check.checks.map(c=><div className="row" key={c.key}><div><strong>{c.ok?'✓':'✕'} {c.label}</strong><small>{c.detail}</small></div>
+     {!c.ok&&<button type="button" className="link" onClick={()=>move({presentation:0,contenu:1,licences:1,prix:2,publication:1}[c.key]??0)}>Corriger</button>}</div>)}
+    <label className="check"><input type="checkbox" checked={!!d.visible} onChange={e=>patch({visible:e.target.checked})}/>Afficher dans le marché de simulation</label>
+    <p>Simulation uniquement : aucun fichier n’est téléversé, aucun paiement réel, les licences sont fictives ou importées par vous pour l’essai.</p>
+    {!isNew&&<button type="button" className="ghost" disabled={busy} onClick={duplicate}><Copy size={16}/> Dupliquer ce produit (sans les clés de licence)</button>}
+   </>}
+  </div>
+  <div className="wizFoot">
+   {(warn||error)&&<div role="alert" className="warning">{warn||error}</div>}
+   <div className="heading">
+    <button type="button" className="ghost" disabled={busy} onClick={()=>phase==='template'?close():step?move(step-1):isNew?setPhase('template'):close()}>
+     {phase==='template'?'Annuler':'Précédent'}</button>
+    {phase==='steps'&&<button type="button" className="ghost" disabled={busy} onClick={()=>save(false)}><Save size={16}/> Enregistrer en brouillon</button>}
+    {phase==='steps'&&<button type="submit" disabled={busy||(step===4&&!check.canPublish)}>
+     {step<4?'Continuer':busy?'Publication…':check.canPublish?'Publier le produit':'Publication bloquée'}</button>}
+   </div>
+  </div>
+ </form></div>
+}
+
+function LicenceBox({c,patchContent}){
+ const [text,setText]=useState('')
+ const stock=licenceStock([c])
+ const pct=stock.total?Math.round(100*stock.available/stock.total):0
+ return <div>
+  <p>Stock : <b>{stock.available} disponible(s)</b> sur {stock.total} · {stock.assigned} attribuée(s)</p>
+  <progress value={pct} max="100" aria-label="Stock de licences disponible"/>
+  <label>Importer des clés, une par ligne
+   <textarea rows={3} value={text} placeholder={'DEMO-AAAA-1111\nDEMO-BBBB-2222'} onChange={e=>setText(e.target.value)}/></label>
+  <button type="button" disabled={!text.trim()} onClick={()=>{
+   const added=parseLicenceKeys(text,c.keys||[])
+   patchContent(c.id,{keys:[...(c.keys||[]),...added]})
+   setText('')
+  }}><Plus size={15}/> Ajouter les clés</button>
+  {!!(c.keys||[]).length&&<div className="studioKeys">{c.keys.slice(0,20).map(k=>
+   <div className="row" key={k.code}><span>{k.code}</span><span className="chip">{k.status}</span>
+   {k.status==='disponible'&&<button type="button" className="link" onClick={()=>patchContent(c.id,{keys:c.keys.filter(x=>x.code!==k.code)})}>Retirer</button>}</div>)}
+   {c.keys.length>20&&<small>… et {c.keys.length-20} autre(s) clé(s)</small>}</div>}
+ </div>
+}

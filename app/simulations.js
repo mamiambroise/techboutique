@@ -5,6 +5,7 @@ import {ensure} from './api/store/retail.js'
 import {defaults} from './api/store/catalogue.js'
 import {today,plus} from './api/store/office.js'
 import {market,buyerAction} from './api/market/model.js'
+import {grantContents,publicDigital,licenceStock} from './digital-studio.js'
 const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
 const customer={userId:'demo_client',email:'mialy@demo.invalid'}
 const key='tb.shops.v9'
@@ -82,6 +83,21 @@ export function makeData(){
  if(sid==='numerique'){
  b.documents={}
  for(const p of s.products.filter(x=>x.kind==='Numérique'))b.documents[p.id]=['Guide pratique.txt','Budget.csv','Checklist.txt'].map((name,i)=>({name,key:'example'+i,size:0}))
+ const seedDigital=(name,template,contents,access={preset:'vie',days:null,downloads:null})=>{
+  const prod=s.products.find(x=>x.name===name);if(!prod)return
+  prod.digital={template,description:'Produit de démonstration Kanto Digital.',cover:'vert',contents,delivery:'automatique',access,versionPolicy:'nouvelle',contentVersion:1}
+ }
+ const file=(title,name)=>({id:'seed-'+name,type:'file',title,visibility:'apres',version:1,name,size:0})
+ const instr=text=>({id:'seed-instr-'+text.length,type:'instructions',title:'Instructions',visibility:'apres',version:1,text})
+ seedDigital('Créer sa première boutique','fichier',[file('Guide pratique','Guide pratique.txt'),instr('Lisez le guide, puis remplissez le budget fourni.')])
+ seedDigital('Photographie sur mobile','formation',[
+  {id:'seed-video',type:'video',title:'Cours vidéo complet',visibility:'apres',version:1,url:'https://example.invalid/formation-photo'},
+  instr('Regardez les modules dans l’ordre, puis faites les exercices.')],{preset:'perso',days:90,downloads:null})
+ seedDigital('Licence Studio Pro','licence',[
+  {id:'seed-licences',type:'licence',title:'Licence Studio Pro',visibility:'apres',version:1,
+   keys:Array.from({length:12},(_,i)=>({code:'DEMO-STUDIO-'+String(i+1).padStart(4,'0'),status:'disponible',orderId:null,assignedAt:null}))},
+  instr('Saisissez votre clé dans Studio Pro, menu Activation.')],{preset:'perso',days:365,downloads:null})
+ seedDigital('Guide pour entreprendre','fichier',[file('Guide gratuit','Guide pratique.txt'),instr('Bonne lecture, et bon lancement !')])
  }
  if(sid==='techzone')b.inbox=[{id:crypto.randomUUID(),from:'Boutique',user:customer.userId,email:customer.email,at:new Date().toISOString(),kind:'Proposition',msg:'Bonjour Mialy, voici les deux caméras demandées. Retrait possible à Fianarantsoa.',pid:s.products.find(x=>x.name.includes('Caméra')).id,qty:2}]
  b.categories=[...new Set(s.products.map(x=>x.cat))].map((name,i)=>({id:'cat'+i,name,parent:'',attributes:''}))
@@ -95,6 +111,59 @@ export function makeData(){
  }
  return d
 }
+// --- Studio produit numérique (simulation) ---
+function attachDigital(s,a){
+ if(!a?.digital)return
+ const prod=a.id?s.products.find(x=>x.id===a.id):s.products.find(x=>x.name===a.name)
+ if(!prod)return
+ prod.digital=structuredClone(a.digital)
+ prod.qty=licenceStock(prod.digital.contents).available||prod.qty||0
+ // Les contenus fichier alimentent la bibliothèque existante (documents fictifs).
+ const b=ensure(s);b.documents??={}
+ const files=(prod.digital.contents||[]).filter(c=>c.type==='file'&&c.name)
+ if(files.length)b.documents[prod.id]=files.map((c,i)=>({name:c.name,key:'studio-'+prod.id+'-'+c.id,size:c.size||0}))
+}
+function settleDigital(d){
+ for(const s of d.shops)for(const o of s.orders){
+  if(o.refunded||o.digitalSettled)continue
+  const paidFull=o.total===0||o.paid>=o.total
+  if(!paidFull)continue
+  const digitalLines=o.lines.filter(l=>s.products.find(p=>p.id===l.pid)?.digital)
+  if(!digitalLines.length)continue
+  o.digitalGrants??=[]
+  for(const l of digitalLines){
+   const prod=s.products.find(p=>p.id===l.pid)
+   if(o.digitalGrants.some(g=>g.pid===prod.id))continue
+   const {grants,contents}=grantContents(prod,o)
+   prod.digital.contents=contents
+   prod.qty=licenceStock(contents).available
+   o.digitalGrants.push(...grants)
+  }
+  o.digitalSettled=true
+  if(o.lines.every(l=>s.products.find(p=>p.id===l.pid)?.digital)){
+   o.status='Livrée';o.delivery='Fichiers disponibles';o.stage='Terminée';o.expires=null
+  }
+  const b=ensure(s);b.inbox??=[]
+  if(!b.inbox.some(m=>m.order===o.id&&m.kind==='Fichiers'))
+   b.inbox.push({id:crypto.randomUUID(),user:o.user,email:o.email,from:'Boutique',kind:'Fichiers',order:o.id,at:new Date().toISOString(),msg:'Votre achat numérique est disponible dans Mes fichiers (simulation).'})
+ }
+}
+function enrichClient(d,payload){
+ for(const item of payload.catalog){
+  const s=d.shops.find(x=>x.id===item.sid),prod=s?.products.find(p=>p.id===item.id)
+  if(prod?.digital){
+   item.digital=publicDigital(prod)
+   if(item.digital.licenceAvailable===0&&!(prod.digital.contents||[]).some(c=>c.type!=='licence'&&c.type!=='instructions'))item.inStock=false
+  }
+ }
+ for(const o of payload.orders){
+  const s=d.shops.find(x=>x.id===o.sid),real=s?.orders.find(x=>x.id===o.id)
+  if(real?.digitalGrants?.length&&!real.refunded)o.digitalGrants=structuredClone(real.digitalGrants)
+  o.digitalPending=!!real&&!real.refunded&&real.lines.some(l=>s.products.find(p=>p.id===l.pid)?.digital)&&!real.digitalSettled
+ }
+ return payload
+}
+
 let memory
 function store(d){
  memory=d
@@ -105,25 +174,32 @@ function data(){
  if(!memory)store(makeData())
  return structuredClone(memory)
 }
-export function reset(){store(makeData());try{localStorage.removeItem('tb.demoBag9')}catch{}}
+export function reset(){store(makeData());try{localStorage.removeItem('tb.demoBag9');for(const k of Object.keys(localStorage))if(k.startsWith('tb.studioDraft.'))localStorage.removeItem(k)}catch{}}
 export function admin(a){
  let d=data()
- if(a){apply(d,manager,{...a,token:crypto.randomUUID()});store(d)}
+ if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product')attachDigital(d.shops.find(x=>x.id===a.sid),a);settleDigital(d);store(d)}
  return {...view(d,manager),demo:true}
 }
 export function client(auth,action){
  let d=data()
  if(action){
- if(action.op==='demoPay'&&auth){
+ if(action.op==='demoPartial'&&auth){
+ const s=d.shops.find(x=>x.id===action.sid),o=s.orders.find(x=>x.id===action.id&&x.user===customer.userId)
+ if(!o||!o.method?.number||o.status!=='En attente'||o.total<=o.paid)throw Error('Commande non payable')
+ const amount=Math.max(1,Math.floor((o.total-o.paid)/2))
+ buyerAction(d,customer,{op:'proof',sid:s.id,id:o.id,ref:'SIMPART'+crypto.randomUUID(),amount,date:today(d)+'T10:00',method:o.method.id,token:crypto.randomUUID()})
+ apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry:o.payments.at(-1).id,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})
+ }else if(action.op==='demoPay'&&auth){
  const s=d.shops.find(x=>x.id===action.sid),o=s.orders.find(x=>x.id===action.id&&x.user===customer.userId)
  if(!o||!o.method?.number||o.status!=='En attente'||o.total<=o.paid)throw Error('Commande non payable')
  const amount=o.total-o.paid
  buyerAction(d,customer,{op:'proof',sid:s.id,id:o.id,ref:'SIM'+crypto.randomUUID(),amount,date:today(d)+'T10:00',method:o.method.id,token:crypto.randomUUID()})
  apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry:o.payments.at(-1).id,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})
  }else buyerAction(d,auth?customer:null,{...action,token:crypto.randomUUID()})
+ settleDigital(d)
  store(d)
  }
- return market(d,auth?customer:null)
+ return enrichClient(d,market(d,auth?customer:null))
 }
 
 export const logins=templates.map(([id,name])=>[id,name])
@@ -131,7 +207,7 @@ export function asShop(sid){
  if(!templates.some(x=>x[0]===sid))throw Error('Compte inconnu')
  return a=>{
  const d=data(),s=d.shops.find(x=>x.id===sid),u={...manager,email:sid+'@demo.invalid',storeScope:sid}
- if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});store(d)}
+ if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product')attachDigital(s,a);settleDigital(d);store(d)}
  return {...view({...d,shops:[s]},u),demo:true}
  }
 }
