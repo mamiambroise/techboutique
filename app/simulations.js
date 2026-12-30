@@ -226,16 +226,36 @@ export function migrateData(old){
  }
  return fresh
 }
+// Forme minimale attendue des données de simulation. Toute donnée
+// locale corrompue ou incompatible repart sur un catalogue démo propre
+// plutôt que de bloquer l'ouverture du marché ou de la gestion.
+export function validSimData(d){
+ return !!d&&Array.isArray(d.shops)&&d.shops.length===4&&Array.isArray(d.buyers)&&
+  d.shops.every(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&
+   Array.isArray(s.products)&&Array.isArray(s.orders)&&Array.isArray(s.members))
+}
 function data(){
- try{
-  const existing=JSON.parse(localStorage.getItem(key))
-  if(existing?.shops?.length===4){
-   if(existing.simVersion===SIM_VERSION)return existing
-   const migrated=migrateData(existing);store(migrated)
-   try{localStorage.removeItem('tb.demoBag9')}catch{}
-   return structuredClone(migrated)
-  }
- }catch{}
+ let raw=null,readable=false
+ try{raw=localStorage.getItem(key);readable=true}catch{}
+ if(readable){
+  if(raw===null&&validSimData(memory))return structuredClone(memory)
+  try{
+   const existing=JSON.parse(raw)
+   if(validSimData(existing)){
+    if(existing.simVersion===SIM_VERSION)return existing
+    const migrated=migrateData(existing)
+    if(validSimData(migrated)){
+     store(migrated)
+     try{localStorage.removeItem('tb.demoBag9')}catch{}
+     return structuredClone(migrated)
+    }
+   }
+  }catch{}
+  // Données absentes, illisibles ou incompatibles : repartir proprement.
+  store(makeData())
+  try{localStorage.removeItem('tb.demoBag9')}catch{}
+  return structuredClone(memory)
+ }
  if(!memory)store(makeData())
  return structuredClone(memory)
 }

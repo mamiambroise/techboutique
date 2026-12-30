@@ -221,7 +221,24 @@ function persist(){
  else try{sessionStorage.setItem('bag.'+d.email,JSON.stringify({cart,periods}))}catch{}
 }
 function go(t,v=''){if(t==='detail')prior=tab;tab=t;selected=v;render();scrollTo(0,0)}
-function startDemo(logged){draft={};except.clear();contact='';demo=true;offline=false;shop=category=search='';hydrate(demoData(logged));if(d.directory.some(x=>x.id===params.get('boutique')))shop=params.get('boutique');if(deep9&&tab==='detail')render();else go('home')}
+function demoSecours(){
+ $('main').innerHTML='<div class="box center stack"><h2>Le marché de démonstration n’a pas pu s’ouvrir</h2><p>Les données d’essai enregistrées sur cet appareil sont illisibles. Réinitialisez les essais pour repartir sur la démonstration propre ; aucune donnée réelle n’est concernée.</p>'+btn('resetDemo','Réinitialiser les essais et rouvrir','primary')+'</div>'
+}
+function startDemo(logged){
+ draft={};except.clear();contact='';demo=true;offline=false;shop=category=search=''
+ const attempt=()=>{
+  hydrate(demoData(logged))
+  if(d.directory.some(x=>x.id===params.get('boutique')))shop=params.get('boutique')
+  if(deep9&&tab==='detail')render();else go('home')
+ }
+ try{attempt()}
+ catch{
+  // Données locales de simulation corrompues : repartir proprement.
+  try{localStorage.removeItem('tb.shops.v9');localStorage.removeItem('tb.demoBag9')}catch{}
+  try{attempt();setTimeout(()=>toast('Données de simulation réinitialisées'),50)}
+  catch{demoSecours()}
+ }
+}
 async function live(){
  demo=false;offline=false;busy=true
  if(apk&&!ready){$('main').innerHTML='<div class="hero">'+art+'<small>Madagascar · Ar</small><h1>TECHBOUTIQUE</h1><p>Connexion au marché…</p>'+btn('demo','Essayer la démo','light')+'</div>'}
@@ -393,7 +410,7 @@ function basket(){
  (d.client&&total(included)>0?'<div class="row"><label class="wide">Coupon'+input(sid,'coupon',a.coupon)+'</label>'+btn('coupon','Appliquer','text',sid)+'</div>'+(demo?'<small>Essayez le code DEMO10.</small>':''):'')+
  (rebate?'<small>Remise de '+currency(rebate)+'</small>':'')+
  (expected?(options.length?'<label>Paiement à '+esc(s.name)+select(sid,'method',options.map(x=>[x.id,x.mode+' · '+x.label]),a.method)+'</label>':'<p>La boutique doit configurer un moyen de paiement.</p>'):'<p>Aucun règlement nécessaire.</p>')+
- ((rebate||ship)?'<div class="between"><span>Sous-total</span><span>'+currency(amount-rebate)+'</span></div>'+(ship?'<div class="between"><span>Livraison</span><span>'+currency(ship.amount)+'</span></div>':''):'')+'<div class="between"><b>Total à régler</b><b class="big">'+currency(expected)+'</b></div>'+(items.length>included.length?'<small>Les articles décochés ne sont pas comptés dans ce total.</small>':'')+'</section>'
+ ((rebate||ship)?'<div class="between"><span>Sous-total</span><span>'+currency(amount-rebate)+'</span></div>'+(ship?'<div class="between"><span>Livraison</span><span>'+currency(ship.amount)+'</span></div>':''):'')+'<div class="between"><b>Total à régler</b><b class="big">'+currency(expected)+'</b></div>'+(items.length>included.length?'<small>Les articles décochés ne sont pas comptés dans ce total.</small>':'')+'</section>')
  }).join('')
  const count=gs.filter(g=>g.included.length).length
  return panels+(count?(count>1?'<div class="box between"><b>Total · '+count+' boutique(s)</b><b class="big">'+currency(gs.reduce((v,g)=>v+(g.included.length?g.expected:0),0))+'</b></div>':'')+
@@ -598,6 +615,7 @@ async function handle(a,v,form){
   render();return
  }
  if(a==='back'){backShop();return}
+ if(a==='resetDemo'){try{localStorage.removeItem('tb.shops.v9');localStorage.removeItem('tb.demoBag9')}catch{}location.reload();return}
  if(a==='demo'||a==='demoLogin'||a==='demoGuest'){sort9=city9='';visualHits9=null;compare9=[];startDemo(a!=='demoGuest');return}
  if(a==='exit'){compare9=[];sort9=city9='';draft={};except.clear();contact='';
  if(!apk&&params.has('demo')){location.replace('/marche.html');return}
