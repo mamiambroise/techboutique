@@ -2,7 +2,7 @@
 import assert from 'node:assert'
 import fs from 'node:fs'
 import {emptyModeDraft,buildVariants,activeVariants,totalStock,validateMode,modePayload,publicMode,sizeGuide,duplicateModeDraft,groupModeCards,countDisplayedProducts,modeStepDone,variantChoiceState} from './app/mode-studio.js'
-import {reset,asShop,client} from './app/simulations.js'
+import {reset,asShop,client,migrateData,SIM_VERSION} from './app/simulations.js'
 
 // 1. Matrice taille × couleur générée, stock par variante, désactivation.
 {
@@ -172,6 +172,47 @@ import {reset,asShop,client} from './app/simulations.js'
  assert.ok(studio.includes('maxStep')&&studio.includes('modeStepDone'))
  assert.ok(studio.includes('Récapitulatif du stock par variante'))
  assert.ok(studio.includes('FileReader'),'repli photo Android')
+}
+
+// 7. Anciennes données locales : migration versionnée, frise, panier.
+{
+ // Ancien format stocké : « Maison Soa », variantes sans mode, pointures 38-40.
+ const old={shops:[
+  {id:'numerique',name:'Kanto Digital',products:[]},
+  {id:'location',name:'Mada Location',products:[]},
+  {id:'mode',name:'Maison Soa',products:[
+   ...['38','39','40'].flatMap(size=>['Noir','Sable'].map(color=>({id:'old-'+size+color,name:'Baskets Tana · '+color+' · Pointure '+size,kind:'Variantes',price:89000,qty:3,visible:true}))),
+   ...['S','M','L'].flatMap(size=>['Marine','Blanc'].map(color=>({id:'oldp-'+size+color,name:'Polo · '+color+' · Taille '+size,kind:'Variantes',price:39000,qty:4,visible:true}))),
+   // Produit créé par l'utilisateur pendant ses essais : à préserver.
+   {id:'user1',name:'Robe wax unique · Rouge · Taille M',series:'Robe wax unique',kind:'Variantes',price:75000,qty:2,visible:true,mode:{template:'vetement',sizes:['M'],colors:['Rouge'],photos:[]}},
+   {id:'user2',name:'Mon guide personnel',kind:'Numérique',price:10000,qty:0,visible:true,digital:{template:'fichier',contents:[]}}
+  ]},
+  {id:'techzone',name:'TECHZONE',products:[]}
+ ]}
+ const migrated=migrateData(structuredClone(old))
+ assert.equal(migrated.simVersion,SIM_VERSION)
+ const mode=migrated.shops.find(x=>x.id==='mode')
+ assert.equal(mode.name,'Mode boutique','ancien nom Maison Soa remplacé')
+ assert.ok(!JSON.stringify(migrated).includes('Maison Soa'))
+ const baskets=mode.products.filter(x=>x.series==='Baskets Tana')
+ assert.equal(baskets.length,10,'pointures 38-42 × 2 couleurs')
+ assert.ok(baskets.every(x=>x.mode),'variantes migrées avec mode (regroupement)')
+ assert.ok(baskets.some(x=>x.variant.includes('Pointure 41')&&x.qty>0),'41 disponible')
+ assert.ok(baskets.some(x=>x.variant.includes('Pointure 42')&&x.qty===0),'42 en rupture testable')
+ assert.ok(!mode.products.some(x=>x.name.startsWith('Polo ·')),'anciennes variantes Polo écartées')
+ assert.ok(mode.products.some(x=>x.series==='Robe wax unique'),'produit utilisateur préservé')
+ assert.ok(mode.products.some(x=>x.name==='Mon guide personnel'),'produit numérique utilisateur préservé')
+ assert.equal(groupModeCards(mode.products.filter(x=>x.visible!==false)).filter(c=>c.name==='Baskets Tana').length,1,'une carte regroupée Baskets')
+ assert.equal(countDisplayedProducts(baskets),1,'compteur recherche = 1 produit')
+ // Idempotence : données à jour inchangées.
+ assert.equal(migrateData(migrated),migrated)
+ // Garde-fous source : panier versionné, frise paiement coché, total unique.
+ const marche=fs.readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
+ assert.ok(marche.includes("bag.v===2")&&marche.includes("{v:2,cart,fav,periods}"),'ancien panier écarté')
+ assert.ok(marche.includes("x.payment==='Payé'")&&marche.includes('cur=2'),'paiement confirmé coché')
+ assert.ok(marche.includes('Total à régler</b>')&&marche.includes('ne sont pas comptés'),'un seul total clair')
+ const sim=fs.readFileSync(new URL('./app/simulations.js',import.meta.url),'utf8')
+ assert.ok(sim.includes('SIM_VERSION')&&sim.includes('migrateData(existing)'),'migration au chargement')
 }
 
 console.log('mode-test OK')

@@ -202,7 +202,7 @@ function hydrate(x){
  for(let k of list)if(Number.isInteger(o.cart?.[k])&&o.cart[k]>0&&o.cart[k]<=999){cart[k]=o.cart[k];if(Number.isInteger(o.periods?.[k])&&o.periods[k]>=1&&o.periods[k]<=365)periods[k]=o.periods[k]}
  if(Array.isArray(o.fav))fav=[...new Set([...fav,...o.fav.filter(k=>list.includes(k))])]
  }
- if(demo)restore(read('demoBag9',{}))
+ if(demo){const bag=read('demoBag9',{});if(bag&&bag.v===2)restore(bag)}
  else if(!d.client)restore(read('guest',{}))
  if(d.client)restore({fav:d.profile.favorites})
  if(!demo&&!apk)try{
@@ -216,7 +216,7 @@ function hydrate(x){
  persist()
 }
 function persist(){
- if(demo)save('demoBag9',{cart,fav,periods})
+ if(demo)save('demoBag9',{v:2,cart,fav,periods})
  else if(!d.client)save('guest',{cart,fav,periods})
  else try{sessionStorage.setItem('bag.'+d.email,JSON.stringify({cart,periods}))}catch{}
 }
@@ -393,7 +393,7 @@ function basket(){
  (d.client&&total(included)>0?'<div class="row"><label class="wide">Coupon'+input(sid,'coupon',a.coupon)+'</label>'+btn('coupon','Appliquer','text',sid)+'</div>'+(demo?'<small>Essayez le code DEMO10.</small>':''):'')+
  (rebate?'<small>Remise de '+currency(rebate)+'</small>':'')+
  (expected?(options.length?'<label>Paiement à '+esc(s.name)+select(sid,'method',options.map(x=>[x.id,x.mode+' · '+x.label]),a.method)+'</label>':'<p>La boutique doit configurer un moyen de paiement.</p>'):'<p>Aucun règlement nécessaire.</p>')+
- '<div class="between"><span>Sous-total</span><span>'+currency(amount-rebate)+'</span></div>'+(ship?'<div class="between"><span>Livraison</span><span>'+currency(ship.amount)+'</span></div>':'<div class="between"><span>Livraison / retrait</span><span>0 Ar</span></div>')+'<div class="between"><b>Total à régler à cette boutique</b><b>'+currency(expected)+'</b></div>')+'</section>'
+ ((rebate||ship)?'<div class="between"><span>Sous-total</span><span>'+currency(amount-rebate)+'</span></div>'+(ship?'<div class="between"><span>Livraison</span><span>'+currency(ship.amount)+'</span></div>':''):'')+'<div class="between"><b>Total à régler</b><b class="big">'+currency(expected)+'</b></div>'+(items.length>included.length?'<small>Les articles décochés ne sont pas comptés dans ce total.</small>':'')+'</section>'
  }).join('')
  const count=gs.filter(g=>g.included.length).length
  return panels+(count?(count>1?'<div class="box between"><b>Total · '+count+' boutique(s)</b><b class="big">'+currency(gs.reduce((v,g)=>v+(g.included.length?g.expected:0),0))+'</b></div>':'')+
@@ -414,12 +414,12 @@ function proofForm(x){
 function orderSteps9(x){
  const paidFull=(x.paid||0)>=x.total&&x.total>0||x.total===0
  const steps=['Commande reçue','Paiement confirmé','Préparation','Livraison / Retrait','Terminée']
- let cur=0
+ let cur=1
  if(x.status==='Annulée')return '<p><small>Commande annulée'+(x.reason?' · '+esc(x.reason):'')+'</small></p>'
- if(paidFull||x.payment==='Payé')cur=1
- if(['Prête','Expédiée'].includes(x.delivery)||x.stage==='Préparation')cur=2
+ if(paidFull||x.payment==='Payé'||(x.payments||[]).some(t=>t.state==='Validé')&&(x.paid||0)>=x.total&&x.total>0)cur=2
+ if(['Prête','Expédiée'].includes(x.delivery)||x.stage==='Préparation')cur=Math.max(cur,2)
  if(x.delivery==='Expédiée'||x.stage==='Livraison')cur=3
- if(x.status==='Livrée')cur=4
+ if(x.status==='Livrée')cur=5
  return '<ol class="orderSteps9" aria-label="Suivi de commande">'+steps.map((t,i)=>'<li class="'+(i<cur?'done':i===cur?'current':'')+'"><span>'+(i<cur?'✓':i+1)+'</span>'+t+'</li>').join('')+'</ol>'+(x.changed?'<small>Dernière mise à jour : '+esc(String(x.changed).slice(0,16).replace('T',' '))+'</small>':'')
 }
 function orders(){

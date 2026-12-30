@@ -10,6 +10,10 @@ import {publicMode,modePlaceholder,colorHex,sizeLabel} from './mode-studio.js'
 const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
 const customer={userId:'demo_client',email:'mialy@demo.invalid'}
 const key='tb.shops.v9'
+// Version du catalogue/parcours de simulation. À incrémenter quand le
+// catalogue démo change : les anciennes données locales sont migrées
+// (voir migrateData) au lieu de masquer les corrections.
+export const SIM_VERSION=2
 const templates=[
  ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
  ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
@@ -17,7 +21,7 @@ const templates=[
  ['techzone','TECHZONE','Fianarantsoa','Matériel, connexion Internet, installations et assistance.']
 ]
 export function makeData(){
- const d={owner:'demo_platform',shops:[],requests:[],seen:[],ads:[],buyers:[{uid:customer.userId,profile:{name:'Mialy'}}]}
+ const d={simVersion:SIM_VERSION,owner:'demo_platform',shops:[],requests:[],seen:[],ads:[],buyers:[{uid:customer.userId,profile:{name:'Mialy'}}]}
  const t=today(d)
  for(const [sid,title,town,description] of templates){
  const s=shop(manager.userId,title)
@@ -192,8 +196,46 @@ function store(d){
  memory=d
  try{localStorage.setItem(key,JSON.stringify(d))}catch{}
 }
+// Migration des anciennes données locales de simulation : le catalogue
+// démo actuel remplace l'ancien (ex. « Maison Soa » et ses variantes
+// sans mode), tout en préservant les produits créés par l'utilisateur
+// pendant ses essais (Studio numérique / Mode boutique ou produit
+// hors catalogue démo). Commandes et panier d'essai repartent à neuf.
+const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales','Sac','T-shirt','Costume','Emballage cadeau']
+export function migrateData(old){
+ if(!old?.shops?.length)return makeData()
+ if(old.simVersion===SIM_VERSION)return old
+ const fresh=makeData()
+ for(const shopFresh of fresh.shops){
+  const shopOld=old.shops.find(x=>x.id===shopFresh.id)
+  if(!shopOld?.products?.length)continue
+  const seedNames=new Set(shopFresh.products.map(x=>x.name))
+  const seedSeries=new Set(shopFresh.products.map(x=>x.series).filter(Boolean))
+  for(const prod of shopOld.products){
+   const created=!!(prod.digital||prod.mode)
+   const seedLike=seedNames.has(prod.name)||(prod.series&&seedSeries.has(prod.series))||
+    (!created&&OLD_SEED_PREFIXES.some(pre=>prod.name===pre||prod.name.startsWith(pre+' ')||prod.name.startsWith(pre+' ·')))
+   if(seedLike)continue
+   const copy=structuredClone(prod)
+   if(shopFresh.products.some(x=>x.id===copy.id))copy.id='user-'+crypto.randomUUID()
+   if(copy.sku&&shopFresh.products.some(x=>x.sku===copy.sku))copy.sku=copy.sku+'-ESSAI'
+   shopFresh.products.push(copy)
+   const docs=shopOld.office?.documents?.[prod.id]||shopOld.documents?.[prod.id]
+   if(docs){const b=ensure(shopFresh);b.documents??={};b.documents[copy.id]=structuredClone(docs)}
+  }
+ }
+ return fresh
+}
 function data(){
- try{const existing=JSON.parse(localStorage.getItem(key));if(existing?.shops?.length===4)return existing}catch{}
+ try{
+  const existing=JSON.parse(localStorage.getItem(key))
+  if(existing?.shops?.length===4){
+   if(existing.simVersion===SIM_VERSION)return existing
+   const migrated=migrateData(existing);store(migrated)
+   try{localStorage.removeItem('tb.demoBag9')}catch{}
+   return structuredClone(migrated)
+  }
+ }catch{}
  if(!memory)store(makeData())
  return structuredClone(memory)
 }
