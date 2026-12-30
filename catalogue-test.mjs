@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import {admin,client,reset,makeData} from './app/simulations.js'
+import {apply,types} from './app/api/store/engine.js'
+import {available,stockable} from './app/api/store/retail.js'
+import {parseOptions} from './app/api/store/catalogue.js'
+import {market} from './app/api/market/model.js'
+import {plus} from './app/api/store/office.js'
+const shop=sid=>admin().shops.find(x=>x.id===sid)
+const z='techzone',m='mode',n='numerique',l='location'
+const act=(sid,op,x)=>admin({...x,sid,op})
+const catalog=client(true).catalog
+assert.equal(catalog.length,40)
+assert.equal(new Set(catalog.map(x=>x.kind)).size,12)
+assert.deepEqual(admin().shops.map(s=>s.products.length),[7,8,15,10])
+assert.equal(catalog.find(x=>x.name==='Caméra 4 MP').price,100000)
+assert(admin().shops.every(s=>s.orders.length===1&&s.sessions.length===1&&s.log.length===1))
+assert.equal(client(true).orders.length,0)
+assert.equal(client(false).orders.length,0)
+assert.throws(()=>parseOptions('Location',{resource:'Salle',rate:'Jour',deposit:0,capacity:0,place:'Test'}))
+assert.throws(()=>parseOptions('Location',{resource:'Véhicule',rate:'Jour',deposit:-1,place:'Test',seats:2,driver:'Au choix'}))
+assert.throws(()=>parseOptions('Réservation',{place:'Test',slot:'2027-02-31T10:00',minutes:1}))
+assert.throws(()=>parseOptions('Abonnement',{period:'Personnalisée',renew:'Sur demande'}))
+const entry={name:'Baskets de test',series:'Ville',kind:'Variantes',cat:'Chaussures',unit:'paire',visible:true,options:{family:'Chaussures'},rows:[{variant:'Noir 41',sku:'B1',qty:6,price:51000},{variant:'Blanc 42',sku:'B2',qty:4,price:52000}]}
+act(m,'product',entry)
+assert.equal(shop(m).products.length,17)
+assert.equal(shop(n).products.length,7)
+assert.deepEqual(shop(m).products.slice(-2).map(p=>[p.sku,p.price,p.qty]),[['B1',51000,6],['B2',52000,4]])
+assert.throws(()=>act(m,'product',{...entry,name:'Test duplicate',rows:[{...entry.rows[0],sku:'B3'},entry.rows[1]]}))
+assert.equal(shop(m).products.length,17)
+const item=shop(m).products.at(-1)
+act(m,'product',{...item,price:62000,qty:999,visible:false})
+assert.equal(shop(m).products.at(-1).qty,4)
+assert(!client(true).catalog.find(x=>x.sid===m&&x.id===item.id))
+const tech=shop(z),pack=tech.products.find(p=>p.kind==='Pack')
+assert.equal(available(tech,pack),11)
+assert.equal(pack.parts.length,5)
+assert.equal(pack.price,349000)
+const line=(sid,p,qty=1,periods=1)=>({sid,pid:p.id,qty,periods,price:p.price*periods})
+const buy=lines=>client(true,{op:'order',lines,note:'Simulation de commande'})
+const rent=shop(l).products[1]
+assert.throws(()=>buy([line(l,rent,1,0)]))
+assert.throws(()=>buy([line(l,rent,1,366)]))
+assert.throws(()=>buy([line(l,rent,3,2)]))
+assert.throws(()=>buy([{...line(l,rent,1,3),price:rent.price}]))
+const orders=buy([line(l,rent,1,3),line(z,pack)]).orders
+assert.equal(orders.length,2)
+assert.equal(orders.find(x=>x.sid===l).total,660000)
+assert.equal(client(false).orders.length,0)
+for(let q of orders)act(q.sid,'fulfill',{id:q.id,pay:'Espèces'})
+assert.equal(shop(z).products[2].qty,170)
+assert.equal(shop(z).products[1].qty,14)
+assert.equal(shop(z).products[0].qty,10)
+assert.equal(available(shop(z),pack),10)
+assert.deepEqual(shop(z).biz.jobs.map(j=>j.kind).sort(),['Abonnement','Service'])
+assert.equal(plus(shop(z).biz.jobs.find(j=>j.kind==='Abonnement').valid,1).slice(-2),'01')
+assert.equal(shop(l).products[1].qty,1)
+let rental=shop(l).biz.jobs.find(j=>j.pid===rent.id)
+assert.equal(rental.deposit,500000)
+assert.equal(rental.periods,3)
+act(l,'job',{id:rental.id,status:'Terminé',note:'Retour complet'})
+assert.equal(shop(l).products[1].qty,2)
+assert.throws(()=>act(l,'job',{id:rental.id,status:'Terminé',note:'Deuxième retour'}))
+assert.equal(shop(l).products[1].qty,2)
+const [ebook,,,licence]=shop(n).products
+assert(!stockable(ebook))
+assert(stockable(licence))
+act(n,'sale',{name:'Essai',pay:'Espèces',lines:[line(n,ebook),line(n,licence,2)]})
+assert.equal(shop(n).products[3].qty,10)
+assert.equal(shop(n).products[0].qty,0)
+assert.equal(shop(n).biz.jobs.length,3)
+let d=makeData()
+const u={userId:'demo_admin',email:'gestion@demo.invalid'}
+const testP=d.shops[0].products[0]
+Object.assign(testP,{serial:'CONFIDENTIEL',supplier:'local',spec:'NE PAS PUBLIER',detail:'privé'})
+const json=JSON.stringify(market(d,null))
+assert(!/CONFIDENTIEL|NE PAS PUBLIER|privé|@demo|cost|supplier|serial|stock initial|wholesale/.test(json))
+assert.throws(()=>apply(d,{userId:'demo_platform',email:'admin@demo.invalid'},{op:'product',sid:m,token:crypto.randomUUID(),...entry}))
+assert.throws(()=>apply(d,{userId:'demo_client',email:'user@demo.invalid'},{op:'product',sid:m,token:crypto.randomUUID(),...entry}))
+reset()
+assert.equal(client(true).catalog.length,40)
+assert.equal(client(true).orders.length,0)
+console.log('OK • 12 types, 4 boutiques, 40 références, variantes, location et retour, pack de 10 m, licences, visibilité et remise à zéro')

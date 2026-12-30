@@ -1,0 +1,139 @@
+import {discount} from './api/store/commerce.js'
+// Sandbox data is built from explicit examples. No production seed or API calls.
+import {apply,shop,view} from './api/store/engine.js'
+import {ensure} from './api/store/retail.js'
+import {defaults} from './api/store/catalogue.js'
+import {today,plus} from './api/store/office.js'
+import {market,buyerAction} from './api/market/model.js'
+const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
+const customer={userId:'demo_client',email:'mialy@demo.invalid'}
+const key='tb.shops.v9'
+const templates=[
+ ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
+ ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
+ ['mode','Maison Soa','Antsirabe','Vêtements et chaussures par collection, taille, pointure et couleur.'],
+ ['techzone','TECHZONE','Fianarantsoa','Matériel, connexion Internet, installations et assistance.']
+]
+export function makeData(){
+ const d={owner:'demo_platform',shops:[],requests:[],seen:[],ads:[],buyers:[{uid:customer.userId,profile:{name:'Mialy'}}]}
+ const t=today(d)
+ for(const [sid,title,town,description] of templates){
+ const s=shop(manager.userId,title)
+ Object.assign(s,{id:sid,town})
+ d.shops.push(s)
+ const b=ensure(s)
+ Object.assign(b.settings,{description,delivery:sid==='numerique'?'Remise numérique après validation':'Retrait sur rendez-vous',prefix:sid.slice(0,3).toUpperCase()})
+ s.contacts.push({id:'buyer',type:'Client',name:'Mialy Démo',phone:'—'},{id:'local',type:'Fournisseur local',name:'Partenaire démo',phone:'—'})
+ b.accounts=['MVola','Orange Money','Airtel Money','Virement'].map((mode,i)=>({id:sid+i,mode,label:'Démo '+title,holder:title+' fictif',number:'TEST-'+sid.toUpperCase()+'-'+(i+1),active:true}))
+ b.zones=[{id:'centre',label:'Centre-ville',amount:3000},{id:'autre',label:'Périphérie',amount:6000}]
+ b.coupons=[{id:'demo',code:'DEMO10',percent:10,active:true,start:t,end:plus(t,365)}]
+ const act=(op,data)=>apply(d,manager,{op,sid,...data,token:crypto.randomUUID()})
+ const add=(name,kind,cat,price,qty,options={},extra={})=>{
+ const sku=sid.slice(0,3).toUpperCase()+'-'+String(s.products.length+1).padStart(3,'0')
+ act('product',{name,sku,kind,cat,unit:'unité',price,qty,visible:true,options:{...defaults(kind),...options},cost:Math.round(price*.58),...extra})
+ return s.products.at(-1).id
+ }
+ if(sid==='numerique'){
+ add('Créer sa première boutique','Numérique','Livres PDF',15000,0,{format:'PDF',send:'Envoi par e-mail'})
+ add('Tableau de suivi des ventes','Numérique','Bureautique',25000,0,{format:'Archive ZIP',usage:'Commercial'})
+ add('Photographie sur mobile','Numérique','Cours vidéo',45000,0,{format:'Formation en ligne',send:'Activation par la boutique'},{duration:90})
+ add('Licence Studio Pro','Numérique','Logiciels',85000,12,{format:'Clé de licence',quota:'Stock de licences',send:'Code individuel',usage:'Commercial'},{duration:365,unit:'licence'})
+ add('Bibliothèque de modèles','Abonnement','Abonnements',19000,0,{period:'Mensuelle',devices:2},{unit:'mois'})
+ add('Atelier de création numérique','Ticket','Ateliers',35000,25,{event:'Atelier interactif',place:'En ligne',date:plus(t,21)},{unit:'billet'})
+ }
+ if(sid==='location'){
+ const rent=(name,cat,rate,price,deposit,qty,more)=>add(name,'Location',cat,price,qty,{resource:cat,rate,deposit,place:town,...more},{unit:rate.toLowerCase()})
+ rent('Vidéoprojecteur HD','Vidéoprojecteur','Jour',65000,150000,4,{lumens:3600,resolution:'1920 × 1080',accessories:'Câble HDMI, housse et télécommande'})
+ rent('4×4 tout-terrain','Véhicule','Jour',220000,500000,2,{seats:7,driver:'Avec chauffeur',km:'100 km par jour',conditions:'Carburant à la charge du client'})
+ rent('Minibus de cérémonie','Véhicule','Jour',300000,600000,1,{seats:15,driver:'Avec chauffeur',km:'150 km'})
+ rent('Salle Ravinala','Salle','Événement',750000,250000,1,{capacity:150,furniture:'Tables, chaises et espace traiteur',conditions:'De 8 h à 20 h'})
+ rent('Salle de réunion','Salle','Heure',45000,50000,1,{capacity:25,furniture:'Écran et tableau blanc'})
+ rent('Arche de mariage','Décoration','Événement',120000,80000,3,{theme:'Ivoire et vert',items:'Arche, fleurs et voilages',setup:'Inclus'})
+ rent('Décoration de table','Décoration','Événement',35000,15000,20,{theme:'Doré',items:'Chemin de table, vase et bougies',setup:'En option'})
+ add('Visite de la salle','Réservation','Rendez-vous',0,6,{place:'Salle Ravinala',slot:plus(t,7)+'T10:00',minutes:30,down:0},{unit:'place'})
+ }
+ if(sid==='mode'){
+ for(const [name,cat,family,material,price,sizes,colors] of [
+ ['Polo Tsara','Polos','Vêtements','Coton',39000,['S','M','L'],['Marine','Blanc']],
+ ['Baskets Tana','Baskets','Chaussures','Toile',89000,['38','39','40'],['Noir','Sable']]
+ ])for(const [i,size] of sizes.entries())for(const [j,color] of colors.entries()){
+ const variant=color+' · '+(family==='Chaussures'?'Pointure ':'Taille ')+size
+ add(name+' · '+variant,'Variantes',cat,price+(i===2?2000:0),3+2*i+j,{family,material},{series:name,variant,unit:family==='Chaussures'?'paire':'pièce',limit:2})
+ }
+ add('T-shirt imprimé','Personnalisable','Impression',45000,0,{custom:'Taille, couleur, texte et motif',delay:3},{unit:'pièce'})
+ add('Costume sur mesure','Sur commande','Cérémonie',250000,0,{origin:'Atelier local',delay:14,down:40},{unit:'pièce'})
+ }
+ if(sid==='techzone'){
+ const cpe=add('Capteur KuWFi 3 km 5G','Physique','Réseau',210000,12,{brand:'KuWFi',model:'CPE 3 km'},{unit:'pièce',warranty:'6 mois'})
+ const router=add('Routeur Tenda F3 2G','Physique','Réseau',70000,15,{brand:'Tenda',model:'F3'},{unit:'pièce',warranty:'6 mois'})
+ const cable=add('Câble réseau','Physique','Câblage',1500,180,{model:'Cat 6'},{unit:'m',limit:20})
+ add('Caméra 4 MP','Physique','Vidéosurveillance',100000,8,{model:'4 MP'},{unit:'pièce',warranty:'3 mois'})
+ const eco=add('Internet illimité Écono','Abonnement','Internet',49000,0,{volume:'Illimité',devices:3,speed:'8 à 15 Mbps'},{unit:'mois'})
+ add('Internet illimité Premium','Abonnement','Internet',65000,0,{volume:'Illimité',devices:5,speed:'8 à 15 Mbps'},{unit:'mois'})
+ const install=add('Installation réseau','Service','Interventions',35000,0,{mode:'À domicile',minutes:120,place:town},{unit:'séance'})
+ add('Kit Internet complet','Pack','Kits',349000,0,{offer:'Installation et forfait Écono offerts jusqu’à la fin du mois'},{unit:'pack',parts:[{pid:cpe,qty:1},{pid:router,qty:1},{pid:cable,qty:10},{pid:eco,qty:1},{pid:install,qty:1}]})
+ add('Recharge de 10 Go','Recharge','Internet',5000,0,{operator:'TECHZONE',credit:'10 Go',target:'Numéro de compte'},{unit:'forfait'})
+ for(let devices of [3,5])b.plans.push({id:'plan'+devices,name:devices===3?'Écono':'Premium',devices,period:'Fin du mois',volume:'Illimité',amount:devices===3?49000:65000})
+ }
+ const freebies={numerique:['Guide pour entreprendre','Numérique',{format:'PDF',send:'Envoi par e-mail'}],mode:['Emballage cadeau','Service',{mode:'Sur place',minutes:5}],techzone:['Diagnostic réseau','Service',{mode:'À distance',minutes:15}]}
+ if(freebies[sid]){const [name,k,o]=freebies[sid];add(name,k,'Gratuit',0,0,o,{cost:0,freeLimit:1})}
+ s.members.push({email:'lova.'+sid+'@demo.invalid',role:'Vendeuse',name:'Lova',schedule:'Lun. au ven. · 8 h à 17 h',commission:2,extras:['Devis'],uid:'lova-'+sid})
+ b.teamChat=[{id:crypto.randomUUID(),mail:s.members[0].email,admin:false,at:new Date().toISOString(),msg:'Bonjour, je suis disponible pour traiter les commandes.'}]
+ if(sid==='numerique'){
+ b.documents={}
+ for(const p of s.products.filter(x=>x.kind==='Numérique'))b.documents[p.id]=['Guide pratique.txt','Budget.csv','Checklist.txt'].map((name,i)=>({name,key:'example'+i,size:0}))
+ }
+ if(sid==='techzone')b.inbox=[{id:crypto.randomUUID(),from:'Boutique',user:customer.userId,email:customer.email,at:new Date().toISOString(),kind:'Proposition',msg:'Bonjour Mialy, voici les deux caméras demandées. Retrait possible à Fianarantsoa.',pid:s.products.find(x=>x.name.includes('Caméra')).id,qty:2}]
+ b.categories=[...new Set(s.products.map(x=>x.cat))].map((name,i)=>({id:'cat'+i,name,parent:'',attributes:''}))
+ act('open',{amount:50000})
+ const p=s.products[0]
+ act('sale',{name:'Rija Démo',pay:'Espèces',lines:[{pid:p.id,qty:1,price:p.price}]})
+ if(sid==='location'){Object.assign(b.jobs[0],{until:plus(t,2),status:'En cours',note:'Retour prévu dans deux jours'})}
+ const q=s.products[1]
+ apply(d,{userId:'other_demo',email:'fara@demo.invalid'},{token:crypto.randomUUID(),op:'order',sid,checkout:[{sid,method:sid+'0'}],note:'Commande fictive de Fara',lines:[{sid,pid:q.id,qty:1}]})
+ if(s.orders[0].total){const o=s.orders[0];buyerAction(d,{userId:'other_demo',email:'fara@demo.invalid'},{op:'proof',sid,id:o.id,method:sid+'0',amount:o.total,ref:'DEMO'+sid,date:t+'T09:15',token:crypto.randomUUID()})}
+ }
+ return d
+}
+let memory
+function store(d){
+ memory=d
+ try{localStorage.setItem(key,JSON.stringify(d))}catch{}
+}
+function data(){
+ try{const existing=JSON.parse(localStorage.getItem(key));if(existing?.shops?.length===4)return existing}catch{}
+ if(!memory)store(makeData())
+ return structuredClone(memory)
+}
+export function reset(){store(makeData());try{localStorage.removeItem('tb.demoBag9')}catch{}}
+export function admin(a){
+ let d=data()
+ if(a){apply(d,manager,{...a,token:crypto.randomUUID()});store(d)}
+ return {...view(d,manager),demo:true}
+}
+export function client(auth,action){
+ let d=data()
+ if(action){
+ if(action.op==='demoPay'&&auth){
+ const s=d.shops.find(x=>x.id===action.sid),o=s.orders.find(x=>x.id===action.id&&x.user===customer.userId)
+ if(!o||!o.method?.number||o.status!=='En attente'||o.total<=o.paid)throw Error('Commande non payable')
+ const amount=o.total-o.paid
+ buyerAction(d,customer,{op:'proof',sid:s.id,id:o.id,ref:'SIM'+crypto.randomUUID(),amount,date:today(d)+'T10:00',method:o.method.id,token:crypto.randomUUID()})
+ apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry:o.payments.at(-1).id,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})
+ }else buyerAction(d,auth?customer:null,{...action,token:crypto.randomUUID()})
+ store(d)
+ }
+ return market(d,auth?customer:null)
+}
+
+export const logins=templates.map(([id,name])=>[id,name])
+export function asShop(sid){
+ if(!templates.some(x=>x[0]===sid))throw Error('Compte inconnu')
+ return a=>{
+ const d=data(),s=d.shops.find(x=>x.id===sid),u={...manager,email:sid+'@demo.invalid',storeScope:sid}
+ if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});store(d)}
+ return {...view({...d,shops:[s]},u),demo:true}
+ }
+}
+
+export const percent=(sid,code)=>discount(data(),sid,code)

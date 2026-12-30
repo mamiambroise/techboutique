@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import {asShop,client,reset,makeData} from './app/simulations.js'
+import {isolated,apply} from './app/api/store/engine.js'
+import {available,expected} from './app/api/store/retail.js'
+import {right,expired,projection} from './app/api/store/commerce.js'
+const t='techzone',n='numerique',m='mode',l='location'
+const who={userId:'demo_admin',email:'gestion@demo.invalid'}
+const all=makeData()
+assert.equal(isolated(all,who).shops.length,1)
+assert.throws(()=>apply(all,who,{op:'zoneAdd',amount:5,label:'x',sid:m,token:crypto.randomUUID()}))
+const ad=(sid,op,x={})=>asShop(sid)(op?{sid,op,...x}:null).shops[0]
+for(const sid of [n,m,l,t]){
+ const v=asShop(sid)()
+ assert.deepEqual(v.shops.map(x=>x.id),[sid])
+ assert(v.directory.every(y=>y.id===sid))
+ assert(v.catalog.every(y=>y.sid===sid))
+ assert(v.catalog.some(x=>x.price===0))
+ assert.throws(()=>asShop(sid)({sid:sid===n?t:n,op:'zoneAdd',label:'no',amount:0}))
+}
+const products=client(true).catalog
+const find=(sid,match)=>products.find(p=>p.sid===sid&&match(p))
+const get=(sid,name)=>find(sid,p=>p.name.includes(name))
+const line=(p,qty=1)=>({pid:p.id,sid:p.sid,price:p.price,qty})
+const order=(lines,checkout=[])=>client(true,{op:'order',note:'test',lines,checkout}).orders
+const proof=(o,amount,ref)=>client(true,{op:'proof',id:o.id,sid:o.sid,ref,method:o.sid+'0',amount,date:'2026-12-27T09:00'}).orders.find(x=>x.id===o.id)
+const camera=get(t,'Caméra'),shoes=get(m,'Baskets')
+assert.throws(()=>order([line(camera)],[{sid:t,method:n+'0'}]))
+assert.throws(()=>order([line(camera)],[{sid:t,expected:0}]))
+let orders=order([line(camera,2),line(shoes),line(find(n,p=>!p.price))],[{sid:t,method:t+'0',zone:'centre',coupon:'DEMO10',address:'test',expected:183000},{sid:m,method:'cash'}])
+assert.equal(orders.length,3)
+assert.equal(new Set(orders.map(x=>x.batch)).size,1)
+const o=orders.find(x=>x.sid===t),free=orders.find(x=>x.sid===n),other=orders.find(x=>x.sid===m)
+assert.equal(o.total,183000)
+assert.equal(free.payment,'Gratuit')
+assert.throws(()=>order([line(find(n,p=>!p.price))]))
+assert.equal(free.status,'Livrée')
+assert.equal(free.files.length,3)
+assert.throws(()=>ad(n,'fulfill',{id:free.id}))
+assert.equal(ad(n).log[0].total,0)
+assert.equal(ad(n).log[0].pay,'Gratuit')
+const balance=s=>expected(s,s.sessions[0])
+let before=balance(ad(m))
+ad(m,'fulfill',{id:other.id,pay:'Espèces'})
+assert.equal(balance(ad(m)),before+shoes.price)
+assert.throws(()=>ad(m,'fulfill',{id:other.id,pay:'Espèces'}))
+assert.throws(()=>ad(t,'fulfill',{id:o.id,pay:'MVola'}))
+assert.equal(available(ad(t),ad(t).products.find(x=>x.id===camera.id)),6)
+assert.throws(()=>proof(o,184000,'TX1234'))
+assert.equal(proof(o,100000,'TX1234').payment,'À vérifier')
+assert.throws(()=>client(true,{op:'cancel',sid:t,id:o.id}))
+const check=(ref,amount,checked='on')=>{
+ const x=ad(t).orders.find(y=>y.id===o.id).payments.find(x=>x.ref===ref)
+ return ad(t,'verifyPayment',{id:o.id,entry:x.id,decision:'Confirmer',amount,checked})
+}
+assert.throws(()=>check('TX1234',99999))
+assert.throws(()=>check('TX1234',100000,''))
+assert.equal(check('TX1234',100000).orders[0].payment,'Partiellement payé')
+assert.throws(()=>check('TX1234',100000))
+assert.throws(()=>proof(o,83000,'tx-1234'))
+proof(o,83000,'TX2345')
+check('TX2345',83000)
+assert.equal(ad(t).orders[0].payment,'Payé')
+const s=ad(t,'fulfill',{id:o.id})
+assert.equal(s.log[0].total,183000)
+assert.equal(s.log[0].cashDelta,0)
+assert.equal(s.products.find(x=>x.id===camera.id).qty,6)
+assert(!JSON.stringify(client(false)).includes('TX1234'))
+const reviewed=client(true,{op:'review',sid:t,id:o.id,stars:5,comment:'Merci'})
+assert.equal(reviewed.catalog.find(x=>x.sid===t&&x.id===camera.id).reviews.length,1)
+assert.throws(()=>client(true,{op:'review',sid:m,id:o.id,stars:1}))
+const pending=all.shops[0].orders[0]
+pending.expires='2001-01-01';pending.payments=[]
+assert(expired(pending))
+assert.equal(projection(pending).status,'Expirée')
+assert(!right('Stagiaire',['Vérifier mobile'],'MVola'))
+assert(!right('Vendeuse',[],'MVola'))
+assert(right('Vendeuse',['Vérifier mobile'],'MVola'))
+assert(!right('Vendeuse',['Vérifier banque'],'Virement'))
+assert(right('Responsable de vente',['Vérifier banque'],'Virement'))
+const rec=ad(t,'reconcileMode',{mode:'MVola',day:o.date,amount:183500}).biz.reconciliations[0]
+assert.equal(rec.diff,500)
+assert.equal(rec.expected,183000)
+const current=ad(t).products.find(p=>p.id===camera.id)
+const offer={...current,promoPrice:0,promoFrom:o.date,promoUntil:o.date,giftMinimum:10000,freeLimit:1}
+ad(t,'product',offer)
+const gift=client(true).catalog.find(p=>p.id===current.id&&p.sid===t)
+assert.equal(gift.price,0)
+assert.throws(()=>order([line(gift)]))
+const paid=get(t,'Tenda')
+const promo=order([line(gift),line(paid)]).find(z=>z.sid===t&&z.id!==o.id)
+assert.equal(promo.total,paid.price)
+assert.throws(()=>order([line(gift),line(paid)]))
+const sub=proof(promo,paid.price,'Ref4356')
+ad(t,'verifyPayment',{id:promo.id,entry:sub.payments[0].id,decision:'À compléter',reason:'Date à revoir'})
+assert.equal(client(true).orders.find(x=>x.id===promo.id).payment,'À compléter')
+assert.equal(proof(promo,paid.price,'Ref4356').payment,'À vérifier')
+reset()
+console.log('OK • vérification par vendeur, gratuit, contrôle des références, acomptes, coupon, livraison, stock, isolation, caisse et avis')

@@ -1,0 +1,6 @@
+TECHBOUTIQUE — Code source de la version publiée
+
+Cette archive contient les fichiers suivis dans le dépôt du site, à la révision 332133a6a44e442146651506a4f91dd3896a4eaa.
+Elle ne contient ni base de données commerciale, ni fichiers privés des clients, ni identifiants ou clés de configuration. Le déploiement sur un autre hébergement nécessite une configuration adaptée des services, de l'authentification et du stockage.
+La version V9.1 en cours et le nouvel APK ne figurent pas dans cette archive.
+Consultez README.md et TECHBOUTIQUE.md pour des informations sur le projet.
