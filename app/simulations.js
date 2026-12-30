@@ -14,7 +14,7 @@ const key='tb.shops.v9'
 // Version du catalogue/parcours de simulation. À incrémenter quand le
 // catalogue démo change : les anciennes données locales sont migrées
 // (voir migrateData) au lieu de masquer les corrections.
-export const SIM_VERSION=4
+export const SIM_VERSION=5
 const templates=[
  ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
  ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
@@ -22,7 +22,7 @@ const templates=[
  ['techzone','TECHZONE','Fianarantsoa','Matériel, connexion Internet, installations et assistance.']
 ]
 export function makeData(){
- const d={simVersion:SIM_VERSION,owner:'demo_platform',shops:[],requests:[],seen:[],ads:[],buyers:[{uid:customer.userId,profile:{name:'Mialy'}}]}
+ const d={simVersion:SIM_VERSION,rev:0,owner:'demo_platform',shops:[],requests:[],seen:[],ads:[],buyers:[{uid:customer.userId,profile:{name:'Mialy'}}]}
  const t=today(d)
  for(const [sid,title,town,description] of templates){
  const s=shop(manager.userId,title)
@@ -312,7 +312,56 @@ function restorePruned(d){
  }
  return d
 }
+
+// Fusion anti-écrasement : une copie périmée (autre onglet, ancienne
+// version du code encore ouverte, écriture concurrente) ne doit jamais
+// faire disparaître une commande, un abonnement, une installation ou
+// un message déjà créés. On fusionne par identifiant, en gardant la
+// version la plus avancée de chaque commande (payé, modifié).
+function mergeOrdersInto(d,other){
+ if(!other?.shops)return d
+ for(const shopOther of other.shops){
+  const shop=d.shops.find(x=>x.id===shopOther.id);if(!shop)continue
+  shop.orders??=[]
+  for(const o of shopOther.orders||[]){
+   const cur=shop.orders.find(x=>x.id===o.id)
+   if(!cur)shop.orders.push(structuredClone(o))
+   else if((o.paid||0)>(cur.paid||0)||String(o.changed||'')>String(cur.changed||''))
+    Object.assign(cur,structuredClone(o))
+  }
+  const b=ensure(shop),bo=shopOther.biz||{}
+  for(const field of ['subscriptions','installs','inbox']){
+   b[field]??=[]
+   for(const item of bo[field]||[]){
+    const keyOf=x=>x.id||x.subId||x.installId
+    if(!b[field].some(x=>keyOf(x)===keyOf(item)||(item.subId&&x.subId===item.subId)||(item.installId&&x.installId===item.installId)))
+     b[field].push(structuredClone(item))
+   }
+  }
+ }
+ for(const field of ['buyers','requests']){
+  d[field]??=[]
+  for(const item of other[field]||[]){
+   const k=item.uid||item.id
+   if(k&&!d[field].some(x=>(x.uid||x.id)===k))d[field].push(structuredClone(item))
+  }
+ }
+ if(Array.isArray(other.seen))d.seen=[...new Set([...(d.seen||[]),...other.seen])]
+ return d
+}
+function readStored(){
+ try{const raw=localStorage.getItem(key);if(raw===null)return null
+  const parsed=JSON.parse(raw);return validSimData(parsed)?parsed:null}catch{return null}
+}
 function store(d){
+ // Ne jamais écraser des données plus récentes ou d'une version
+ // supérieure avec une copie périmée : fusionner les commandes.
+ const existing=readStored()
+ if(existing&&existing!==d){
+  if((existing.simVersion||0)>(d.simVersion||0)){mergeOrdersInto(existing,d);d=existing}
+  else if((existing.rev||0)>(d.rev||0))mergeOrdersInto(d,existing)
+  d.rev=Math.max(d.rev||0,existing.rev||0)+1
+ }else d.rev=(d.rev||0)+1
  memory=d
  try{localStorage.setItem(key,JSON.stringify(d));memoryDirty=false;return}catch{}
  try{
@@ -334,7 +383,10 @@ const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales
  'Capteur KuWFi','Routeur Tenda','Câble réseau','Caméra','Point d’accès','Switch réseau','Internet illimité','Installation réseau','Kit Internet','Pack Connectivité','Recharge de','Diagnostic réseau',
  // Ancien catalogue TECHZONE vu dans un navigateur ayant des données
  // d'une itération intermédiaire (même version, jamais migrées) :
- 'Illimité Essentiel','Illimité Plus','Antenne','Dépannage','Remise en service','Box Wifi','Box 4G','Forfait illimité']
+ 'Illimité Essentiel','Illimité Plus','Antenne','Dépannage','Remise en service','Box Wifi','Box 4G','Forfait illimité',
+ // Itération TECHZONE suivante, jamais validée par Mpividy :
+ // « Starlink » n'a jamais été son offre, ni ces anciens articles.
+ 'Starlink','Antenne extérieure','Installation à domicile','Caméra IP','Point d’accès extérieur','Switch 8 ports']
 // SKU du catalogue démo : préfixe boutique + 3 chiffres (TEC-001…).
 // Les produits créés par l'utilisateur ont d'autres références :
 // REF-#### (éditeur générique), TZ-#### (Studio TECHZONE),
@@ -343,27 +395,60 @@ const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales
 const SEED_SKU=/^(NUM|LOC|MOD|TEC)-\d{3}$/
 export function migrateData(old){
  if(!old?.shops?.length)return makeData()
- if(old.simVersion===SIM_VERSION)return old
+ if((old.simVersion||0)>=SIM_VERSION)return old
  const fresh=makeData()
+ fresh.rev=old.rev||0
  for(const shopFresh of fresh.shops){
   const shopOld=old.shops.find(x=>x.id===shopFresh.id)
-  if(!shopOld?.products?.length)continue
+  if(!shopOld)continue
+  const idMap=new Map()
   const seedNames=new Set(shopFresh.products.map(x=>x.name))
   const seedSeries=new Set(shopFresh.products.map(x=>x.series).filter(Boolean))
-  for(const prod of shopOld.products){
+  for(const prod of shopOld.products||[]){
+   const match=shopFresh.products.find(x=>x.name===prod.name)||
+    (prod.sku&&shopFresh.products.find(x=>x.sku===prod.sku&&!prod.digital))
+   if(match)idMap.set(prod.id,match.id)
    const created=!!(prod.digital||prod.mode||prod.techzone)
    const seedSku=SEED_SKU.test(prod.sku||'')&&!prod.digital
+   const userSku=/^(TZ|REF)-/.test(prod.sku||'')
+   const oldSeed=OLD_SEED_PREFIXES.some(pre=>prod.name===pre||prod.name.startsWith(pre+' ')||prod.name.startsWith(pre+' ·'))
+   // Ancien catalogue démo écarté même avec objet techzone/mode,
+   // sauf produit créé par l'utilisateur (SKU TZ-/REF-) : celui-ci
+   // est préservé, mais étiqueté prix de démonstration si son nom
+   // reprend un ancien article, et « Starlink » est retiré du nom.
    const seedLike=seedNames.has(prod.name)||(prod.series&&seedSeries.has(prod.series))||seedSku||
-    ((!created||seedSku)&&OLD_SEED_PREFIXES.some(pre=>prod.name===pre||prod.name.startsWith(pre+' ')||prod.name.startsWith(pre+' ·')))
+    (shopFresh.id==='techzone'&&oldSeed&&!userSku)||((!created||seedSku)&&oldSeed)
    if(seedLike)continue
    const copy=structuredClone(prod)
+   if(oldSeed&&copy.techzone)copy.techzone.demoPrice=true
+   if(/^Starlink\s+/i.test(copy.name))copy.name=copy.name.replace(/^Starlink\s+/i,'')
    if(shopFresh.products.some(x=>x.id===copy.id))copy.id='user-'+crypto.randomUUID()
    if(copy.sku&&shopFresh.products.some(x=>x.sku===copy.sku))copy.sku=copy.sku+'-ESSAI'
    shopFresh.products.push(copy)
+   idMap.set(prod.id,copy.id)
    const docs=shopOld.office?.documents?.[prod.id]||shopOld.documents?.[prod.id]
    if(docs){const b=ensure(shopFresh);b.documents??={};b.documents[copy.id]=structuredClone(docs)}
   }
+  // Commandes, abonnements, installations et messages d'essai sont
+  // préservés lors d'une migration : une commande créée ne doit
+  // jamais disparaître sans action de l'utilisateur. Les lignes
+  // sont remappées vers les produits du nouveau catalogue.
+  const remap=pid=>idMap.get(pid)||pid
+  const seedOrders=shopFresh.orders||[]
+  shopFresh.orders=(shopOld.orders||[]).map(o=>{
+   const copy=structuredClone(o)
+   copy.lines=(copy.lines||[]).map(l=>({...l,pid:remap(l.pid)}))
+   if(copy.digitalGrants)copy.digitalGrants=copy.digitalGrants.map(g=>({...g,pid:remap(g.pid)}))
+   return copy
+  })
+  for(const o of seedOrders)if(!shopFresh.orders.some(x=>x.id===o.id))shopFresh.orders.push(o)
+  const b=ensure(shopFresh),bo=shopOld.biz||{}
+  for(const field of ['subscriptions','installs','inbox']){
+   if(Array.isArray(bo[field])&&bo[field].length)
+    b[field]=structuredClone(bo[field]).map(x=>x.pid?{...x,pid:remap(x.pid)}:x)
+  }
  }
+ mergeOrdersInto(fresh,{shops:[],buyers:old.buyers,requests:old.requests,seen:old.seen})
  return fresh
 }
 // Forme minimale attendue des données de simulation. Toute donnée
@@ -385,7 +470,17 @@ function data(){
   try{
    const existing=JSON.parse(raw)
    if(validSimData(existing)){
-    if(existing.simVersion===SIM_VERSION)return restorePruned(existing)
+    // Données d'une version plus récente (autre onglet déjà à jour) :
+    // ne jamais rétrograder ni réinitialiser, commandes comprises.
+    if((existing.simVersion||0)>SIM_VERSION)return restorePruned(existing)
+    if(existing.simVersion===SIM_VERSION){
+     // Un écrivain périmé a pu écraser le stockage après notre
+     // dernière écriture : restaurer les commandes de la session.
+     if(validSimData(memory)&&(memory.rev||0)>(existing.rev||0)){
+      mergeOrdersInto(existing,memory);store(existing);return structuredClone(existing)
+     }
+     return restorePruned(existing)
+    }
     const migrated=migrateData(existing)
     if(validSimData(migrated)){
      store(migrated)

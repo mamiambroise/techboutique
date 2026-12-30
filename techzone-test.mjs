@@ -368,4 +368,51 @@ const shopOf=view=>view.shops.find(s=>s.id==='techzone')
  assert.ok(studio.includes("'À voir'"),'étape non affichée pas marquée Fait')
 }
 
+// 12. Persistance : migration préservant les commandes, ancien
+// catalogue TECHZONE écarté (Starlink jamais validé), produit
+// utilisateur préservé, étiquettes prix de démonstration cohérentes.
+{
+ const old={simVersion:4,rev:7,buyers:[{uid:'demo_client',profile:{name:'Mialy'}}],requests:[],seen:[],shops:[
+  {id:'numerique',name:'Kanto Digital',products:[],orders:[],members:[]},
+  {id:'location',name:'Mada Location',products:[],orders:[],members:[]},
+  {id:'mode',name:'Mode boutique',products:[],orders:[],members:[]},
+  {id:'techzone',name:'TECHZONE',members:[],products:[
+   {id:'s1',name:'Starlink Illimité Écono',kind:'Abonnement',price:49000,qty:0,visible:true,sku:'TEC-008',
+    techzone:{template:'abonnement',devices:3,days:30}},
+   {id:'s2',name:'Starlink Illimité Premium',kind:'Abonnement',price:65000,qty:0,visible:true,sku:'TEC-009',
+    techzone:{template:'abonnement',devices:5,days:30}},
+   {id:'s3',name:'Antenne extérieure',kind:'Physique',price:180000,qty:4,visible:true,sku:'TEC-010',
+    techzone:{template:'materiel',photos:[],specs:[]}},
+   {id:'s4',name:'Installation à domicile',kind:'Service',price:35000,qty:0,visible:true,sku:'TEC-011',
+    techzone:{template:'service',photos:[]}},
+   {id:'u9',name:'Routeur TEST',kind:'Physique',price:70000,qty:3,visible:true,sku:'TZ-0012',
+    techzone:{template:'materiel',photos:[],specs:[]}}
+  ],orders:[
+   {id:'order-old-1',user:'demo_client',email:'mialy@demo.invalid',date:'2026-12-30',status:'En attente',
+    total:349000,paid:100000,note:'Mialy',lines:[{pid:'s1',name:'Starlink Illimité Écono',qty:1,price:49000}]}
+  ],biz:{subscriptions:[{id:'sub-old',subId:'sub-old-1',name:'Écono',status:'Actif'}],
+        installs:[{id:'inst-old',installId:'inst-old-1',pid:'s3',status:'Étude'}],
+        inbox:[{id:'msg-old',user:'demo_client',from:'Boutique',msg:'Bonjour'}]}}
+ ]}
+ const migrated=migrateData(structuredClone(old))
+ const shop=migrated.shops.find(x=>x.id==='techzone')
+ const names=shop.products.map(p=>p.name)
+ assert.ok(!names.some(n=>/Starlink/i.test(n)),'Starlink retiré : jamais validé par Mpividy')
+ assert.ok(!names.includes('Antenne extérieure'),'antenne extérieure ancien catalogue écartée')
+ assert.ok(!names.includes('Installation à domicile'),'installation à domicile ancien catalogue écartée')
+ assert.ok(names.includes('Routeur TEST'),'produit utilisateur préservé')
+ const kept=shop.orders.find(o=>o.id==='order-old-1')
+ assert.ok(kept,'commande préservée par la migration')
+ assert.equal(kept.paid,100000,'acompte préservé')
+ assert.ok(shop.biz.subscriptions.some(x=>x.subId==='sub-old-1'),'abonnement préservé')
+ assert.ok(shop.biz.installs.some(x=>x.installId==='inst-old-1'),'installation préservée')
+ assert.ok(shop.biz.inbox.some(x=>x.id==='msg-old'),'message préservé')
+ // Étiquettes : seuls les prix inventés sont « de démonstration ».
+ const byName=n=>shop.products.find(p=>p.name===n)
+ for(const real of ['Internet illimité Écono','Internet illimité Premium','Routeur Tenda F3','Pack Connectivité'])
+  assert.equal(byName(real).techzone.demoPrice,false,real+' : prix réel, pas d’étiquette')
+ for(const demo of ['Capteur KuWFi point à point 900 Mbps','Câble réseau RJ45','Caméra 4 MP','Point d’accès Wi-Fi','Switch réseau 8 ports','Installation réseau'])
+  assert.equal(byName(demo).techzone.demoPrice,true,demo+' : prix de démonstration étiqueté')
+}
+
 console.log('techzone-test OK')

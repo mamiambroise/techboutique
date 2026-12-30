@@ -802,7 +802,13 @@ setInterval(async()=>{
  try{
  const fresh=demo?demoData(true):await (await fetch('/api/market',{cache:'no-store'})).json()
  if(!fresh.client){if(!demo&&fresh.directory)location.reload();return}
- if(JSON.stringify([d.orders,d.messages])!==JSON.stringify([fresh.orders,fresh.messages])){toast('Nouvelle activité · actualisez les commandes ou messages');if(!$('form input:focus')&&!$('details[open]')){d.orders=fresh.orders;d.messages=fresh.messages;if(['orders','chat','inbox','alerts','library'].includes(tab))render()}}
+ // Fusion, jamais remplacement : une commande déjà affichée ne doit
+ // pas disparaître parce qu'une copie périmée a écrasé le stockage.
+ const mergedOrders=[...fresh.orders]
+ for(const o of d.orders)if(!mergedOrders.some(x=>x.id===o.id))mergedOrders.push(o)
+ const mergedMessages=[...(fresh.messages||[])]
+ for(const m of d.messages||[])if(!mergedMessages.some(x=>x.id===m.id))mergedMessages.push(m)
+ if(JSON.stringify([d.orders,d.messages])!==JSON.stringify([mergedOrders,mergedMessages])){if(!$('form input:focus')&&!$('details[open]')){d.orders=mergedOrders;d.messages=mergedMessages;if(['orders','chat','inbox','alerts','library'].includes(tab))render()}}
  }catch{}
 },9000)
 if(params.has('demo')){startDemo(params.get('demo')!=='visitor');if(['library','subs','inbox','orders'].includes(params.get('page')))go(params.get('page'))}
