@@ -30,14 +30,25 @@ export const FILE_FORMATS=[
  {id:'video',label:'Vidéo MP4',ext:['mp4','mov','webm','mkv']},
  {id:'audio',label:'Audio',ext:['mp3','wav','m4a','ogg']},
  {id:'image',label:'Images',ext:['jpg','jpeg','png','webp','gif']},
- {id:'archive',label:'ZIP / archive',ext:['zip','rar','7z']}
+ {id:'archive',label:'ZIP / archive',ext:['zip','rar','7z']},
+ {id:'ebook',label:'Ebook',ext:['epub']}
 ]
-// IMPORTANT Android/Chrome : ne pas mettre d'attribut accept sur le champ
-// fichier. Un accept mêlant extensions et types média (.pdf,...,.mp4,.jpg)
-// fait ouvrir le sélecteur photo/vidéo au lieu du gestionnaire de fichiers,
-// et l'utilisateur ne peut plus choisir un PDF. On laisse donc le sélecteur
-// système complet s'ouvrir, puis on valide l'extension après sélection.
-export const FILE_ACCEPT=null
+// IMPORTANT Android/Chrome (constaté sur TECNO SPARK 20, 2026-12-30) :
+// un seul champ fichier, même SANS attribut accept, ouvre le sélecteur
+// média (Appareil photo / Photos et vidéos) sur certains appareils, et le
+// PDF reste inchoisissable. De même, un accept mêlant documents et médias
+// déclenche le sélecteur photo/vidéo. Solution : DEUX champs distincts.
+// 1) Documents : accept limité aux MIME documents/archives/texte, plus les
+//    extensions correspondantes (Android reconnaît parfois mieux
+//    l'extension quand le MIME du fichier est inconnu du téléphone).
+//    Aucun image/*, video/* ni audio/* ici : ce sont eux qui font basculer
+//    Android vers le sélecteur média. Avec cet accept, Android ouvre le
+//    gestionnaire de fichiers / sélecteur de documents.
+// 2) Médias : accept video/audio/image, qui ouvre le sélecteur média,
+//    adapté aux vidéos, audios et images.
+// La validation finale reste isAcceptedFile() après sélection.
+export const DOC_ACCEPT='application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.oasis.opendocument.text,application/vnd.oasis.opendocument.spreadsheet,application/vnd.oasis.opendocument.presentation,application/rtf,text/plain,text/csv,application/epub+zip,application/zip,application/x-rar-compressed,application/x-7z-compressed,.pdf,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.odp,.epub,.zip,.rar,.7z'
+export const MEDIA_ACCEPT='video/*,audio/*,image/*'
 export const ACCEPTED_EXTENSIONS=FILE_FORMATS.flatMap(f=>f.ext)
 export function isAcceptedFile(name){
  const ext=String(name||'').split('.').at(-1)?.toLowerCase()

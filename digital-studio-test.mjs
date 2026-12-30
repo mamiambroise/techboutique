@@ -1,6 +1,6 @@
 // Tests du Studio produit numérique (phase 1, simulation).
 import assert from 'node:assert'
-import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,FILE_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage,displayCategory,sendAttribute} from './app/digital-studio.js'
+import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,DOC_ACCEPT,MEDIA_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage,displayCategory,sendAttribute} from './app/digital-studio.js'
 import {reset,asShop,client} from './app/simulations.js'
 
 // 1. Publication bloquée : livraison automatique sans contenu prêt.
@@ -165,11 +165,18 @@ import {reset,asShop,client} from './app/simulations.js'
  assert.deepEqual(moveContent(list,'c',-1).map(x=>x.id),['a','c','b'])
  assert.deepEqual(moveContent(list,'a',-1).map(x=>x.id),['a','b','c'])
 }
-// 10. Sélecteur de fichiers Android : aucun attribut accept (sinon Chrome
-// ouvre le sélecteur photo/vidéo et le PDF devient inchoisissable),
-// validation de l'extension après sélection.
+// 10. Sélecteur de fichiers Android : deux champs distincts. Constaté sur
+// TECNO SPARK 20 : même sans accept, Android ouvre le sélecteur média et le
+// PDF reste inchoisissable. Le champ documents ne doit contenir AUCUN type
+// média (image/video/audio), sinon Android bascule vers Photos et vidéos ;
+// les médias ont leur propre champ. Validation après sélection inchangée.
 {
- assert.equal(FILE_ACCEPT,null,'le champ fichier ne doit pas porter d’attribut accept')
+ assert.ok(DOC_ACCEPT.includes('application/pdf'),'documents : PDF accepté')
+ assert.ok(DOC_ACCEPT.includes('.pdf')&&DOC_ACCEPT.includes('.docx'),'documents : extensions PDF/Word')
+ for(const media of ['image/','video/','audio/','.mp4','.jpg','.mp3'])
+  assert.equal(DOC_ACCEPT.includes(media),false,'documents sans média : '+media)
+ assert.equal(MEDIA_ACCEPT,'video/*,audio/*,image/*')
+ assert.equal(isAcceptedFile('livre.epub'),true,'epub accepté')
  for(const ok of ['guide.pdf','rapport.DOCX','budget.xlsx','cours.mp4','archive.zip','photo.jpg'])
   assert.equal(isAcceptedFile(ok),true,ok)
  for(const ko of ['programme.exe','script.sh','sans-extension',''])

@@ -1,7 +1,7 @@
 'use client'
 import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {FileDown,PlayCircle,KeyRound,Link2,Boxes,Plus,X,Check,Trash2,Copy,ShieldCheck,Clock,Download,Store,Smartphone,Save,ArrowUp,ArrowDown,Star} from 'lucide-react'
-import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,detectFileKind,isAcceptedFile,LINK_KINDS,detectLinkKind,moveContent,formatSize,plural,deliveryWording,visibilityWording,libraryWording,categoryForFile,TEMPLATES as _T} from './digital-studio.js'
+import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,detectFileKind,isAcceptedFile,DOC_ACCEPT,MEDIA_ACCEPT,LINK_KINDS,detectLinkKind,moveContent,formatSize,plural,deliveryWording,visibilityWording,libraryWording,categoryForFile,TEMPLATES as _T} from './digital-studio.js'
 
 const money=n=>Number(n||0).toLocaleString('fr-FR')+' Ar'
 const templateIcons={fichier:FileDown,formation:PlayCircle,licence:KeyRound,acces:Link2,pack:Boxes}
@@ -89,7 +89,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
    <button type="button" className="ghost" aria-label="Descendre ce contenu" onClick={()=>patch({contents:moveContent(d.contents,c.id,1)})}><ArrowDown size={15}/></button>
    <button type="button" className="ghost" aria-label="Retirer ce contenu" onClick={()=>removeContent(c.id)}><Trash2 size={16}/></button></span></div>
    {c.type==='file'&&<>
-    <input ref={el=>{fileInputs.current[c.id]=el}} type="file" multiple hidden aria-label="Choisir un fichier sur cet appareil" onChange={e=>{
+    {(()=>{const pick=e=>{
       const picked=[...(e.target.files||[])];e.target.value=''
       if(!picked.length)return
       const files=picked.filter(f=>isAcceptedFile(f.name))
@@ -104,9 +104,14 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
        contents:d.contents.flatMap(x=>x.id===c.id?
        [{...x,name:first.name,size:first.size,title:x.title&&x.title!==x.name?x.title:label(first)},
         ...rest.map(f=>({...emptyContent('file'),name:f.name,size:f.size,title:label(f)}))]:[x])})
-     }}/>
-    <button type="button" onClick={()=>fileInputs.current[c.id]?.click()}><FileDown size={16}/> {c.name?'Changer de fichier ou en ajouter':'Choisir un fichier sur cet appareil'}</button>
-    <small>PDF, Word, Excel, PowerPoint, vidéo, audio, images, ZIP… Plusieurs fichiers possibles. En simulation, seuls le nom, le type et la taille sont enregistrés : aucun envoi réel.</small>
+     }
+     return <>
+    <input ref={el=>{fileInputs.current[c.id+'-doc']=el}} type="file" multiple hidden accept={DOC_ACCEPT} aria-label="Choisir un document PDF, Word, Excel" onChange={pick}/>
+    <input ref={el=>{fileInputs.current[c.id+'-media']=el}} type="file" multiple hidden accept={MEDIA_ACCEPT} aria-label="Choisir une vidéo, un audio ou une image" onChange={pick}/>
+    <button type="button" onClick={()=>fileInputs.current[c.id+'-doc']?.click()}><FileDown size={16}/> {c.name?'Changer de document ou en ajouter':'Choisir un document (PDF, Word, Excel…)'}</button>
+    <button type="button" className="ghost" onClick={()=>fileInputs.current[c.id+'-media']?.click()}><FileDown size={16}/> Choisir une vidéo, un audio ou une image</button>
+     </>})()}
+    <small>Pour un PDF ou un Word, utilisez le premier bouton : le gestionnaire de fichiers s'ouvrira. Plusieurs fichiers possibles. En simulation, seuls le nom, le type et la taille sont enregistrés : aucun envoi réel.</small>
     {!!c.name&&<p><b>{c.name}</b><small> · {detectFileKind(c.name)}{c.size?' · '+formatSize(c.size):''}</small></p>}
    </>}
    {(c.type==='video'||c.type==='link')&&<>
