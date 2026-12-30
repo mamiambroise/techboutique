@@ -20,6 +20,8 @@ for (const [method, path] of [
   ['GET', '/api/market'],
   ['POST', '/api/market'],
   ['GET', '/api/papi-test'],
+  ['GET', '/api/auth'],
+  ['POST', '/api/auth'],
   ['POST', '/api/papi-test'],
 ]) {
   const req = new Request('https://apercu.example' + path, {
@@ -38,7 +40,7 @@ for (const [method, path] of [
 }
 
 // Les pages et les modes démo restent accessibles en simulation.
-for (const path of ['/', '/?demo=admin', '/?demo=admin&boutique=numerique', '/marche?demo=1', '/marche.html', '/simulation.js', '/favicon.svg']) {
+for (const path of ['/', '/?demo=admin', '/?demo=admin&boutique=numerique', '/marche?demo=1', '/marche.html', '/compte.html', '/simulation.js', '/favicon.svg']) {
   assert.equal(previewBlock(new Request('https://apercu.example' + path), env), null, path + ' doit rester accessible')
 }
 

@@ -13,7 +13,7 @@ const items=new Map()
 const DB={prepare(q){let st=sql.prepare(q);return {bind:(...params)=>({first:()=>st.get(...params),run:()=>({meta:st.run(...params)}),all:()=>({results:st.all(...params)})}),all:()=>({results:st.all()})}}}
 const BUCKET={put(k,body,options){items.set(k,{body, ...options,json:async()=>JSON.parse(body)})},head:k=>items.get(k),get:k=>items.get(k)}
 let route=fs.readFileSync('app/api/store/route.js','utf8').replace(/^import .*cloudflare:workers.*$/m,'const {env,user}=globalThis.testContext').replace(/^import .*chatgpt-auth.*$/m,'const getChatGPTUser=async()=>globalThis.testContext.user,chatGPTSignInPath=()=>"/"').replace("import seed from './seed.json'","const seed={}").replace("from '../market/model.js'","from '"+new URL('app/api/market/model.js',import.meta.url)+"'").replaceAll("from './","from '"+new URL('app/api/store/',import.meta.url))
-globalThis.testContext={env:{DB,BUCKET,TECHBOUTIQUE_OWNER_EMAIL:root.email}}
+globalThis.testContext={env:{DB,BUCKET,TECHBOUTIQUE_OWNER_EMAIL:root.email,TECHBOUTIQUE_TRUST_LEGACY_HEADERS:'1'}}
 const api=await import('data:text/javascript;base64,'+Buffer.from(route).toString('base64'))
 let cookie='',rev=0
 async function call(who,p,query='',status=200){

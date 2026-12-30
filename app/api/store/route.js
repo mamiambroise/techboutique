@@ -17,9 +17,10 @@ async function execute(req,write){
  let cookie=''
  const send=(x,status=200)=>{let res=out(x,status);if(cookie)res.headers.set('Set-Cookie',cookie);return res}
  const identity=await getChatGPTUser()
- let u=ownerSession(identity,req.headers,env.TECHBOUTIQUE_OWNER_EMAIL)
+ const legacyHeaders=env.TECHBOUTIQUE_TRUST_LEGACY_HEADERS==='1'?req.headers:new Headers()
+ let u=ownerSession(identity,legacyHeaders,env.TECHBOUTIQUE_OWNER_EMAIL)
  const denied=()=>out({error:'Votre session ne permet pas d’ouvrir cet espace privé.',signIn:chatGPTSignInPath('/')},401)
- if(!u&&!req.headers.get('oai-authenticated-user-email'))return denied()
+ if(!u&&!legacyHeaders.get('oai-authenticated-user-email'))return denied()
  if(write&&req.headers.get('X-Techboutique')!=='1')return out({error:'Requête invalide'},403)
  const db=env.DB
  let row=await db.prepare('SELECT data, rev FROM records WHERE id=?').bind('pilot').first()
@@ -31,9 +32,9 @@ async function execute(req,write){
  let d=JSON.parse(row.data),rev=row.rev
  designate(d,env.TECHZONE_INITIAL_ADMIN,env.TECHBOUTIQUE_OWNER_EMAIL)
  d.platformEmail=env.TECHBOUTIQUE_OWNER_EMAIL?.toLowerCase()
- const invited=invitedSession(req.headers,d,env.TECHBOUTIQUE_OWNER_EMAIL)
+ const invited=invitedSession(legacyHeaders,d,env.TECHBOUTIQUE_OWNER_EMAIL)
  if(!u)u=invited
- const mail=req.headers.get('oai-authenticated-user-email')?.toLowerCase()
+ const mail=legacyHeaders.get('oai-authenticated-user-email')?.toLowerCase()
  if(!u&&mail&&setup(d).team.some(x=>x.email===mail))u={userId:'team:'+mail,email:mail}
  if(!u&&mail){
  let staff=d.shops.flatMap(x=>[...x.members,...(x.biz?.invitations||[])]).find(x=>x.email===mail)

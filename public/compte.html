@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mon compte TECHBOUTIQUE</title>
+<style>
+  :root{--vert:#0c816d;--texte:#14201c;--fond:#f4f7f5;--carte:#fff;--bord:#d8e2dd}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--fond);color:var(--texte)}
+  main{max-width:440px;margin:0 auto;padding:20px 16px 40px}
+  h1{font-size:26px;margin:12px 0 4px}
+  .sous{color:#4c5d56;margin:0 0 18px}
+  .carte{background:var(--carte);border:1px solid var(--bord);border-radius:16px;padding:18px;margin-bottom:16px}
+  label{display:block;font-weight:600;margin:14px 0 6px}
+  input{width:100%;padding:13px;border:1px solid var(--bord);border-radius:10px;font-size:16px}
+  button{width:100%;padding:14px;border:0;border-radius:12px;background:var(--vert);color:#fff;font-size:16px;font-weight:700;margin-top:18px;cursor:pointer}
+  button.secondaire{background:#e7efec;color:var(--texte)}
+  .onglets{display:flex;gap:8px;margin-bottom:6px}
+  .onglets button{flex:1;background:#e7efec;color:var(--texte);margin-top:0}
+  .onglets button.actif{background:var(--vert);color:#fff}
+  .message{border-radius:10px;padding:12px;margin:14px 0;display:none}
+  .message.erreur{display:block;background:#fdecec;color:#7a1f1f}
+  .message.succes{display:block;background:#e2f4ec;color:#14532d}
+  .simulation{display:block;background:#fff4d6;color:#6b5200}
+  small{color:#4c5d56}
+  a{color:var(--vert);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <h1>TECHBOUTIQUE</h1>
+  <p class="sous">Votre compte client, boutique ou plateforme.</p>
+  <div id="message" class="message" role="status"></div>
+
+  <section id="connecte" class="carte" hidden>
+    <h2 id="bonjour">Bonjour</h2>
+    <p id="infos"></p>
+    <p><a href="/marche.html">Aller au marché</a> · <a href="/?gestion=1">Espace de gestion</a></p>
+    <button id="deconnexion" class="secondaire" type="button">Se déconnecter</button>
+    <button id="deconnexion-tout" class="secondaire" type="button">Déconnecter tous mes appareils</button>
+  </section>
+
+  <section id="formulaires" class="carte">
+    <div class="onglets">
+      <button id="onglet-connexion" class="actif" type="button">Se connecter</button>
+      <button id="onglet-inscription" type="button">Créer un compte</button>
+    </div>
+
+    <form id="form-connexion">
+      <label for="c-email">Adresse e-mail</label>
+      <input id="c-email" type="email" autocomplete="email" required>
+      <label for="c-mdp">Mot de passe</label>
+      <input id="c-mdp" type="password" autocomplete="current-password" required>
+      <button type="submit">Se connecter</button>
+      <p><a href="#" id="lien-oubli">Mot de passe oublié ?</a></p>
+    </form>
+
+    <form id="form-inscription" hidden>
+      <label for="i-nom">Nom complet</label>
+      <input id="i-nom" type="text" autocomplete="name" required>
+      <label for="i-email">Adresse e-mail</label>
+      <input id="i-email" type="email" autocomplete="email" required>
+      <label for="i-tel">Téléphone (facultatif)</label>
+      <input id="i-tel" type="tel" autocomplete="tel" placeholder="034 00 000 00">
+      <label for="i-mdp">Mot de passe</label>
+      <input id="i-mdp" type="password" autocomplete="new-password" required>
+      <small>Au moins 10 caractères, avec une lettre et un chiffre.</small>
+      <button type="submit">Créer mon compte client</button>
+      <p><small>Les comptes boutique et employés sont créés par la plateforme ou par l’Admin de la boutique.</small></p>
+    </form>
+
+    <form id="form-oubli" hidden>
+      <label for="o-email">Adresse e-mail du compte</label>
+      <input id="o-email" type="email" autocomplete="email" required>
+      <button type="submit">Demander un lien de réinitialisation</button>
+    </form>
+  </section>
+  <p><small><a href="/marche.html">Retour au marché</a> · <a href="/?demo=admin">Comptes de démonstration</a></small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const message=$('message');
+function afficher(texte,type){message.textContent=texte;message.className='message '+type}
+function csrf(){return document.cookie.split(';').map(s=>s.trim()).find(s=>s.startsWith('tb-csrf='))?.slice(8)||''}
+async function api(corps){
+  const res=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json','x-csrf-token':csrf()},body:JSON.stringify(corps)});
+  const data=await res.json().catch(()=>({}));
+  if(res.status===403&&data.preview){
+    afficher('Aperçu en mode simulation : aucun vrai compte n’est créé ici. Utilisez les comptes de démonstration.','simulation');
+    throw new Error('simulation');
+  }
+  if(!res.ok)throw new Error(data.error||'Demande refusée.');
+  return data;
+}
+function montrer(user){
+  $('formulaires').hidden=!!user;
+  $('connecte').hidden=!user;
+  if(user){
+    $('bonjour').textContent='Bonjour '+user.name;
+    const boutiques=user.shops?.length?(' · '+user.shops.map(s=>(s.shopName||s.shopId)+' ('+s.role+')').join(', ')):'';
+    $('infos').textContent=user.email+' · '+(user.platformRole==='superadmin'?'Superadmin':'Client')+boutiques;
+  }
+}
+async function session(){
+  try{
+    const res=await fetch('/api/auth');
+    const data=await res.json().catch(()=>({}));
+    if(res.status===403&&data.preview){
+      afficher('Aperçu en mode simulation : aucun vrai compte n’est créé ici. Utilisez les comptes de démonstration.','simulation');
+      return;
+    }
+    montrer(data.user||null);
+  }catch{/* hors ligne : les formulaires restent affichés */}
+}
+function onglet(inscription){
+  $('form-connexion').hidden=inscription;
+  $('form-inscription').hidden=!inscription;
+  $('form-oubli').hidden=true;
+  $('onglet-connexion').classList.toggle('actif',!inscription);
+  $('onglet-inscription').classList.toggle('actif',inscription);
+}
+$('onglet-connexion').onclick=()=>onglet(false);
+$('onglet-inscription').onclick=()=>onglet(true);
+$('lien-oubli').onclick=e=>{e.preventDefault();$('form-connexion').hidden=true;$('form-inscription').hidden=true;$('form-oubli').hidden=false};
+$('form-connexion').onsubmit=async e=>{
+  e.preventDefault();
+  try{const d=await api({action:'login',email:$('c-email').value,password:$('c-mdp').value});montrer(d.user);afficher('Connecté.','succes')}
+  catch(err){if(err.message!=='simulation')afficher(err.message,'erreur')}
+};
+$('form-inscription').onsubmit=async e=>{
+  e.preventDefault();
+  try{const d=await api({action:'register',name:$('i-nom').value,email:$('i-email').value,phone:$('i-tel').value,password:$('i-mdp').value});montrer(d.user);afficher('Compte créé. Bienvenue !','succes')}
+  catch(err){if(err.message!=='simulation')afficher(err.message,'erreur')}
+};
+$('form-oubli').onsubmit=async e=>{
+  e.preventDefault();
+  try{const d=await api({action:'resetRequest',email:$('o-email').value});afficher(d.message,'succes')}
+  catch(err){if(err.message!=='simulation')afficher(err.message,'erreur')}
+};
+$('deconnexion').onclick=async()=>{try{await api({action:'logout'});montrer(null);afficher('Déconnecté.','succes')}catch(err){afficher(err.message,'erreur')}};
+$('deconnexion-tout').onclick=async()=>{try{await api({action:'logoutAll'});montrer(null);afficher('Toutes les sessions sont déconnectées.','succes')}catch(err){afficher(err.message,'erreur')}};
+session();
+</script>
+</body>
+</html>

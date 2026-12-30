@@ -5,17 +5,22 @@ import {env} from 'cloudflare:workers'
 import {getChatGPTUser,chatGPTSignInPath,chatGPTSignOutPath} from '../../chatgpt-auth'
 import {market,buyerAction} from './model.js'
 import {ownerSession} from '../store/owner-session.js'
+import {nativeIdentity} from '../store/native-auth.js'
 import {isOffice} from '../store/office.js'
 export const dynamic='force-dynamic'
 const out=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 async function handle(req,post){
  let raw=await getChatGPTUser()
  const url=new URL(req.url),anon=url.searchParams.has('visitor')
- let u=anon?null:ownerSession(raw,req.headers,env.TECHBOUTIQUE_OWNER_EMAIL)
+ const legacyHeaders=env.TECHBOUTIQUE_TRUST_LEGACY_HEADERS==='1'?req.headers:new Headers()
+ let u=anon?null:ownerSession(raw,legacyHeaders,env.TECHBOUTIQUE_OWNER_EMAIL)
+ // Compte TECHBOUTIQUE natif : source d'identité quand une session valide
+ // existe (client du marché ; le raccord gestion /api/store suit).
+ if(!anon&&!u){const native=await nativeIdentity(req,env);if(native)u={userId:native.id,email:native.email,native:true}}
  const db=env.DB,row=await db.prepare('SELECT data,rev FROM records WHERE id=?').bind('pilot').first()
  if(!row){
  if(post||url.searchParams.has('media'))return out({error:'Marché en préparation'},503)
- return out({...market({shops:[],requests:[]},null),login:chatGPTSignInPath('/'),logout:chatGPTSignOutPath('/marche.html'),preparing:true})
+ return out({...market({shops:[],requests:[]},null),login:'/compte.html',logout:'/compte.html',preparing:true})
  }
  let d=JSON.parse(row.data)
  if(u?.verifiedOwner)u.userId=d.owner
@@ -91,7 +96,7 @@ async function handle(req,post){
  if(!f)return out({},404)
  return new Response(f.body,{headers:{'Content-Type':({jpg:'image/jpeg',png:'image/png',webp:'image/webp',mp4:'video/mp4'})[k.split('.').pop()],'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Cache-Control':'no-store'}})
  }
- return out({...v,login:chatGPTSignInPath('/marche.html?client=1'),logout:chatGPTSignOutPath('/marche.html')})
+ return out({...v,login:'/compte.html',logout:'/compte.html'})
 }
 export function GET(req){return handle(req,false)}
 export function POST(req){return handle(req,true)}

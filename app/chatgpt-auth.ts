@@ -19,6 +19,12 @@ const SIGN_OUT_PATH = "/signout-with-chatgpt";
 const CALLBACK_PATH = "/callback";
 
 export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
+  // Comptes TECHBOUTIQUE natifs : les en-têtes oai-* de l'ancien
+  // hébergement Sites/ChatGPT ne sont honorés que si le serveur les
+  // déclare explicitement dignes de confiance (passerelle Sites).
+  // Sur un hébergement indépendant, ils sont usurpables : désactivés
+  // par défaut.
+  if (process.env.TECHBOUTIQUE_TRUST_LEGACY_HEADERS !== "1") return null;
   const requestHeaders = await headers();
   const userId = requestHeaders.get(USER_ID_HEADER);
   const email = requestHeaders.get(USER_EMAIL_HEADER);

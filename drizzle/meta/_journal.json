@@ -8,6 +8,13 @@
       "when": 1798257337106,
       "tag": "0000_zippy_night_thrasher",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798343737106,
+      "tag": "0001_comptes_techboutique",
+      "breakpoints": true
     }
   ]
 }

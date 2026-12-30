@@ -243,7 +243,7 @@ function login(light=false){
  if(demo)return btn('demoLogin','Utiliser le compte Mialy',light?'light':'primary')
  if(d.office)return link('/?gestion=1','Espace de gestion',light?'light':'primary')
  const href=apk?'/marche.html?client=1#'+encodeURIComponent(JSON.stringify({cart,fav,periods})):d.login
- return href?link(href,apk?'Ouvrir mon compte client':'Se connecter avec ChatGPT',light?'light':'primary'):''
+ return href?link(href,apk?'Ouvrir mon compte client':'Se connecter à TECHBOUTIQUE',light?'light':'primary'):''
 }
 function invite(){
  return '<div class="box stack"><h2>'+ (d.office?'Compte plateforme':'Compte client')+'</h2><p>'+(d.office?'Pour passer une commande, utilisez un compte client distinct.':demo?'Testez une commande fictive, sans inscription.':apk?'Pour vous connecter et commander, poursuivez dans votre navigateur avec votre panier.':'Connectez-vous pour envoyer une commande et suivre son traitement.')+'</p>'+login()+(d.office&&d.logout?link(d.logout,'Se déconnecter','alt'):'')+'</div>'
