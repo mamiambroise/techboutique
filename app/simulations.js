@@ -7,13 +7,14 @@ import {today,plus} from './api/store/office.js'
 import {market,buyerAction} from './api/market/model.js'
 import {grantContents,publicDigital,licenceStock,formatFromContents,displayCategory} from './digital-studio.js'
 import {publicMode,modePlaceholder,colorHex,sizeLabel} from './mode-studio.js'
+import {publicTechzone,techPlaceholder,buildActivations,orderNeedsTechzone,renewSubscription} from './techzone-studio.js'
 const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
 const customer={userId:'demo_client',email:'mialy@demo.invalid'}
 const key='tb.shops.v9'
 // Version du catalogue/parcours de simulation. À incrémenter quand le
 // catalogue démo change : les anciennes données locales sont migrées
 // (voir migrateData) au lieu de masquer les corrections.
-export const SIM_VERSION=2
+export const SIM_VERSION=3
 const templates=[
  ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
  ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
@@ -82,19 +83,58 @@ export function makeData(){
  add('Costume sur mesure','Sur commande','Cérémonie',250000,0,{origin:'Atelier local',delay:14,down:40},{unit:'pièce'})
  }
  if(sid==='techzone'){
- const cpe=add('Capteur KuWFi 3 km 5G','Physique','Réseau',210000,12,{brand:'KuWFi',model:'CPE 3 km'},{unit:'pièce',warranty:'6 mois'})
- const router=add('Routeur Tenda F3 2G','Physique','Réseau',70000,15,{brand:'Tenda',model:'F3'},{unit:'pièce',warranty:'6 mois'})
- const cable=add('Câble réseau','Physique','Câblage',1500,180,{model:'Cat 6'},{unit:'m',limit:20})
- add('Caméra 4 MP','Physique','Vidéosurveillance',100000,8,{model:'4 MP'},{unit:'pièce',warranty:'3 mois'})
- const eco=add('Internet illimité Écono','Abonnement','Internet',49000,0,{volume:'Illimité',devices:3,speed:'8 à 15 Mbps'},{unit:'mois'})
- add('Internet illimité Premium','Abonnement','Internet',65000,0,{volume:'Illimité',devices:5,speed:'8 à 15 Mbps'},{unit:'mois'})
+ // Prix réels de Mpividy : pack 349 000 Ar, illimité 49 000 Ar (3 appareils)
+ // et 65 000 Ar (5 appareils), routeur Tenda F3 65 000 Ar. Les autres prix
+ // sont de démonstration (demoPrice) et étiquetés simulation côté client.
+ const tz=(id,z)=>{const prod=s.products.find(x=>x.id===id);prod.techzone={delivery:{zones:'Centre-ville 3 000 Ar · Périphérie 6 000 Ar',delay:'24 à 48 h',pickup:true},lowStock:2,demoPrice:false,photos:[techPlaceholder(prod.name)],...z}}
+ const cpe=add('Capteur KuWFi point à point 900 Mbps','Physique','Réseau',210000,12,{brand:'KuWFi',state:'Neuf'},{unit:'pièce',warranty:'6 mois'})
+ tz(cpe,{template:'materiel',materielType:'Capteur / CPE',brand:'KuWFi',model:'',demoPrice:true,
+  description:'Capteur KuWFi point à point 900 Mbps, 5,8 GHz, pour relier votre maison au réseau TECHZONE. Prix de démonstration en simulation.',
+  specs:[['Débit','900 Mbps'],['Fréquence','5,8 GHz'],['Portée / liaison','Point à point longue distance'],['Alimentation','PoE']],
+  warranty:'6 mois',warrantyTerms:'Garantie boutique 6 mois, hors surtension et mauvaise installation.'})
+ const router=add('Routeur Tenda F3','Physique','Réseau',65000,15,{brand:'Tenda',model:'F3',state:'Neuf'},{unit:'pièce',warranty:'6 mois'})
+ tz(router,{template:'materiel',materielType:'Routeur',brand:'Tenda',model:'F3',
+  description:'Routeur Wi-Fi Tenda F3 pour partager la connexion dans la maison.',
+  specs:[['Débit Wi-Fi','300 Mbps'],['Fréquence','2,4 GHz'],['Ports','4 ports LAN + 1 WAN']],
+  warranty:'6 mois',warrantyTerms:'Garantie boutique 6 mois.'})
+ const cable=add('Câble réseau RJ45','Physique','Câblage',1500,180,{state:'Neuf'},{unit:'m',limit:20})
+ tz(cable,{template:'materiel',materielType:'Accessoire',brand:'',model:'RJ45 Cat 6',demoPrice:true,
+  description:'Câble réseau RJ45 vendu au mètre. Prix de démonstration en simulation.',
+  specs:[['Compatibilité','RJ45 Cat 6'],['Longueur / format','Au mètre']],warranty:'',warrantyTerms:''})
+ const cam=add('Caméra 4 MP','Physique','Vidéosurveillance',100000,8,{state:'Neuf'},{unit:'pièce',warranty:'3 mois'})
+ tz(cam,{template:'materiel',materielType:'Caméra',brand:'',model:'4 MP',demoPrice:true,
+  description:'Caméra de surveillance 4 MP. Prix de démonstration en simulation.',
+  specs:[['Résolution','4 MP'],['Vision nocturne','Infrarouge']],warranty:'3 mois',warrantyTerms:'Garantie boutique 3 mois.'})
+ const ap=add('Point d’accès Wi-Fi','Physique','Réseau',85000,6,{state:'Neuf'},{unit:'pièce',warranty:'6 mois'})
+ tz(ap,{template:'materiel',materielType:'Routeur',brand:'',model:'',demoPrice:true,
+  description:'Point d’accès pour étendre le Wi-Fi dans une grande maison. Prix de démonstration en simulation.',
+  specs:[['Débit Wi-Fi','1200 Mbps'],['Fréquence','2,4 et 5 GHz']],warranty:'6 mois',warrantyTerms:'Garantie boutique 6 mois.'})
+ const sw=add('Switch réseau 8 ports','Physique','Réseau',45000,0,{state:'Neuf'},{unit:'pièce',warranty:'3 mois'})
+ tz(sw,{template:'materiel',materielType:'Accessoire',brand:'',model:'8 ports',demoPrice:true,
+  description:'Switch 8 ports pour brancher plusieurs appareils en câble. Prix de démonstration en simulation.',
+  specs:[['Compatibilité','Ethernet 10/100/1000'],['Longueur / format','8 ports']],warranty:'3 mois',warrantyTerms:'Garantie boutique 3 mois.'})
+ const eco=add('Internet illimité Écono','Abonnement','Internet',49000,0,{period:'30 jours',renew:'Sur demande',volume:'Illimité',devices:3},{unit:'mois'})
+ tz(eco,{template:'abonnement',description:'Internet illimité Écono : jusqu’à 3 appareils, 30 jours.',
+  volume:'Illimité',speed:'',devices:3,days:30,renew:'Sur demande',
+  zones:'Fianarantsoa et environs',conditions:'Équipement TECHZONE requis (capteur + routeur). Couverture à vérifier avec la boutique avant activation.',
+  activation:'automatique'})
+ const prem=add('Internet illimité Premium','Abonnement','Internet',65000,0,{period:'30 jours',renew:'Sur demande',volume:'Illimité',devices:5},{unit:'mois'})
+ tz(prem,{template:'abonnement',description:'Internet illimité Premium : jusqu’à 5 appareils, 30 jours.',
+  volume:'Illimité',speed:'',devices:5,days:30,renew:'Sur demande',
+  zones:'Fianarantsoa et environs',conditions:'Équipement TECHZONE requis (capteur + routeur). Couverture à vérifier avec la boutique avant activation.',
+  activation:'automatique'})
  const install=add('Installation réseau','Service','Interventions',35000,0,{mode:'À domicile',minutes:120,place:town},{unit:'séance'})
- add('Kit Internet complet','Pack','Kits',349000,0,{offer:'Installation et forfait Écono offerts jusqu’à la fin du mois'},{unit:'pack',parts:[{pid:cpe,qty:1},{pid:router,qty:1},{pid:cable,qty:10},{pid:eco,qty:1},{pid:install,qty:1}]})
+ tz(install,{template:'service',description:'Installation et configuration du capteur, du routeur et du câble à domicile. Prix de démonstration en simulation ; offerte dans le Pack Connectivité.',
+  mode:'À domicile',minutes:120,place:town+' et environs',install:true,demoPrice:true})
+ const pack=add('Pack Connectivité','Pack','Packs',349000,0,{offer:'Installation gratuite incluse'},{unit:'pack',parts:[{pid:cpe,qty:1},{pid:router,qty:1},{pid:cable,qty:10},{pid:eco,qty:1},{pid:install,qty:1}]})
+ tz(pack,{template:'pack',installFree:true,
+  description:'Tout pour être connecté : capteur KuWFi point à point 900 Mbps, routeur Tenda F3, 10 m de câble RJ45, abonnement illimité Écono (30 jours) et installation gratuite.'})
  add('Recharge de 10 Go','Recharge','Internet',5000,0,{operator:'TECHZONE',credit:'10 Go',target:'Numéro de compte'},{unit:'forfait'})
- for(let devices of [3,5])b.plans.push({id:'plan'+devices,name:devices===3?'Écono':'Premium',devices,period:'Fin du mois',volume:'Illimité',amount:devices===3?49000:65000})
+ for(let devices of [3,5])b.plans.push({id:'plan'+devices,name:devices===3?'Écono':'Premium',devices,period:'30',volume:'Illimité',amount:devices===3?49000:65000})
  }
  const freebies={numerique:['Guide pour entreprendre','Numérique',{format:'PDF',send:'Envoi par e-mail'}],mode:['Emballage cadeau','Service',{mode:'Sur place',minutes:5}],techzone:['Diagnostic réseau','Service',{mode:'À distance',minutes:15}]}
  if(freebies[sid]){const [name,k,o]=freebies[sid];add(name,k,'Gratuit',0,0,o,{cost:0,freeLimit:1})}
+ if(sid==='techzone'){const diag=s.products.find(x=>x.name==='Diagnostic réseau');if(diag)diag.techzone={template:'service',description:'Diagnostic réseau gratuit à distance (simulation).',photos:[techPlaceholder(diag.name)],demoPrice:false,delivery:{zones:'',delay:'',pickup:false},lowStock:0,mode:'À distance',minutes:15,place:'À distance',install:false}}
  s.members.push({email:'lova.'+sid+'@demo.invalid',role:'Vendeuse',name:'Lova',schedule:'Lun. au ven. · 8 h à 17 h',commission:2,extras:['Devis'],uid:'lova-'+sid})
  b.teamChat=[{id:crypto.randomUUID(),mail:s.members[0].email,admin:false,at:new Date().toISOString(),msg:'Bonjour, je suis disponible pour traiter les commandes.'}]
  if(sid==='numerique'){
@@ -145,6 +185,47 @@ function attachMode(s,a){
  for(const prod of s.products.filter(x=>x.series===a.series&&x.kind==='Variantes'))
   prod.mode=structuredClone(a.mode)
 }
+function attachTechzone(s,a){
+ if(!a?.techzone)return
+ const prod=a.id?s.products.find(x=>x.id===a.id):s.products.find(x=>x.name===a.name)
+ if(prod)prod.techzone=structuredClone(a.techzone)
+}
+// Activation TECHZONE (simulation) : abonnement actif et installation à
+// planifier uniquement après paiement intégral confirmé. Un acompte
+// partiel ou une simple preuve client ne créent rien. Idempotent.
+function settleTechzone(d){
+ for(const s of d.shops)for(const o of s.orders){
+  if(o.refunded||o.techzoneSettled)continue
+  if(!orderNeedsTechzone(o,s.products))continue
+  const paidFull=o.total===0||o.paid>=o.total
+  if(!paidFull)continue
+  const b=ensure(s);b.subscriptions??=[];b.installs??=[];b.plans??=[]
+  const {subs,installs}=buildActivations(o,s.products,today(d))
+  o.techzoneSubs=subs.map((sub,i)=>({id:'sub-'+o.id+'-'+i,...sub}))
+  o.techzoneInstalls=installs.map((inst,i)=>({id:'inst-'+o.id+'-'+i,...inst}))
+  for(const sub of o.techzoneSubs){
+   if(b.subscriptions.some(x=>x.subId===sub.id))continue
+   let plan=b.plans.find(x=>x.devices===sub.devices&&x.amount>0)
+   if(!plan){plan={id:'plan-sim-'+sub.devices,name:sub.name,devices:sub.devices,period:String(sub.days),volume:sub.volume,amount:0};b.plans.push(plan)}
+   b.subscriptions.unshift({id:crypto.randomUUID(),date:today(d),agent:'simulation',plan:plan.id,
+    name:sub.name,person:'Mialy Démo',start:sub.start,end:sub.end,equipment:'',
+    status:sub.status==='Actif'?'Actif':'Suspendu',order:o.id,subId:sub.id})
+  }
+  for(const inst of o.techzoneInstalls){
+   if(b.installs.some(x=>x.installId===inst.id))continue
+   const cable=s.products.find(x=>x.unit==='m')
+   b.installs.unshift({id:crypto.randomUUID(),date:today(d),agent:'',sale:null,
+    name:'Mialy Démo',pid:cable?.id||inst.pid,included:inst.via?10:0,
+    scheduled:today(d),note:'Installation '+(inst.free?'gratuite (pack) ':'')+'à planifier : créneau choisi par le client (simulation).',
+    status:'Étude',order:o.id,installId:inst.id})
+  }
+  o.techzoneSettled=true
+  b.inbox??=[]
+  if((subs.length||installs.length)&&!b.inbox.some(m=>m.order===o.id&&m.kind==='Abonnement'))
+   b.inbox.push({id:crypto.randomUUID(),user:o.user,email:o.email,from:'Boutique',kind:'Abonnement',order:o.id,at:new Date().toISOString(),
+    msg:'Paiement confirmé : votre abonnement TECHZONE est actif dans « Mes abonnements » et l’installation est à planifier (simulation).'})
+ }
+}
 function settleDigital(d){
  for(const s of d.shops)for(const o of s.orders){
   if(o.refunded||o.digitalSettled)continue
@@ -182,11 +263,17 @@ function enrichClient(d,payload){
    if(item.digital.licenceAvailable===0&&!(prod.digital.contents||[]).some(c=>c.type!=='licence'&&c.type!=='instructions'))item.inStock=false
   }
   if(prod?.mode){item.mode=publicMode(prod);item.stock=prod.qty;item.name=prod.series||item.name}
+  if(prod?.techzone)item.techzone=publicTechzone(prod,s)
  }
  for(const o of payload.orders){
   const s=d.shops.find(x=>x.id===o.sid),real=s?.orders.find(x=>x.id===o.id)
   if(real?.digitalGrants?.length&&!real.refunded)o.digitalGrants=structuredClone(real.digitalGrants)
   o.digitalPending=!!real&&!real.refunded&&real.lines.some(l=>s.products.find(p=>p.id===l.pid)?.digital)&&!real.digitalSettled
+  if(real&&!real.refunded){
+   if(real.techzoneSubs?.length)o.techzoneSubs=structuredClone(real.techzoneSubs)
+   if(real.techzoneInstalls?.length)o.techzoneInstalls=structuredClone(real.techzoneInstalls)
+   o.techzonePending=orderNeedsTechzone(real,s.products)&&!real.techzoneSettled
+  }
  }
  return payload
 }
@@ -201,7 +288,7 @@ function store(d){
 // sans mode), tout en préservant les produits créés par l'utilisateur
 // pendant ses essais (Studio numérique / Mode boutique ou produit
 // hors catalogue démo). Commandes et panier d'essai repartent à neuf.
-const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales','Sac','T-shirt','Costume','Emballage cadeau']
+const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales','Sac','T-shirt','Costume','Emballage cadeau','Capteur KuWFi','Routeur Tenda','Câble réseau','Caméra','Point d’accès','Switch réseau','Internet illimité','Installation réseau','Kit Internet','Pack Connectivité','Recharge de','Diagnostic réseau']
 export function migrateData(old){
  if(!old?.shops?.length)return makeData()
  if(old.simVersion===SIM_VERSION)return old
@@ -212,7 +299,7 @@ export function migrateData(old){
   const seedNames=new Set(shopFresh.products.map(x=>x.name))
   const seedSeries=new Set(shopFresh.products.map(x=>x.series).filter(Boolean))
   for(const prod of shopOld.products){
-   const created=!!(prod.digital||prod.mode)
+   const created=!!(prod.digital||prod.mode||prod.techzone)
    const seedLike=seedNames.has(prod.name)||(prod.series&&seedSeries.has(prod.series))||
     (!created&&OLD_SEED_PREFIXES.some(pre=>prod.name===pre||prod.name.startsWith(pre+' ')||prod.name.startsWith(pre+' ·')))
    if(seedLike)continue
@@ -259,16 +346,35 @@ function data(){
  if(!memory)store(makeData())
  return structuredClone(memory)
 }
-export function reset(){store(makeData());try{localStorage.removeItem('tb.demoBag9');for(const k of Object.keys(localStorage))if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.'))localStorage.removeItem(k)}catch{}}
+export function reset(){store(makeData());try{localStorage.removeItem('tb.demoBag9');for(const k of Object.keys(localStorage))if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.')||k.startsWith('tb.techDraft.'))localStorage.removeItem(k)}catch{}}
 export function admin(a){
  let d=data()
- if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a)}settleDigital(d);store(d)}
+ if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a)}settleDigital(d);settleTechzone(d);store(d)}
  return {...view(d,manager),demo:true}
 }
 export function client(auth,action){
  let d=data()
  if(action){
- if((action.op==='demoPartial'||action.op==='demoPay')&&auth){
+ if((action.op==='demoRenew'||action.op==='demoInstallSlot')&&auth){
+ // Simulation uniquement : renouvellement et choix de créneau d'installation.
+ const s=d.shops.find(x=>x.id===action.sid),o=s?.orders.find(x=>x.id===action.id&&x.user===customer.userId)
+ if(!o||o.refunded)throw Error('Commande introuvable')
+ const b=ensure(s)
+ if(action.op==='demoRenew'){
+  const i=(o.techzoneSubs||[]).findIndex(x=>x.id===action.subId)
+  if(i<0)throw Error('Abonnement introuvable')
+  o.techzoneSubs[i]=renewSubscription(o.techzoneSubs[i],today(d))
+  const rec=(b.subscriptions||[]).find(x=>x.subId===action.subId)
+  if(rec){rec.start=o.techzoneSubs[i].start;rec.end=o.techzoneSubs[i].end;rec.status=o.techzoneSubs[i].status==='Actif'?'Actif':rec.status}
+ }else{
+  const inst=(o.techzoneInstalls||[]).find(x=>x.id===action.installId)
+  if(!inst)throw Error('Installation introuvable')
+  if(!/^20\d\d-\d\d-\d\dT\d\d:\d\d$/.test(action.slot||''))throw Error('Créneau invalide')
+  inst.slot=action.slot;inst.status='Planifiée (simulation)'
+  const rec=(b.installs||[]).find(x=>x.installId===action.installId)
+  if(rec){rec.scheduled=action.slot.slice(0,10);rec.note='Créneau choisi par le client : '+action.slot.replace('T',' à ')+' (simulation).'}
+ }
+ }else if((action.op==='demoPartial'||action.op==='demoPay')&&auth){
  // Simulation uniquement : on joue déclaration client + vérification boutique,
  // même si le moyen choisi est Espèces (sans numéro) ou si une preuve attend déjà.
  const s=d.shops.find(x=>x.id===action.sid),o=s.orders.find(x=>x.id===action.id&&x.user===customer.userId)
@@ -287,7 +393,7 @@ export function client(auth,action){
   verify(o.payments.at(-1).id,amount)
  }
  }else buyerAction(d,auth?customer:null,{...action,token:crypto.randomUUID()})
- settleDigital(d)
+ settleDigital(d);settleTechzone(d)
  store(d)
  }
  return enrichClient(d,market(d,auth?customer:null))
@@ -298,7 +404,7 @@ export function asShop(sid){
  if(!templates.some(x=>x[0]===sid))throw Error('Compte inconnu')
  return a=>{
  const d=data(),s=d.shops.find(x=>x.id===sid),u={...manager,email:sid+'@demo.invalid',storeScope:sid}
- if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a)}settleDigital(d);store(d)}
+ if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a)}settleDigital(d);settleTechzone(d);store(d)}
  return {...view({...d,shops:[s]},u),demo:true}
  }
 }

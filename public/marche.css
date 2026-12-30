@@ -26,3 +26,4 @@ header,nav,main{padding-inline:max(16px,calc((100% - 1140px)/2))}header{backgrou
 .orderSteps9 li.done{color:#006c5e;border-color:#077864}.orderSteps9 li.done span{background:#087864;color:#fff}
 .orderSteps9 li.current{color:#10223b;font-weight:700;border-color:#f2c94c}.orderSteps9 li.current span{background:#f2c94c;color:#10223b}
 .modeChip9:disabled{cursor:not-allowed}
+.techBox9 .prop{align-items:flex-start;gap:12px}.techBox9 .prop b{text-align:right;overflow-wrap:anywhere}

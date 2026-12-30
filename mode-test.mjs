@@ -167,7 +167,7 @@ import {reset,asShop,client,migrateData,SIM_VERSION} from './app/simulations.js'
  assert.ok(marche.includes('orderSteps9')&&marche.includes('Paiement : '))
  assert.ok(!marche.includes("modeChosen"))
  const page=fs.readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
- assert.ok(page.includes('groupModeCards(arr)')&&page.includes('variante(s) en rupture'))
+ assert.ok(page.includes('groupModeCards(a)')&&page.includes('variante(s) en rupture'))
  const studio=fs.readFileSync(new URL('./app/ModeStudio.jsx',import.meta.url),'utf8')
  assert.ok(studio.includes('maxStep')&&studio.includes('modeStepDone'))
  assert.ok(studio.includes('Récapitulatif du stock par variante'))

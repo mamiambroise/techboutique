@@ -20,7 +20,7 @@ assert.ok(html.includes('Réinitialiser les essais'),'écran de secours présent
 // 2. Validation de forme des données de simulation.
 assert.equal(validSimData(null),false)
 assert.equal(validSimData({shops:[{},{},{},{}],buyers:[]}),false)
-assert.equal(validSimData({simVersion:2,shops:[{id:'mode',products:[]},{id:'numerique',products:[]},{id:'location',products:[]},{id:'techzone',products:[]}]}),false,'boutiques incomplètes rejetées')
+assert.equal(validSimData({simVersion:3,shops:[{id:'mode',products:[]},{id:'numerique',products:[]},{id:'location',products:[]},{id:'techzone',products:[]}]}),false,'boutiques incomplètes rejetées')
 
 const simCode=fs.readFileSync(new URL('./public/simulation.js',import.meta.url),'utf8')
 const marcheCode=fs.readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
@@ -51,8 +51,8 @@ const opened=(label,r)=>{
 // 3. Aucune donnée, puis données migrées relues.
 const fresh=boot();opened('aucune donnée',fresh)
 const v2=fresh.storage.getItem('tb.shops.v9')
-assert.equal(JSON.parse(v2).simVersion,2)
-opened('données v2',boot({'tb.shops.v9':v2}))
+assert.equal(JSON.parse(v2).simVersion,3)
+opened('données v3',boot({'tb.shops.v9':v2}))
 
 // 4. Ancien format v1 « Maison Soa », variantes sans mode, pointures 38-40.
 const old=JSON.parse(v2);delete old.simVersion
@@ -60,12 +60,12 @@ const modeShop=old.shops.find(s=>s.id==='mode');modeShop.name='Maison Soa'
 modeShop.products=modeShop.products.filter(p=>!p.mode||/Baskets Tana|Polo/.test(p.name))
  .map(p=>{const c={...p};delete c.mode;return c})
 const migrated=boot({'tb.shops.v9':JSON.stringify(old)});opened('ancien format v1',migrated)
-assert.equal(JSON.parse(migrated.storage.getItem('tb.shops.v9')).simVersion,2,'migration enregistrée')
+assert.equal(JSON.parse(migrated.storage.getItem('tb.shops.v9')).simVersion,3,'migration enregistrée')
 
 // 5. Données corrompues ou incompatibles : repartir proprement.
 opened('JSON illisible',boot({'tb.shops.v9':'{pas du json'}))
-opened('forme inattendue',boot({'tb.shops.v9':JSON.stringify({simVersion:2,shops:[{},{},{},{}],buyers:[]})}))
-opened('boutiques vides v2',boot({'tb.shops.v9':JSON.stringify({simVersion:2,buyers:[],shops:['mode','numerique','location','techzone'].map(id=>({id,products:[]}))})}))
+opened('forme inattendue',boot({'tb.shops.v9':JSON.stringify({simVersion:3,shops:[{},{},{},{}],buyers:[]})}))
+opened('boutiques vides v3',boot({'tb.shops.v9':JSON.stringify({simVersion:3,buyers:[],shops:['mode','numerique','location','techzone'].map(id=>({id,products:[]}))})}))
 
 // 6. Parcours client sur données migrées : recherche, variante, panier, frise.
 const r=migrated
