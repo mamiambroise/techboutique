@@ -13,7 +13,7 @@ export function renew(v,period){
 }
 const email=u=>u.email.toLowerCase().trim()
 const find=(a,i)=>{let v=a.find(x=>x.id===i);check(v,'Élément introuvable');return v}
-export const root=(d,u)=>u.verifiedOwner===true||u.userId===d.owner
+export const root=(d,u)=>u.nativeSuperadmin===true||u.verifiedOwner===true||u.userId===d.owner
 export function setup(d){
  d.office??={config:{name:'TECHBOUTIQUE',currency:'Ar',lang:'Français',zone:'Indian/Antananarivo',remind:7,version:'4.0',channels:['MVola','Orange Money','Airtel Money','Virement','Espèces']},offers:['Starter','Business','Premium'].map((name,i)=>({id:name,name,active:true,staff:[2,10,0][i],products:0,trial:0,monthly:null,yearly:null,features:['Revendeurs','Internet','Rapports']})),team:[],profiles:[],bills:[],payments:[],tickets:[],ads:[],promos:[],notes:[],history:[],audit:[],copies:[],releases:[]}
  if(d.office.config.version==='4.0')d.office.config.version='5.0'
@@ -23,7 +23,9 @@ export function setup(d){
  return d.office
 }
 export const staff=(d,u)=>setup(d).team.find(x=>x.email===email(u))
-export const isOffice=(d,u)=>root(d,u)||!!staff(d,u)
+// Identité native : seule la plateforme Superadmin ouvre le bureau ; un
+// e-mail présent dans l'équipe historique ne promeut jamais un compte natif.
+export const isOffice=(d,u)=>u.native?root(d,u):root(d,u)||!!staff(d,u)
 function rights(d,u){
  if(root(d,u))return Array.from({length:19},(_,i)=>i)
  let m=staff(d,u);need(m?.active&&!(m.until>now()))
@@ -67,7 +69,7 @@ export function log(d,u,op,target,reason){
 }
 export function manage(d,u,a,makeShop){
  const o=setup(d),t=today(d),op=a.op,who=email(u),boss=root(d,u),s=d.shops.find(x=>x.id===a.sid),r=txt(a.reason,600)
- if(client.includes(op))need(!isOffice(d,u)&&(op==='complete'||s&&s.owner===u.userId))
+ if(client.includes(op))need(!isOffice(d,u)&&(op==='complete'||s&&(s.owner===u.userId||u.native&&(u.memberships||[]).some(m=>m.shopId===s.id&&m.role==='Admin boutique'&&m.status==='actif'))))
  else need(rights(d,u).includes(ops[op]))
  const period=()=>{check(['Mensuel','Annuel'].includes(a.period));return a.period}
  function plan(name){let p=o.offers.find(x=>x.name===name);check(p&&(p.active||s?.plan===name),'Forfait indisponible');return p}

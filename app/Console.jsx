@@ -118,7 +118,7 @@ export function Console({db:d,active,api}){
 }
 function RoleFields({jobs,x}){const [role,R]=useState(x.job||Object.keys(jobs)[0]);return <><label>Fonction<select name="job" value={role} onChange={e=>R(e.target.value)}>{Object.keys(jobs).map(j=><option key={j}>{j}</option>)}</select></label><div key={role}>{multi('rights','Accès autorisés',labels.slice(1,13).map((l,i)=>[i+1,l]),role===x.job?x.rights:jobs[role])}</div></>}
 export function Campaigns({db,place,select}){
- const counted=useRef(new Set()),send=(id,click)=>fetch('/api/store',{method:'POST',headers:{'X-Techboutique':'1','content-type':'application/json'},body:JSON.stringify({op:'countAd',id,click})}).catch(()=>{})
+ const counted=useRef(new Set()),send=(id,click)=>fetch('/api/store'+(localStorage.getItem('tb.shop')?'?shop='+encodeURIComponent(localStorage.getItem('tb.shop')):''),{method:'POST',headers:{'X-Techboutique':'1','content-type':'application/json','x-csrf-token':document.cookie.split(';').map(v=>v.trim()).find(v=>v.startsWith('tb-csrf='))?.slice(8)||''},body:JSON.stringify({op:'countAd',id,click})}).catch(()=>{})
  const group=db.ads.filter(x=>x.place===place)
  useEffect(()=>{for(let x of group)if(!counted.current.has(x.id)){counted.current.add(x.id);send(x.id,false)}},[db,place])
  return group.map(x=><section key={x.id}><Media src={x.media}/><button className="banner" onClick={()=>{send(x.id,true);select(x.sid)}}>Sponsorisé · {x.title}</button></section>)

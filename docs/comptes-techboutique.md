@@ -5,11 +5,14 @@ Objectif : remplacer la dépendance aux en-têtes d'identité de l'ancien
 hébergement Sites/ChatGPT (`oai-authenticated-user-*`, usurpables sur un
 hébergement indépendant) par des comptes propres à TECHBOUTIQUE.
 
-**État** : système complet et testé côté serveur, prêt à brancher sur D1.
+**État** : comptes natifs ET bascule de la gestion `/api/store` sur ces
+comptes, construits et testés côté serveur. Les migrations sont appliquées
+dans la vraie base D1 `techboutique-db` (2026-12-30, 6 tables vérifiées).
 L'aperçu public reste en simulation (`TECHBOUTIQUE_PREVIEW_DEMO=1` :
 toutes les `/api/*`, y compris `/api/auth`, répondent 403 ; aucun vrai
-compte n'y est créé). Rien n'est ouvert au public tant que D1 n'est pas
-branché et que le verrouillage n'est pas retiré volontairement.
+compte n'y est créé, aucune liaison D1). Le Worker réel
+`wrangler.production.jsonc` n'est pas encore déployé : rien de réel n'est
+ouvert au public.
 
 ## Modèle
 
@@ -70,10 +73,16 @@ branché et que le verrouillage n'est pas retiré volontairement.
   le point d'accroche est `options.sendResetEmail` dans
   `app/api/store/native-auth.js`, à brancher sur un fournisseur d'e-mail
   à l'étape suivante. La vérification d'adresse e-mail viendra avec.
-- TOTP / appareils de gestion existants (`app/api/store/second.js`) :
-  inchangés, toujours branchés sur `/api/store`. Leur raccord aux sessions
-  natives (secret chiffré au repos, aujourd'hui en clair dans le JSON)
-  fait partie de l'étape de bascule gestion, pas de celle-ci.
+- TOTP / appareils de gestion (`app/api/store/second.js`) : raccordés aux
+  sessions natives (état rattaché à l'identifiant du compte,
+  `guard:native:<id>` ; le TOTP s'ajoute à la session, nouvel appareil
+  verrouillé jusqu'au code). Secret **chiffré au repos en AES-GCM** dès que
+  la clé serveur `TECHBOUTIQUE_TOTP_KEY` (32 octets en base64, réglages
+  Cloudflare uniquement) est définie ; un secret historique en clair est
+  chiffré à la première écriture suivante. Sans clé, l'ancien comportement
+  en clair subsiste pour l'ancien hébergement : le déploiement réel doit
+  définir la clé avant d'activer le TOTP. Un secret chiffré illisible
+  (clé absente ou changée) bloque proprement, sans contournement.
 
 ## API (`/api/auth`)
 
@@ -113,34 +122,67 @@ clairement qu'aucun vrai compte n'est créé.
   défaut** : partout ailleurs, les en-têtes `oai-*` sont ignorés, donc
   inusurpables.
 - `TECHBOUTIQUE_PREVIEW_DEMO` : verrouillage simulation de l'aperçu.
+- `TECHBOUTIQUE_TOTP_KEY` : clé AES-GCM (32 octets, base64) chiffrant le
+  secret TOTP au repos. À définir dans les réglages Cloudflare du Worker
+  réel avant le premier déploiement contrôlé, et à conserver précieusement
+  (la perdre rend les secrets TOTP illisibles : réinitialisation par la
+  plateforme nécessaire).
 - `TECHBOUTIQUE_OWNER_EMAIL`, `TECHZONE_INITIAL_ADMIN` : existantes
-  (ancien modèle), à retirer à la bascule complète.
+  (ancien modèle, ancien hébergement uniquement).
 - `TECHBOUTIQUE_AUTH_DEV_RETURN_RESET` : développement/tests uniquement,
   renvoie le jeton de réinitialisation dans la réponse. **Jamais en
   production.**
 
-## Bascule depuis l'ancien hébergement
+## Bascule gestion sur les comptes natifs (faite, testée)
 
-- L'identité native est déjà la source côté marché client
-  (`nativeIdentity()` dans `app/api/market/route.js`) dès qu'une session
-  valide existe ; les en-têtes `oai-*` ne sont plus honorés sans la
-  variable dédiée.
-- Reste à raccorder à l'étape suivante : l'autorisation de gestion
-  `/api/store` sur les appartenances natives (aujourd'hui encore sur
-  l'ancien modèle `pilot` + TOTP), la correspondance entre boutiques
-  `pilot` et `shop_id` des appartenances, la création de boutique par le
-  Superadmin écrivant à la fois la boutique et l'appartenance Admin, et
-  « Devenir boutique » validé créant le compte Admin.
-- Ensuite : D1 réel + migrations, R2 pour les fichiers privés, envoi
-  d'e-mail (réinitialisation, vérification d'adresse, invitations),
-  puis retrait du verrouillage simulation sur le déploiement réel.
+- **Correspondance boutiques** : l'identifiant stable d'une boutique est
+  son `id` dans le JSON `pilot` ; c'est exactement le `shop_id` de
+  `shop_memberships`. Aucun second identifiant.
+- **Autorisation `/api/store` par session native**
+  (`app/api/store/native-access.js`) : Superadmin = vue plateforme
+  métadonnées seulement (`shops: []`, jamais produits, fichiers, messages
+  ni gestion interne) ; Admin/employé = uniquement la boutique de
+  l'appartenance active, choisie dans l'interface (sélecteur si plusieurs
+  boutiques) et **vérifiée serveur à chaque requête** (`?shop=` et `sid`
+  forgés refusés) ; client sans appartenance = aucune gestion. Le rôle
+  vient de `shop_memberships`, pas de la liste `members` du pilot.
+  Écritures natives protégées par CSRF double envoi + origine, comme
+  `/api/auth`.
+- **Création de boutique par le Superadmin** et **« Devenir boutique »
+  validé** écrivent la boutique dans le pilot ET l'appartenance Admin dans
+  `shop_memberships`. Les appartenances sont écrites **avant** la
+  persistance du pilot : si elles échouent, rien n'est persisté ; si le
+  pilot échoue ensuite, l'appartenance orpheline est inerte (boutique
+  absente du pilot = aucun accès) et la ré-exécution est idempotente.
+  Même synchronisation pour désignation/remplacement d'Admin, acceptation
+  et personnel (création, changement de rôle, retrait, suspension).
+  L'Admin invité sans compte reçoit un jeton d'invitation à usage unique
+  (7 jours), remis une seule fois au créateur dans la réponse de gestion
+  pour transmission ; aucun e-mail n'est envoyé pour l'instant.
+- **Ancien hébergement** : avec `TECHBOUTIQUE_TRUST_LEGACY_HEADERS=1`
+  (passerelle Sites uniquement), l'ancien modèle continue de fonctionner
+  (tests d'intégration inchangés). Par défaut, seuls les comptes natifs
+  ouvrent la gestion ; un en-tête `oai-*` forgé est refusé (testé).
+- **Retour arrière** : redéployer le commit précédent, ou réactiver
+  temporairement `TECHBOUTIQUE_TRUST_LEGACY_HEADERS=1` sur l'ancien
+  hébergement. Les appartenances natives déjà écrites restent inertes
+  sans session native ; aucune donnée pilot n'est détruite par la bascule.
+- Prouvé par `native-access-test.mjs` (dans `npm test`) : Superadmin sans
+  interne, création boutique + Admin, isolation lecture/écriture entre
+  boutiques, employé limité à son rôle, client refusé, en-têtes forgés
+  refusés, « Devenir boutique » validé, TOTP natif chiffré et nouvel
+  appareil verrouillé, sessions expirée/révoquée refusées.
 
 ## Limites honnêtes
 
-- Aucun D1/R2 réel n'est encore branché ; aucun compte réel n'existe.
-- Pas d'envoi d'e-mail ni de SMS, pas de vérification d'adresse.
-- Le secret TOTP de gestion reste en clair dans le JSON `pilot` jusqu'à
-  la bascule gestion.
+- D1 réel créé et migrations appliquées, mais le Worker réel n'est pas
+  déployé et aucun compte réel n'existe encore (amorçage Superadmin à
+  faire en accès contrôlé). R2 non activé : pas encore de vrais fichiers
+  privés.
+- Pas d'envoi d'e-mail ni de SMS, pas de vérification d'adresse ; les
+  invitations se transmettent manuellement par le créateur.
+- Le secret TOTP n'est chiffré au repos que si `TECHBOUTIQUE_TOTP_KEY`
+  est définie sur le Worker réel.
 - PBKDF2 à 210 000 itérations : en dessous des recommandations les plus
   récentes, choix assumé pour le budget CPU Workers gratuit ; à relever
   ou remplacer (scrypt/argon2 via service dédié) si le plan évolue.

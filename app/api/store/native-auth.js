@@ -136,6 +136,7 @@ export function createMemoryAuthStore() {
       for (const [h, s] of sessions) if (s.userId === userId && h !== exceptHash) sessions.delete(h);
     },
     async listMemberships(userId) { return memberships.filter((m) => m.userId === userId); },
+    async listShopMemberships(shopId) { return memberships.filter((m) => m.shopId === shopId); },
     async getMembership(userId, shopId) {
       return memberships.find((m) => m.userId === userId && m.shopId === shopId) || null;
     },
@@ -144,6 +145,10 @@ export function createMemoryAuthStore() {
       if (existing) Object.assign(existing, m);
       else memberships.push(m);
       return m;
+    },
+    async removeMembership(userId, shopId) {
+      const i = memberships.findIndex((x) => x.userId === userId && x.shopId === shopId);
+      if (i >= 0) memberships.splice(i, 1);
     },
     async createReset(r) { resets.set(r.tokenHash, r); },
     async getReset(tokenHash) { return resets.get(tokenHash) || null; },
@@ -215,6 +220,9 @@ export function createD1AuthStore(db) {
     async listMemberships(userId) {
       return (await all('SELECT * FROM shop_memberships WHERE user_id=?', userId)).map(membershipFromRow);
     },
+    async listShopMemberships(shopId) {
+      return (await all('SELECT * FROM shop_memberships WHERE shop_id=?', shopId)).map(membershipFromRow);
+    },
     async getMembership(userId, shopId) {
       return membershipFromRow(await one('SELECT * FROM shop_memberships WHERE user_id=? AND shop_id=?', userId, shopId));
     },
@@ -225,6 +233,9 @@ export function createD1AuthStore(db) {
         m.id, m.userId, m.shopId, m.shopName || null, m.role, m.status, m.createdAt,
       );
       return m;
+    },
+    async removeMembership(userId, shopId) {
+      await run('DELETE FROM shop_memberships WHERE user_id=? AND shop_id=?', userId, shopId);
     },
     async createReset(r) {
       await run(
@@ -311,7 +322,10 @@ export async function nativeIdentity(req, env, store) {
     const user = await authStore.getUserById(session.userId);
     if (!user || user.status !== 'actif') return null;
     const memberships = await authStore.listMemberships(user.id);
-    return { ...publicUser(user, memberships), userId: user.id, sessionTokenHash: session.tokenHash };
+    return {
+      ...publicUser(user, memberships), userId: user.id,
+      sessionTokenHash: session.tokenHash, memberships,
+    };
   } catch {
     return null; // tables absentes (avant migration D1) : pas d'identité native
   }
@@ -321,6 +335,46 @@ export async function nativeIdentity(req, env, store) {
 // variable serveur dédiée est explicitement activée (désactivée par défaut).
 export function trustLegacyHeaders(env) {
   return env?.TECHBOUTIQUE_TRUST_LEGACY_HEADERS === '1';
+}
+
+// CSRF double envoi + origine, réutilisé par /api/store pour les sessions
+// natives (les écritures de gestion exigent le même jeton que /api/auth).
+export function verifyCsrf(req) {
+  const url = new URL(req.url);
+  const origin = req.headers.get('origin');
+  if (origin) {
+    try { if (new URL(origin).host !== url.host) return false; } catch { return false; }
+  }
+  const cookies = parseCookies(req);
+  const cookieToken = cookies[CSRF_COOKIE];
+  const headerToken = req.headers.get('x-csrf-token');
+  return !!cookieToken && !!headerToken && timingSafeEqual(cookieToken, headerToken);
+}
+
+// Invitation d'un compte natif : créé sans mot de passe utilisable, jeton
+// à usage unique (7 jours) remis une seule fois au créateur. Réutilisé par
+// /api/auth (Admin/employé) et par la synchronisation gestion
+// (création de boutique, « Devenir boutique » validé, personnel).
+export async function inviteNativeUser(store, { email, name, platformRole = 'client', now = Date.now() }) {
+  const normalized = normalizeEmail(email);
+  let target = await store.getUserByEmail(normalized);
+  let inviteToken = null;
+  if (!target) {
+    target = {
+      id: crypto.randomUUID(), email: normalized,
+      name: String(name || '').trim().slice(0, 80) || normalized.split('@')[0],
+      phone: null, passwordHash: null, platformRole, status: 'invité',
+      createdAt: nowIso(now), updatedAt: nowIso(now),
+    };
+    await store.createUser(target);
+    inviteToken = randomToken();
+    await store.createReset({
+      tokenHash: await sha256Hex(inviteToken),
+      userId: target.id, purpose: 'invite',
+      createdAt: nowIso(now), expiresAt: nowIso(now + INVITE_DAYS * 86400000),
+    });
+  }
+  return { target, inviteToken };
 }
 
 export async function handleAuthRequest(req, env = {}, options = {}) {

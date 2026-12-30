@@ -7,6 +7,8 @@ import {designate,ensure} from './retail.js'
 import {devices} from './second.js'
 import {isOffice,root,setup,snapshot,check,staff} from './office.js'
 import {mayManage} from '../market/model.js'
+import {nativeIdentity,createD1AuthStore,verifyCsrf} from './native-auth.js'
+import {nativeStoreUser,nativeShopChoices,syncNativeMemberships} from './native-access.js'
 import seed from './seed.json'
 export const dynamic='force-dynamic'
 const out=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'private, no-store'}})
@@ -16,22 +18,55 @@ async function handle(req,write){
 async function execute(req,write){
  let cookie=''
  const send=(x,status=200)=>{let res=out(x,status);if(cookie)res.headers.set('Set-Cookie',cookie);return res}
+ const url=new URL(req.url)
+ const db=env.DB
+ if(!db)return out({error:'Base de données non branchée.'},503)
+ // Session TECHBOUTIQUE native d'abord. Les en-têtes oai-* de l'ancien
+ // hébergement ne sont lus que si le serveur les déclare dignes de
+ // confiance (TECHBOUTIQUE_TRUST_LEGACY_HEADERS=1, passerelle Sites) :
+ // par défaut, un en-tête forgé n'ouvre rien.
+ const native=await nativeIdentity(req,env)
+ const authStore=createD1AuthStore(db)
  const identity=await getChatGPTUser()
  const legacyHeaders=env.TECHBOUTIQUE_TRUST_LEGACY_HEADERS==='1'?req.headers:new Headers()
- let u=ownerSession(identity,legacyHeaders,env.TECHBOUTIQUE_OWNER_EMAIL)
- const denied=()=>out({error:'Votre session ne permet pas d’ouvrir cet espace privé.',signIn:chatGPTSignInPath('/')},401)
- if(!u&&!legacyHeaders.get('oai-authenticated-user-email'))return denied()
+ let u=native?null:ownerSession(identity,legacyHeaders,env.TECHBOUTIQUE_OWNER_EMAIL)
+ const denied=()=>out({error:'Votre session ne permet pas d’ouvrir cet espace privé.',signIn:native?'/compte.html':chatGPTSignInPath('/')},401)
+ if(!native&&!u&&!legacyHeaders.get('oai-authenticated-user-email'))return denied()
  if(write&&req.headers.get('X-Techboutique')!=='1')return out({error:'Requête invalide'},403)
- const db=env.DB
+ if(native&&write&&!verifyCsrf(req))return out({error:'Requête refusée (protection CSRF). Rechargez la page.'},403)
  let row=await db.prepare('SELECT data, rev FROM records WHERE id=?').bind('pilot').first()
  if(!row){
- if(!u?.verifiedOwner||!u.userId)return out({error:'Le propriétaire doit ouvrir cette boutique en premier.'},403)
- await db.prepare('INSERT OR IGNORE INTO records (id,data,rev) VALUES (?,?,0)').bind('pilot',JSON.stringify(initial(u,seed))).run()
+ const founder=native?.platformRole==='superadmin'?{userId:native.id,email:native.email}:u
+ if(!founder?.userId||native&&native.platformRole!=='superadmin'||!native&&!u?.verifiedOwner)return out({error:'Le propriétaire doit ouvrir cette boutique en premier.'},403)
+ await db.prepare('INSERT OR IGNORE INTO records (id,data,rev) VALUES (?,?,0)').bind('pilot',JSON.stringify(initial(founder,seed))).run()
  row=await db.prepare('SELECT data, rev FROM records WHERE id=?').bind('pilot').first()
  }
  let d=JSON.parse(row.data),rev=row.rev
- designate(d,env.TECHZONE_INITIAL_ADMIN,env.TECHBOUTIQUE_OWNER_EMAIL)
- d.platformEmail=env.TECHBOUTIQUE_OWNER_EMAIL?.toLowerCase()
+ if(!native)designate(d,env.TECHZONE_INITIAL_ADMIN,env.TECHBOUTIQUE_OWNER_EMAIL)
+ d.platformEmail=env.TECHBOUTIQUE_OWNER_EMAIL?.toLowerCase()||(native?.platformRole==='superadmin'?native.email:d.platformEmail)
+ if(native){
+ // Boutique active demandée par l'interface, vérifiée contre les
+ // appartenances à chaque requête (jamais crue sur parole).
+ u=nativeStoreUser(d,native,url.searchParams.get('shop'))
+ if(u?.denied)return out({error:'Accès refusé pour cette boutique'},403)
+ if(!u)return out({error:'Compte client',market:true},403)
+ if(u.storeScope){
+ // Réconcilie l'affichage du personnel avec les appartenances natives
+ // (source d'autorité) pour la boutique active uniquement.
+ const shop=d.shops.find(s=>s.id===u.storeScope)
+ if(shop){
+ for(const m of await authStore.listShopMemberships(shop.id)){
+ if(m.status!=='actif')continue
+ const member=await authStore.getUserById(m.userId)
+ if(!member)continue
+ if(m.role==='Admin boutique'&&(!shop.owner||String(shop.owner).startsWith('invited:')))shop.owner=m.userId
+ const existing=shop.members.find(x=>x.email===member.email)
+ if(existing)Object.assign(existing,{role:m.role,suspended:false,uid:m.userId})
+ else if(m.role!=='Admin boutique')shop.members.push({email:member.email,role:m.role,extras:[],uid:m.userId})
+ }
+ }
+ }
+ }else{
  const invited=invitedSession(legacyHeaders,d,env.TECHBOUTIQUE_OWNER_EMAIL)
  if(!u)u=invited
  const mail=legacyHeaders.get('oai-authenticated-user-email')?.toLowerCase()
@@ -44,20 +79,21 @@ async function execute(req,write){
  if(u.verifiedOwner)u.userId=d.owner
  else if(d.shops.some(s=>s.adminEmail===u.email.toLowerCase()&&s.owner==='invited:'+s.adminEmail))u.userId='invited:'+u.email.toLowerCase()
  if(!u.userId)return out({error:'Session incomplète.'},401)
+ }
  if(!mayManage(d,u))return out({error:'Compte client',market:true},403)
  scope(d,u)
- const url=new URL(req.url),office=isOffice(d,u),o=setup(d),boss=root(d,u)
- let security,upload
+ const office=isOffice(d,u),o=setup(d),boss=root(d,u)
+ let security,upload,nativeInvites
  const file=write&&url.searchParams.has('upload')
  if(write&&Number(req.headers.get('content-length'))>(file?(url.searchParams.has('document')?90000000:8000000):1300000))return out({error:'Fichier trop volumineux.'},413)
  const a=write&&!file?await req.json():{}
  if(!office&&a.sid&&a.sid!==u.storeScope)return out({error:'Accès refusé'},403)
  if(!office&&a.op==='order')return out({error:'Utilisez le marché client'},403)
- const shopAdmin=!office&&d.shops.some(x=>x.owner===u.userId||!x.owner&&x.adminEmail===u.email.toLowerCase())
+ const shopAdmin=!office&&(u.native?u.nativeRole==='Admin boutique':d.shops.some(x=>x.owner===u.userId||!x.owner&&x.adminEmail===u.email.toLowerCase()))
  if(office||shopAdmin||u.storeScope){
  let m=staff(d,u)
  if(office&&!boss&&(!m?.active||m.until>new Date().toISOString()))return out({error:'Compte plateforme suspendu.'},403)
- const guard=await devices(db,u,req,a)
+ const guard=await devices(db,u,req,a,env)
  cookie=guard.cookie
  if(guard.denied)return send({error:guard.denied},403)
  if(guard.error)return send({error:guard.error},400)
@@ -65,7 +101,7 @@ async function execute(req,write){
  security=guard.security
  if(['unlock','enable2','disable2','start2','device'].includes(a.op))return send({...view(d,u),rev,security})
  }
- if(!write&&url.searchParams.has('check'))return send({user:u.email.toLowerCase(),rev})
+ if(!write&&url.searchParams.has('check'))return send({user:u.email.toLowerCase(),rev,native:!!u.native,activeShopId:u.storeScope||null})
  if(!write&&url.searchParams.has('chat')){
  const key=url.searchParams.get('chat')
  if(office||!key||!view(d,u).shops.some(s=>s.biz?.inbox?.some(x=>x.attachment===key)))return send({},403)
@@ -138,7 +174,7 @@ async function execute(req,write){
  const archive=await env.BUCKET.get('archive/'+a.id);u.restore=await archive.json()
  }
  if(!office&&['shopCopy','shopRestore','import'].includes(a.op)){
- const shop=d.shops.find(x=>x.id===a.sid&&x.owner===u.userId)
+ const shop=d.shops.find(x=>x.id===a.sid&&(x.owner===u.userId||u.native&&u.nativeRole==='Admin boutique'&&u.storeScope===x.id))
  if(!shop)return send({error:'Accès refusé'},403)
  const b=ensure(shop)
  if(a.op==='shopRestore'){
@@ -150,7 +186,14 @@ async function execute(req,write){
  let snap={...shop,biz:{...b,copies:[],invitations:[]},members:[],audit:[],adminEmail:undefined,owner:undefined}
  await env.BUCKET.put('shops/'+shop.id+'/'+u.copyShop.id,JSON.stringify(snap))
  }
+ const beforeAccess=native?structuredClone({shops:d.shops}):null
  try{apply(d,u,a)}catch(e){return send({error:e.message},e.message.startsWith('Accès refusé')?403:400)}
+ // Appartenances natives écrites avant le pilot : en cas d'échec, rien
+ // n'est persisté (pas de boutique sans Admin natif). Voir native-access.js.
+ if(native){
+ try{nativeInvites=await syncNativeMemberships(authStore,beforeAccess,d)}
+ catch{return send({error:'Accès boutique non enregistré. Réessayez.'},500)}
+ }
  let data=JSON.stringify(d)
  if(new TextEncoder().encode(data).length>1800000)return out({error:'Capacité de la version pilote atteinte. Exportez vos données.'},400)
  let res=await db.prepare('UPDATE records SET data=?,rev=rev+1 WHERE id=? AND rev=?').bind(data,'pilot',rev).run()
@@ -159,7 +202,9 @@ async function execute(req,write){
  }
  const payload=view(d,u)
  if(office&&payload.ads.length){let all=await counts();payload.ads=payload.ads.map(x=>({...x,...all[x.id]}))}
- return send({...payload,rev,security})
+ return send({...payload,rev,security,
+ ...(native?{native:true,activeShopId:u.storeScope||null,nativeShops:nativeShopChoices(d,native)}:{}),
+ ...(nativeInvites?.length?{nativeInvites}:{})})
 }
 export function GET(req){return handle(req,false)}
 export function POST(req){return handle(req,true)}

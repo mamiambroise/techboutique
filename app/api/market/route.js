@@ -16,7 +16,7 @@ async function handle(req,post){
  let u=anon?null:ownerSession(raw,legacyHeaders,env.TECHBOUTIQUE_OWNER_EMAIL)
  // Compte TECHBOUTIQUE natif : source d'identité quand une session valide
  // existe (client du marché ; le raccord gestion /api/store suit).
- if(!anon&&!u){const native=await nativeIdentity(req,env);if(native)u={userId:native.id,email:native.email,native:true}}
+ if(!anon&&!u){const native=await nativeIdentity(req,env);if(native)u={userId:native.id,email:native.email,native:true,nativeSuperadmin:native.platformRole==='superadmin',platformRole:native.platformRole,memberships:native.memberships}}
  const db=env.DB,row=await db.prepare('SELECT data,rev FROM records WHERE id=?').bind('pilot').first()
  if(!row){
  if(post||url.searchParams.has('media'))return out({error:'Marché en préparation'},503)

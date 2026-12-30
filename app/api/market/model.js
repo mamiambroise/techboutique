@@ -7,6 +7,7 @@ import {ensure,available} from '../store/retail.js'
 
 export function mayManage(d,u){
  if(!u)return false
+ if(u.native)return u.nativeSuperadmin===true||(u.memberships||[]).some(m=>m.status==='actif'&&d.shops.some(s=>s.id===m.shopId&&!s.archived))
  let email=u.email.toLowerCase()
  return isOffice(d,u)||d.shops.some(s=>s.owner===u.userId||s.adminEmail===email||s.members.some(x=>!x.suspended&&x.email===email)||s.biz?.invitations?.some(x=>x.email===email))
 }

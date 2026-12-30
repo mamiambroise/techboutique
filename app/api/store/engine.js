@@ -8,7 +8,7 @@ const fail=(msg)=>{throw Error(msg)},check=(v,msg='Vérifiez les champs')=>v||fa
 const plans=['Starter','Business','Premium'],roles=['Vendeuse','Responsable de vente','Stagiaire','Technicien','Magasinier','Comptable','Responsable boutique','Caissier','Commercial','Livreur','Personnalisé']
 export function shop(owner,name,plan='Premium',period='Annuel'){return {id:id(),owner,name,plan,period,active:true,members:[],products:[],log:[],contacts:[],tasks:[],sessions:[],counts:[],batches:[],orders:[],dealers:[],audit:[],expiry:'',town:''}}
 export function initial(u,seed){let s=shop(null,'TECHZONE');Object.assign(s,structuredClone(seed),{town:'Fianarantsoa'});return {owner:u.userId,shops:[s],requests:[],ads:[],seen:[]}}
-const role=(s,u)=>s.owner===u.userId?'Admin boutique':s.members.find(m=>!m.suspended&&m.email===u.email.toLowerCase())?.role
+const role=(s,u)=>u.native?(u.nativeSuperadmin?undefined:(u.memberships||[]).find(m=>m.shopId===s.id&&m.status==='actif')?.role):s.owner===u.userId?'Admin boutique':s.members.find(m=>!m.suspended&&m.email===u.email.toLowerCase())?.role
 const elevated=r=>['Admin boutique','Responsable boutique','Responsable de vente'].includes(r),finance=r=>['Admin boutique','Comptable'].includes(r),sales=r=>elevated(r)||['Vendeuse','Caissier'].includes(r)
 
 const dealer=(s,u)=>s.dealers.find(d=>d.user===u.userId)
@@ -21,10 +21,10 @@ export function view(d,u){
  const o=setup(d),info=publicInfo(d,u),open=s=>live(s,info.today),unassigned=(d,s)=>!s.owner||s.owner===d.owner
  if(o.config.maintenance)return {user:u.email,shops:[],root:false,...info,orders:[],directory:[],catalog:[],requests:[],ads:[],invitations:[],types,roles}
  let root=false,shops=[]
- const invitations=d.shops.filter(s=>unassigned(d,s)&&s.adminEmail===u.email.trim().toLowerCase()).map(s=>({id:s.id,name:s.name,town:s.town}))
+ const invitations=u.native?[]:d.shops.filter(s=>unassigned(d,s)&&s.adminEmail===u.email.trim().toLowerCase()).map(s=>({id:s.id,name:s.name,town:s.town}))
  let staffInvites=[]
  for(let s of d.shops){
- let invitation=ensure(s).invitations.find(i=>i.email===u.email.toLowerCase())
+ let invitation=u.native?null:ensure(s).invitations.find(i=>i.email===u.email.toLowerCase())
  if(invitation&&open(s))staffInvites.push({id:s.id,name:s.name,role:invitation.role})
  let r=role(s,u);if(!r||!open(s)&&r!=='Admin boutique')continue
  let admin=r==='Admin boutique',lead=elevated(r),f=finance(r)
@@ -180,6 +180,12 @@ export function apply(d,u,a){
 }
 export function scope(d,u){
  if(isOffice(d,u))return
+ if(u.native){
+ // Boutique active déjà vérifiée contre shop_memberships (native-access) ;
+ // ne jamais élargir le périmètre depuis les données pilot.
+ if(!u.storeScope||!(u.memberships||[]).some(m=>m.shopId===u.storeScope&&m.status==='actif'))u.storeScope=undefined
+ return
+ }
  const mail=u.email.toLowerCase()
  u.storeScope=(d.shops.find(s=>s.owner===u.userId&&!s.archived)||d.shops.find(s=>!s.owner&&s.adminEmail===mail&&!s.archived)||d.shops.find(s=>role(s,u)&&!s.archived)||d.shops.find(s=>s.biz?.invitations?.some(x=>x.email===mail)))?.id
 }
