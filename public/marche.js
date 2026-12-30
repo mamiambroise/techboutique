@@ -155,9 +155,12 @@ function grantCard9(o,g,fileIndex){
  if(g.type==='licence')body=g.licences?.length?g.licences.map(code=>'<div class="between"><code>'+esc(code)+'</code>'+btn('copyLicence','Copier','alt',code)+'</div>').join(''):'<small>Licence en attente : stock épuisé, contactez la boutique.</small>'
  else if(g.type==='instructions')body='<p>'+esc(g.text||'')+'</p>'
  else if(g.type==='video'||g.type==='link')body=expired?'<small>Accès expiré.</small>':'<a class="alt" target="_blank" rel="noopener" href="'+esc(g.url||'#')+'">Ouvrir</a>'
- const meta=[labels[g.type]||g.type,g.type==='file'&&g.name&&g.name!==g.title?g.name:'',g.size?size9(g.size):'',demo&&g.type==='file'?'exemple de démonstration':'',expired?'Expiré':expires?'Expire le '+expires.toLocaleDateString('fr-FR'):'Accès sans expiration',left!=null?plural9(left,'téléchargement restant','téléchargements restants'):''].filter(Boolean).join(' · ')
+ const base=g.type==='file'?(g.name||'').replace(/\.[^.]+$/,''):''
+ const derived=g.type==='file'&&g.name&&(!g.title||g.title===g.name||g.title.toLowerCase()===base.toLowerCase())
+ const heading=derived?g.name:(g.title||labels[g.type]||g.type)
+ const meta=[labels[g.type]||g.type,g.type==='file'&&g.name&&!derived?g.name:'',g.size?size9(g.size):'',demo&&g.type==='file'?'exemple de démonstration':'',expired?'Expiré':expires?'Expire le '+expires.toLocaleDateString('fr-FR'):'Accès sans expiration',left!=null?plural9(left,'téléchargement restant','téléchargements restants'):''].filter(Boolean).join(' · ')
  const action=g.type==='file'&&fileIndex!=null&&!expired?btn('download',icon('FileDown')+' Télécharger','alt',o.id+'~'+fileIndex):''
- return '<div class="file9"><b>'+esc(ext)+'</b><span>'+esc(g.title)+'<small>'+esc(meta)+'</small>'+body+action+'</span></div>'
+ return '<div class="file9"><b>'+esc(ext)+'</b><span>'+esc(heading)+'<small>'+esc(meta)+'</small>'+body+action+'</span></div>'
 }
 function library9(){
  if(!d.client)return invite()
@@ -173,7 +176,9 @@ function library9(){
   const grantNames=new Set(grants.filter(g=>g.type==='file').map(g=>g.name))
   const extraFiles=(o.files||[]).map((f,index)=>({f,index})).filter(({f})=>!grantNames.has(f.name))
   const count=grants.length+extraFiles.length
-  const title=[...new Set([...grants.map(g=>g.title),...extraFiles.map(({f})=>f.title||f.name)])].join(' · ')
+  const pids=new Set([...grants.map(g=>g.pid),...extraFiles.map(({f})=>f.pid)].filter(Boolean))
+  const bought=[...new Set(o.lines.filter(l=>!pids.size||pids.has(l.pid)).map(l=>l.name).filter(Boolean))]
+  const title=(bought.length?bought:[...new Set([...grants.map(g=>g.title),...extraFiles.map(({f})=>f.title||f.name)])]).join(' · ')
   return '<section class="box stack"><small>'+esc(o.shop)+' · '+esc(o.date)+'</small><div class="success9">'+icon('CircleCheck')+(o.total?'Paiement confirmé':'Achat gratuit')+' · '+plural9(count,'contenu','contenus')+'</div><h2>'+esc(title)+'</h2>'+
   grants.map(g=>grantCard9(o,g,g.type==='file'?(o.files||[]).findIndex(f=>f.name===g.name):null)).join('')+
   extraFiles.map(({f,index})=>{
@@ -318,7 +323,7 @@ function basket(){
  let k=l.sid+'~'+l.pid,p=product(k)
  return '<div class="line stack"><div class="between"><label class="check8"><input type="checkbox" data-cart="'+esc(k)+'" '+(except.has(k)?'':'checked')+'>'+esc(p.name)+'</label>'+btn('remove',icon('Trash2'),'round danger',k,'Retirer du panier')+'</div>'+
  (p.kind==='Location'?'<div class="between"><small>Périodes de 1 '+esc(p.unit)+'</small><div class="row">'+btn('short',icon('Minus'),'round',k,'Réduire la durée')+l.periods+btn('long',icon('Plus'),'round',k,'Allonger la durée')+'</div></div><small>Nombre de biens</small>':'')+
- qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small><b>'+priceLabel(l.price)+'</b></div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+'<b>'+priceLabel(l.qty*l.price)+'</b></div></div>'
+ (qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small><b>'+priceLabel(l.price)+'</b></div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+'<b>'+priceLabel(l.qty*l.price)+'</b></div></div>')
  }).join('')+(!included.length?'<small>Aucun article sélectionné</small>':
  (included.some(x=>product(sid+'~'+x.pid).kind==='Location')?'<label>Début de location'+input(sid,'start',a.start,'date')+'</label>':'')+
  (included.some(l=>!['Numérique','Recharge','Ticket','Abonnement'].includes(product(sid+'~'+l.pid).kind))?'<label>Retrait ou livraison'+select(sid,'zone',[['','Retrait ou remise directe · 0 Ar'],...(s.zones||[]).map(x=>[x.id,x.label+' · '+currency(x.amount)])],a.zone)+'</label>':'<small>Remise numérique · sans livraison physique</small>')+

@@ -1,6 +1,6 @@
 // Tests du Studio produit numérique (phase 1, simulation).
 import assert from 'node:assert'
-import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,FILE_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage} from './app/digital-studio.js'
+import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,FILE_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage,displayCategory,sendAttribute} from './app/digital-studio.js'
 import {reset,asShop,client} from './app/simulations.js'
 
 // 1. Publication bloquée : livraison automatique sans contenu prêt.
@@ -296,5 +296,49 @@ import {reset,asShop,client} from './app/simulations.js'
  order=view.orders.find(o=>o.id===order.id)
  assert.ok(order.digitalGrants?.some(g=>g.type==='file'),
   'paiement simulé complet même en espèces : accès ouvert')
+}
+
+// 13. Derniers défauts du retest navigateur : libellé gratuit, panier,
+// Mes fichiers, carte Admin, anciennes données normalisées.
+{
+ // 1. Fiche gratuite : « Accès », jamais « Remise après paiement ».
+ assert.deepEqual(sendAttribute(0,'Envoi par e-mail'),['Accès','Automatique dès la commande gratuite'])
+ assert.deepEqual(sendAttribute(15000,'Lien envoyé au client'),['Remise après paiement','Lien envoyé au client'])
+ const {attributes}=await import('./app/api/store/catalogue.js')
+ const freeAttrs=attributes({kind:'Numérique',price:0,options:{format:'Word',send:'Envoi par e-mail',usage:'Personnel',quota:'Illimitée'}})
+ assert.ok(freeAttrs.some(([k,v])=>k==='Accès'&&v.includes('gratuite')),'fiche gratuit : intitulé Accès')
+ assert.ok(!freeAttrs.some(([k])=>k.includes('après paiement')),'fiche gratuit : aucun intitulé paiement')
+ const paidAttrs=attributes({kind:'Numérique',price:15000,options:{format:'PDF',send:'Lien envoyé au client',usage:'Personnel',quota:'Illimitée'}})
+ assert.ok(paidAttrs.some(([k])=>k==='Remise après paiement'),'fiche payante inchangée')
+ // 5. Ancienne catégorie générique normalisée, personnalisée préservée.
+ const stale={cat:'Livres PDF',digital:{contents:[{type:'file',name:'guide.docx'}]}}
+ assert.equal(displayCategory(stale),'Documents','ancien gratuit Word : plus « Livres PDF »')
+ assert.equal(displayCategory({cat:'Formations business',digital:stale.digital}),'Formations business')
+ assert.equal(displayCategory({cat:'Livres PDF'}),'Livres PDF','sans contenu Studio : inchangé')
+ // Parcours simulation : le marché sert catégorie et libellé normalisés.
+ reset()
+ const admin=asShop('numerique')
+ const old=emptyDraft('fichier')
+ old.name='Ancien Guide Word';old.cat='Livres PDF';old.free=true;old.price=0;old.sku='NUM-ANCIEN'
+ old.contents[0].name='ancien-guide.docx';old.contents[0].title='ancien-guide'
+ admin({...productPayload(old,{}),op:'product',sid:'numerique'})
+ const view=client(true)
+ const item=view.catalog.find(p=>p.name==='Ancien Guide Word')
+ assert.equal(item.cat,'Documents','marché : catégorie normalisée depuis le fichier')
+ assert.ok(item.attributes.some(([k])=>k==='Accès'),'marché : intitulé Accès pour le gratuit')
+ assert.ok(!item.attributes.some(([k])=>k.includes('après paiement')))
+ // 2/3/4. Garde-fous source : panier (parenthèses + nom + quantité figée),
+ // Mes fichiers (titre produit, fichier une seule fois), carte Admin.
+ const {readFileSync}=await import('node:fs')
+ const marche=readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
+ assert.ok(marche.includes("(qtyLimit9(p)===1?'<div"),'panier : test quantité parenthésé')
+ assert.ok(marche.includes("esc(p.name)+'</label>'"),'panier : nom du produit affiché')
+ assert.ok(marche.includes('1 exemplaire · produit numérique'),'panier : quantité figée à 1')
+ assert.ok(marche.includes('o.lines.filter(l=>!pids.size||pids.has(l.pid))'),'Mes fichiers : titre = produit acheté')
+ assert.ok(marche.includes('const derived='),'Mes fichiers : nom de fichier non répété')
+ const page=readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
+ assert.ok(page.includes("+x.price===0?'Gratuit'"),'Admin : carte Gratuit, pas 0 Ar')
+ assert.ok(page.includes("plural(files,'fichier','fichiers')"),'Admin : chip nombre de fichiers')
+ assert.ok(page.includes("'Produit publié en simulation'"),'Admin : toast publication harmonisé')
 }
 console.log('OK • Studio produit numérique : validation, licences, accès, brouillon, parcours simulation complet')

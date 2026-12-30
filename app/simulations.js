@@ -5,7 +5,7 @@ import {ensure} from './api/store/retail.js'
 import {defaults} from './api/store/catalogue.js'
 import {today,plus} from './api/store/office.js'
 import {market,buyerAction} from './api/market/model.js'
-import {grantContents,publicDigital,licenceStock,formatFromContents} from './digital-studio.js'
+import {grantContents,publicDigital,licenceStock,formatFromContents,displayCategory} from './digital-studio.js'
 const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
 const customer={userId:'demo_client',email:'mialy@demo.invalid'}
 const key='tb.shops.v9'
@@ -153,6 +153,7 @@ function enrichClient(d,payload){
   const s=d.shops.find(x=>x.id===item.sid),prod=s?.products.find(p=>p.id===item.id)
   if(prod?.digital){
    item.digital=publicDigital(prod)
+   item.cat=displayCategory(prod)
    const fmt=formatFromContents(prod.digital.contents,prod.digital.template)
    item.attributes=(item.attributes||[]).map(([k,v])=>k==='Format ou support'?[k,fmt]:[k,v])
    if(!(item.attributes||[]).some(([k])=>k==='Format ou support'))item.attributes=[...(item.attributes||[]),['Format ou support',fmt]]

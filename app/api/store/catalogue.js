@@ -1,4 +1,5 @@
 import {check} from './office.js'
+import {sendAttribute} from '../../digital-studio.js'
 const f=(key,label,options='text',optional=false)=>({key,label,options,optional})
 const period=f('period','Validité',['Fin du mois','7 jours','30 jours','Mensuelle','Annuelle','Personnalisée'])
 const devices=f('devices','Nombre d’appareils','number',true)
@@ -56,6 +57,8 @@ export function attributes(p,s){
  const a=[]
  for(const f of fields(p.kind,p.options)){
  const v=p.options?.[f.key]
+ // Produit numérique gratuit : « Accès », jamais « Remise après paiement ».
+ if(f.key==='send'&&p.kind==='Numérique'&&+p.price===0){a.push(sendAttribute(p.price,v));continue}
  if(v!==undefined&&v!==''&&['string','number'].includes(typeof v))a.push([f.label,f.options==='money'?Number(v).toLocaleString('fr-FR')+' Ar':f.options==='percent'?v+' %':String(v).replace(/^(\d{4})-(\d\d)-(\d\d)(T|$)/,'$3/$2/$1 ')])
  }
  if(p.kind==='Pack'&&s){

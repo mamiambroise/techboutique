@@ -3,6 +3,7 @@ import {Commerce} from './Commerce.jsx'
 import ProductEditor,{ProductIcon,DemoLogin,DemoBar,Specifics} from './ProductEditor.jsx'
 import {Retail,icons as extraIcons,shopNav,doc,paymentFields} from './Retail.jsx'
 import {available,expected,stockable} from './api/store/retail.js'
+import {displayCategory,plural} from './digital-studio.js'
 import {translate,Console,Portal,Notices,Campaigns,labels,ico,navigation,fileInput} from './Console.jsx'
 import React,{useState as state,useEffect as effect} from 'react'
 import {Store,LayoutDashboard,ShoppingBag,Package,Users,Settings,Wallet,Plus,Menu,X,RefreshCw,ShieldCheck,ClipboardCheck,Globe,ArrowDownToLine,Wifi,ClipboardList,Boxes,ChartColumn,TriangleAlert,Smartphone,ReceiptText,Search,CalendarDays,ShoppingCart,Layers,Check,Radio,ChartNoAxesCombined,Coins,ChevronDown,Landmark,UserRound,Truck,History,CreditCard,Percent,MonitorSmartphone,Tags} from 'lucide-react'
@@ -24,7 +25,7 @@ export default function App(){
  if(busy)return;if(new URLSearchParams(location.search).get('demo')==='admin'&&!demo.current){location.reload();return}B(true);E('')
  try{
  if(demo.current){
- D(demo.current(op?{...a,op,sid:a.sid||sid||db.shops[0].id}:null));if(op){K([]);F(null);if(to)nav(to);toast('Simulation enregistrée sur ce navigateur')}return
+ D(demo.current(op?{...a,op,sid:a.sid||sid||db.shops[0].id}:null));if(op){K([]);F(null);if(to)nav(to);toast(op==='product'?(a.visible?'Produit publié en simulation':'Produit enregistré en simulation'):'Simulation enregistrée sur ce navigateur')}return
  }
  let res=await fetch('/api/store',op?{method:'POST',headers:{'content-type':'application/json','X-Techboutique':'1'},body:JSON.stringify({...a,op,rev:db.rev,sid:a.sid||db?.shops?.find(x=>x.id===sid)?.id||db?.shops?.[0]?.id,token:crypto.randomUUID()})}:{cache:'no-store'}),x=await res.json()
  if(!res.ok){if(x.market||res.status===401&&!new URLSearchParams(location.search).has('gestion')){location.replace('/marche.html');return}if(res.status===403){D(undefined);K([]);F(null)}if(res.status===401){SI(x.signIn||'');D(undefined);F(null);K([])}if(res.status===409){let y=await (await fetch('/api/store')).json();if(y.shops){F(null);K([]);D(y)}}throw Error(x.error)}
@@ -108,7 +109,7 @@ export default function App(){
  function products(web=false){
  let a=web?db.catalog:ps,arr=a.filter(x=>match(x)&&(!typeFilter||typeFilter===x.kind)&&(!cat||cat===x.cat)&&(!web||!product||x.sid===product))
  return <>{!web&&admin&&<div className="toolbar">{btn(<><Plus size={18}/>Ajouter un produit</>,()=>edit())}{!db.demo&&<a className="testShop" href="/marche">Marché public</a>}{btn('Réception fournisseur',()=>form('Entrée de stock','buy',[fld('pid','Produit',prod),txt('name','Fournisseur'),num('qty','Quantité'),num('price','Coût unitaire (Ar)')]),'ghost')}</div>}<div className="filters">{search}<select aria-label="Filtrer par type" value={typeFilter} onChange={e=>filterType(e.target.value)}><option value="">Tous les types</option>{[...new Set(a.map(p=>p.kind))].map(k=><option key={k}>{k}</option>)}</select><select aria-label="Filtrer par catégorie" value={cat} onChange={e=>C(e.target.value)}><option value="">Toutes catégories</option>{[...new Set(a.map(p=>p.cat))].map(c=><option key={c}>{c}</option>)}</select></div>
- <div className="tiles">{list(arr,x=><article><div className="heading"><ProductIcon kind={x.kind}/><small>{web?x.shop:x.sku||x.id}</small></div><h3>{x.name}</h3><small>{x.cat} · {x.kind}</small><b>{money(x.price)}{x.kind==='Location'?' / '+x.unit:''}</b><div className="heading"><span className="chip">{x.unknown?'À vérifier':(!stockable(x)&&x.kind!=='Pack'||x.kind==='Pack'&&(web?x.available:available(s,x))>=1e7)?'Sur demande':(web?x.available:available(s,x))+' '+(x.kind==='Location'?'bien(s)':x.unit)}</span>{web?btn('Ajouter',()=>add(x,true),'link'):link('Fiche',()=>showProduct(x))}</div></article>,web?'Aucun produit publié ici. L’Admin boutique peut publier depuis la fiche produit.':'Aucun produit trouvé.')}</div></>
+ <div className="tiles">{list(arr,x=><article><div className="heading"><ProductIcon kind={x.kind}/><small>{web?x.shop:x.sku||x.id}</small></div><h3>{x.name}</h3><small>{displayCategory(x)} · {x.kind}</small><b>{+x.price===0?'Gratuit':money(x.price)}{x.kind==='Location'?' / '+x.unit:''}</b><div className="heading"><span className="chip">{x.unknown?'À vérifier':x.kind==='Numérique'&&x.digital?.contents?.length?(()=>{const files=x.digital.contents.filter(c=>c.type==='file'&&c.name).length;return files?plural(files,'fichier','fichiers'):plural(x.digital.contents.filter(c=>c.type!=='instructions').length,'contenu','contenus')})():(!stockable(x)&&x.kind!=='Pack'||x.kind==='Pack'&&(web?x.available:available(s,x))>=1e7)?'Sur demande':(web?x.available:available(s,x))+' '+(x.kind==='Location'?'bien(s)':x.unit)}</span>{web?btn('Ajouter',()=>add(x,true),'link'):link('Fiche',()=>showProduct(x))}</div></article>,web?'Aucun produit publié ici. L’Admin boutique peut publier depuis la fiche produit.':'Aucun produit trouvé.')}</div></>
  }
  function add(p,web=false){
  if(p.price==null||p.unknown||(web?p.available:available(s,p))<=0)return toast('Prix ou stock à vérifier')

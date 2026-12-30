@@ -77,6 +77,21 @@ export function formatFromContents(contents,template){
 }
 const CATEGORY_BY_KIND={'PDF':'Livres PDF','Word':'Documents','Excel':'Bureautique','PowerPoint':'Présentations','Vidéo MP4':'Cours vidéo','Audio':'Audio','Images':'Images','ZIP / archive':'Packs numériques'}
 export function categoryForFile(name){return CATEGORY_BY_KIND[detectFileKind(name)]||'Produits numériques'}
+// Anciennes données de simulation : une catégorie générique héritée d'un
+// ancien modèle (ex. « Livres PDF » pour un fichier Word) est normalisée
+// à l'affichage depuis le fichier réel. Une catégorie personnalisée par
+// le vendeur n'est jamais écrasée.
+const GENERIC_CATEGORIES=new Set([...Object.values(CATEGORY_BY_KIND),'Produits numériques'])
+export function displayCategory(product){
+ const file=(product?.digital?.contents||[]).find(c=>c.type==='file'&&c.name)
+ if(file&&GENERIC_CATEGORIES.has(product.cat))return categoryForFile(file.name)
+ return product?.cat||''
+}
+// Libellé d'accès sur la fiche : un produit gratuit ne parle pas de paiement.
+export function sendAttribute(price,send){
+ if(+price===0)return ['Accès','Automatique dès la commande gratuite']
+ return ['Remise après paiement',send||'Lien envoyé au client']
+}
 // Un fichier numérique s'achète en un exemplaire : quantité limitée à 1
 // (les licences gardent la quantité, chaque exemplaire = une clé).
 export function quantityLimit(product){
