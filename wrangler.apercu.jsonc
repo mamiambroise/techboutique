@@ -1,9 +1,10 @@
 {
   // Configuration de l'aperçu public TECHBOUTIQUE sur Cloudflare Workers.
   // SIMULATION UNIQUEMENT : voir docs/deploiement-apercu.md.
-  // Ne contient aucun secret. L'identifiant D1 ci-dessous est un placeholder
-  // à remplacer par celui retourné par `wrangler d1 create techboutique-apercu`
-  // avant le premier déploiement.
+  // Ne contient aucun secret. Aucune liaison D1/R2 pour l'instant : les modes
+  // démo n'en ont pas besoin, et cela évite toute activation R2 (carte
+  // éventuelle) pour le premier aperçu. Les liaisons seront ajoutées quand
+  // l'authentification TECHBOUTIQUE native permettra d'ouvrir les API réelles.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "techboutique-apercu",
   "main": "dist/server/index.js",
@@ -20,20 +21,6 @@
     // d'identité de l'ancien hébergement.
     "TECHBOUTIQUE_PREVIEW_DEMO": "1"
   },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "techboutique-apercu",
-      "database_id": "00000000-0000-4000-8000-000000000000",
-      "migrations_dir": "drizzle"
-    }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "BUCKET",
-      "bucket_name": "techboutique-apercu"
-    }
-  ],
   "observability": {
     "enabled": true
   }

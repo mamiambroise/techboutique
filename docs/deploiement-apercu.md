@@ -23,10 +23,11 @@ Admin boutique et Client, avec des données fictives, pendant le développement.
   (nom du Worker : `techboutique-apercu`), sans toucher à la configuration
   générée par le build (`dist/server/wrangler.json`, réservée à l'ancien
   hébergement et au lancement local `npm start`).
-- Liaisons déclarées : D1 `DB` (base `techboutique-apercu`) et R2 `BUCKET`
-  (bucket `techboutique-apercu`), comme le code l'attend. En mode simulation
-  verrouillé, les API qui les utilisent sont refusées ; les ressources sont
-  créées dès maintenant pour préparer l'étape suivante et vérifier le compte.
+- Aucune liaison D1/R2 pour ce premier aperçu : les modes démo fonctionnent
+  entièrement dans le navigateur et n'en ont pas besoin. Cela évite aussi
+  l'activation de R2, qui peut demander un moyen de paiement enregistré.
+  Les liaisons `DB`/`BUCKET` seront ajoutées quand l'authentification
+  TECHBOUTIQUE native permettra d'ouvrir les API réelles.
 - Adresse attendue : `https://techboutique-apercu.<sous-domaine-du-compte>.workers.dev`
   (le sous-domaine est choisi à la première activation de Workers sur le compte).
 
@@ -44,21 +45,8 @@ npm ci
 npm test
 npm run build
 
-# 1. Créer la base D1, puis copier le database_id retourné dans
-#    wrangler.apercu.jsonc (remplacer le placeholder 00000000-...)
-npx wrangler d1 create techboutique-apercu
-
-# 2. Créer le bucket R2
-#    (l'activation de R2 peut demander un moyen de paiement enregistré,
-#     même avec un usage à 0 $ dans les limites gratuites)
-npx wrangler r2 bucket create techboutique-apercu
-
-# 3. Appliquer le schéma D1 (table records)
-npx wrangler d1 migrations apply techboutique-apercu --remote --config wrangler.apercu.jsonc
-
-# 4. Déployer l'aperçu
+# Déployer l'aperçu (aucune ressource D1/R2 à créer pour la simulation)
 npx wrangler deploy --config wrangler.apercu.jsonc
-```
 
 Wrangler affiche l'adresse `workers.dev` du déploiement.
 
