@@ -279,7 +279,7 @@ function artFor(p){
  return '<div class="artwork" style="--tone:'+tone+'">'+icon(i)+'</div>'
 }
 const favBtn=p=>btn('heart',icon('Heart'),'fav '+(fav.includes(key(p))?'on':''),key(p),fav.includes(key(p))?'Retirer des favoris':'Ajouter aux favoris')
-function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
+function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+(p.techzone?.demoPrice?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Prix de démonstration</span></div>':'')+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
 const countShown9=a=>{const seen=new Set();let n=0;for(const p of a){if(p.mode){const k=p.sid+'~'+p.series;if(seen.has(k))continue;seen.add(k)}n++}return n}
 const product=k=>d.catalog.find(x=>key(x)===k)
 function features(p){
@@ -376,8 +376,8 @@ function techDetail9(p){
   out+='<p>Après paiement intégral confirmé par la boutique'+(z.activation==='manuelle'?' et activation par la boutique':'')+', votre abonnement devient actif dans « Mes abonnements » avec sa date de fin. Un acompte partiel ou une simple preuve de paiement ne l’active pas.</p>'
  }
  if(z.template==='pack'){
-  out+=(z.components||[]).map(c=>'<div class="between prop"><small>'+esc(c.qty+' '+c.unit+' · '+c.name)+'</small><b>'+currency(c.total)+'</b></div>').join('')
-  out+=prop('Somme des composants séparés',currency(z.sum))
+  out+='<details><summary>Composants du pack ('+(z.components||[]).length+') · somme séparée '+currency(z.sum)+'</summary>'+
+   (z.components||[]).map(c=>'<div class="between prop"><small>'+esc(c.qty+' '+c.unit+' · '+c.name)+'</small><b>'+currency(c.total)+'</b></div>').join('')+'</details>'
   if(z.saving>0)out+='<p>Économie avec le pack : <b>'+currency(z.saving)+(z.savingPct?' ('+z.savingPct+' %)':'')+'</b></p>'
   out+=prop('Installation',z.installFree?'Gratuite, incluse dans le pack':'En option')
   out+=prop('Disponibilité',z.available==null?'Selon composants':z.available>0?z.available+' pack(s) possible(s)':'Rupture d’un composant')
@@ -412,7 +412,9 @@ function subscriptions9(){
  out+=subs.map(({o,sub})=>'<section class="box stack"><small>'+esc(o.shop)+' · Commande N° '+code(o.id)+'</small>'+
   '<div class="success9">'+icon('CircleCheck')+esc(sub.status)+'</div><h2>'+esc(sub.name)+'</h2>'+
   '<p>'+esc(sub.volume)+' · jusqu’à '+sub.devices+' appareil(s)'+(sub.via?' · inclus dans '+esc(sub.via):'')+'</p>'+
-  '<p>Du '+dateFr9(sub.start)+' au <b>'+dateFr9(sub.end)+'</b> ('+sub.days+' jours)'+(sub.renewals?' · renouvelé '+sub.renewals+' fois':'')+'</p>'+
+  (sub.history?.length?sub.history.map((h,i)=>'<p>'+(i===sub.history.length-1?'Période actuelle':'Période précédente')+' : du '+dateFr9(h.start)+' au <b>'+dateFr9(h.end)+'</b></p>').join('')+
+   '<p>Renouvellement : du '+dateFr9(sub.start)+' au <b>'+dateFr9(sub.end)+'</b> ('+sub.days+' jours) · renouvelé '+sub.renewals+' fois</p>'
+  :'<p>Du '+dateFr9(sub.start)+' au <b>'+dateFr9(sub.end)+'</b> ('+sub.days+' jours)</p>')+
   (sub.zones?'<p><small>Zones : '+esc(sub.zones)+'</small></p>':'')+
   (demo?btn('demoRenew','Renouveler en simulation (+'+sub.days+' jours)','primary',o.id+'~'+sub.id)+'<small>Simulation uniquement — aucun transfert réel, aucune coupure réelle.</small>':btn('chat','Renouveler avec la boutique','alt',o.sid))+
   '</section>').join('')
@@ -494,7 +496,7 @@ function proofForm(x){
  let accounts=(x.accounts||[]).filter(z=>z.number)
  let due=x.total-(x.paid||0)
  if(!accounts.length||due<=0||x.payment==='À vérifier'||x.status!=='En attente'||x.method.id==='credit')return ''
- return '<details '+(x.method.number?'open':'')+'><summary>Déclarer un règlement ou un acompte</summary><form id="proof-'+esc(x.id)+'" data-op="proof" class="stack space">'+refs(x)+
+ return '<details><summary>Déclarer un règlement ou un acompte</summary><form id="proof-'+esc(x.id)+'" data-op="proof" class="stack space">'+refs(x)+
  '<label>Compte destinataire<select name="method">'+accounts.map(z=>'<option '+(x.method.id===z.id?'selected':'')+' value="'+esc(z.id)+'">'+esc(z.mode+' · '+z.label)+'</option>').join('')+'</select></label><div class="settle8">'+accounts.filter(z=>z.id===(x.method.number?x.method.id:accounts[0].id)).map(z=>esc(z.holder+' · '+z.number)).join('')+'</div>'+
  '<label>Montant envoyé (Ar)<input type="number" name="amount" min="1" max="'+due+'" required value="'+due+'"></label>'+field('ref','Référence de transaction','',70,true)+field('phone','Numéro expéditeur si nécessaire','',25)+
  '<label>Date et heure à Madagascar<input name="date" type="datetime-local" required value="'+new Date(Date.now()+10800000).toISOString().slice(0,16)+'"></label>'+
@@ -510,7 +512,10 @@ function orderSteps9(x){
  if(['Prête','Expédiée'].includes(x.delivery)||x.stage==='Préparation')cur=Math.max(cur,2)
  if(x.delivery==='Expédiée'||x.stage==='Livraison')cur=3
  if(x.status==='Livrée')cur=5
- return '<ol class="orderSteps9" aria-label="Suivi de commande">'+steps.map((t,i)=>'<li class="'+(i<cur?'done':i===cur?'current':'')+'"><span>'+(i<cur?'✓':i+1)+'</span>'+t+'</li>').join('')+'</ol>'+(x.changed?'<small>Dernière mise à jour : '+esc(String(x.changed).slice(0,16).replace('T',' '))+'</small>':'')
+ // Avant paiement, « Paiement confirmé » n'est pas mis en avant :
+ // seule « Commande reçue » est cochée, le reste attend.
+ const current=cur>1?cur:-1
+ return '<ol class="orderSteps9" aria-label="Suivi de commande">'+steps.map((t,i)=>'<li class="'+(i<cur?'done':i===current?'current':'')+'"><span>'+(i<cur?'✓':i+1)+'</span>'+(i===1&&cur===1?'Paiement à confirmer':t)+'</li>').join('')+'</ol>'+(x.changed?'<small>Dernière mise à jour : '+esc(String(x.changed).slice(0,16).replace('T',' '))+'</small>':'')
 }
 function orders(){
  if(!d.client)return invite()

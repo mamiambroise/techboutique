@@ -51,8 +51,8 @@ const opened=(label,r)=>{
 // 3. Aucune donnée, puis données migrées relues.
 const fresh=boot();opened('aucune donnée',fresh)
 const v2=fresh.storage.getItem('tb.shops.v9')
-assert.equal(JSON.parse(v2).simVersion,3)
-opened('données v3',boot({'tb.shops.v9':v2}))
+assert.equal(JSON.parse(v2).simVersion,4)
+opened('données v4',boot({'tb.shops.v9':v2}))
 
 // 4. Ancien format v1 « Maison Soa », variantes sans mode, pointures 38-40.
 const old=JSON.parse(v2);delete old.simVersion
@@ -60,7 +60,7 @@ const modeShop=old.shops.find(s=>s.id==='mode');modeShop.name='Maison Soa'
 modeShop.products=modeShop.products.filter(p=>!p.mode||/Baskets Tana|Polo/.test(p.name))
  .map(p=>{const c={...p};delete c.mode;return c})
 const migrated=boot({'tb.shops.v9':JSON.stringify(old)});opened('ancien format v1',migrated)
-assert.equal(JSON.parse(migrated.storage.getItem('tb.shops.v9')).simVersion,3,'migration enregistrée')
+assert.equal(JSON.parse(migrated.storage.getItem('tb.shops.v9')).simVersion,4,'migration enregistrée')
 
 // 5. Données corrompues ou incompatibles : repartir proprement.
 opened('JSON illisible',boot({'tb.shops.v9':'{pas du json'}))
@@ -86,5 +86,7 @@ const frise=r.ev(`orderSteps9({total:89000,paid:89000,payment:'Payé',payments:[
 assert.ok(frise.includes('<li class="done"><span>✓</span>Paiement confirmé</li>'),'frise paiement confirmé coché')
 const friseAttente=r.ev(`orderSteps9({total:89000,paid:0,payment:'À payer',payments:[],status:'En attente',delivery:'',stage:''})`)
 assert.ok(!friseAttente.includes('✓</span>Paiement confirmé'),'frise non cochée avant paiement')
+assert.ok(!friseAttente.includes('class="current"'),'frise : rien mis en avant avant paiement')
+assert.ok(friseAttente.includes('Paiement à confirmer'),'frise honnête avant paiement')
 
 console.log('marche-init-test OK')

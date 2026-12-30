@@ -41,7 +41,7 @@ export default function TechStudio({shop:s,product:p,onSave,close,busy,error,onO
  const isNew=!p.id
  const storageKey=techDraftKey(s.id)
  const [phase,setPhase]=useState(isNew?'template':'steps')
- const [step,setStep]=useState(0),[maxStep,setMaxStep]=useState(0),[warn,setWarn]=useState(''),[restored,setRestored]=useState(false)
+ const [step,setStep]=useState(0),[maxStep,setMaxStep]=useState(isNew?0:5),[warn,setWarn]=useState(''),[restored,setRestored]=useState(false)
  const panel=useRef(null),photoInput=useRef(null)
  const [d,setD]=useState(()=>{
   if(isNew){try{const saved=parseTechDraft(localStorage.getItem(storageKey));if(saved)return saved}catch{}}
@@ -90,7 +90,7 @@ export default function TechStudio({shop:s,product:p,onSave,close,busy,error,onO
  return <div className="overlay wizard"><form aria-label="Boutique TECHZONE" onSubmit={e=>e.preventDefault()}>
   <div className="wizHead"><div className="heading"><div><small>{s.name} · Simulation</small><h2>TECHZONE</h2></div>
   <button type="button" className="ghost" aria-label="Fermer" onClick={close}><X size={20}/></button></div>
-  {phase==='steps'&&<><div className="wizSteps studioSteps modeSteps">{steps.map((t,i)=>{const done=techStepDone(d,i,s.products);return <button type="button" key={t} className={(i<=maxStep?'reached ':'')+(done?'stepDone':'stepTodo')} disabled={i>maxStep} onClick={()=>move(i)} title={done?t+' : fait':t+' : à compléter'}><span>{done?<Check size={15}/>:i+1}</span>{t}<small>{done?'Fait':'À compléter'}</small></button>})}</div>
+  {phase==='steps'&&<><div className="wizSteps studioSteps modeSteps">{steps.map((t,i)=>{const reached=i<=maxStep,done=reached&&techStepDone(d,i,s.products);return <button type="button" key={t} className={(reached?'reached ':'')+(done?'stepDone':'stepTodo')} disabled={!reached} onClick={()=>move(i)} title={!reached?t+' : à voir':done?t+' : fait':t+' : à compléter'}><span>{done?<Check size={15}/>:i+1}</span>{t}<small>{!reached?'À voir':done?'Fait':'À compléter'}</small></button>})}</div>
   <p className="studioReady">Prêt à publier : {check.done}/{check.total} · Brouillon enregistré automatiquement sur cet appareil{restored?' · brouillon repris':''}</p></>}
   </div>
   <div className="wizBody" ref={panel}>

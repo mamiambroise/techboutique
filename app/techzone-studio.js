@@ -228,7 +228,10 @@ export const orderNeedsTechzone=(order,products)=>{
 export function renewSubscription(sub,todayStr){
  const days=int(sub.days,1,3650)||30
  const start=sub.end&&sub.end>=todayStr?addDays(sub.end,1):todayStr
+ // La période en cours reste visible : elle part dans l'historique,
+ // la nouvelle période s'affiche comme renouvellement à côté.
  return {...sub,start,end:addDays(start,days-1),
+  history:[...(sub.history||[]),{start:sub.start,end:sub.end}],
   status:sub.status==='À activer par la boutique'?sub.status:'Actif',
   renewals:int(sub.renewals)+1}
 }

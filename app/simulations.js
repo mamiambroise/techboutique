@@ -14,7 +14,7 @@ const key='tb.shops.v9'
 // Version du catalogue/parcours de simulation. À incrémenter quand le
 // catalogue démo change : les anciennes données locales sont migrées
 // (voir migrateData) au lieu de masquer les corrections.
-export const SIM_VERSION=3
+export const SIM_VERSION=4
 const templates=[
  ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
  ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
@@ -278,17 +278,69 @@ function enrichClient(d,payload){
  return payload
 }
 
-let memory
+let memory,memoryDirty=false
+// Écriture locale robuste : un échec silencieux (quota localStorage plein
+// à cause de photos/brouillons) faisait disparaître commandes et
+// abonnements au rechargement, puis « Commande non payable » /
+// « Commande introuvable » sur les actions suivantes. On libère d'abord
+// les brouillons, puis on allège les photos dupliquées/lourdes pour le
+// stockage ; si l'écriture reste impossible, la mémoire de session fait
+// foi (memoryDirty) au lieu de relire des données périmées.
+function pruneForStorage(d){
+ const copy=structuredClone(d)
+ const seenSeries=new Set()
+ for(const s of copy.shops)for(const p of s.products){
+  if(p.mode?.photos?.length){
+   const k=s.id+'~'+(p.series||p.name)
+   if(seenSeries.has(k))p.mode.photos=[]
+   else seenSeries.add(k)
+  }
+  for(const z of [p.mode,p.techzone])if(z?.photos)
+   z.photos=z.photos.filter(x=>typeof x!=='string'||x.length<20000||x.startsWith('data:image/svg'))
+  if(p.digital){
+   if(p.digital.coverImage?.length>=20000)p.digital.coverImage=''
+   if(p.digital.excerpt?.image?.length>=20000)p.digital.excerpt.image=''
+  }
+ }
+ return copy
+}
+function restorePruned(d){
+ for(const s of d.shops){
+  const bySeries=new Map()
+  for(const p of s.products)if(p.mode?.photos?.length&&!bySeries.has(p.series))bySeries.set(p.series,p.mode.photos)
+  for(const p of s.products)if(p.mode&&!p.mode.photos?.length&&bySeries.has(p.series))p.mode.photos=[...bySeries.get(p.series)]
+ }
+ return d
+}
 function store(d){
  memory=d
- try{localStorage.setItem(key,JSON.stringify(d))}catch{}
+ try{localStorage.setItem(key,JSON.stringify(d));memoryDirty=false;return}catch{}
+ try{
+  for(const k of Object.keys(localStorage))
+   if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.')||k.startsWith('tb.techDraft.'))localStorage.removeItem(k)
+  localStorage.setItem(key,JSON.stringify(d));memoryDirty=false;return
+ }catch{}
+ try{localStorage.setItem(key,JSON.stringify(pruneForStorage(d)));memoryDirty=false;return}catch{}
+ memoryDirty=true
 }
 // Migration des anciennes données locales de simulation : le catalogue
 // démo actuel remplace l'ancien (ex. « Maison Soa » et ses variantes
 // sans mode), tout en préservant les produits créés par l'utilisateur
 // pendant ses essais (Studio numérique / Mode boutique ou produit
 // hors catalogue démo). Commandes et panier d'essai repartent à neuf.
-const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales','Sac','T-shirt','Costume','Emballage cadeau','Capteur KuWFi','Routeur Tenda','Câble réseau','Caméra','Point d’accès','Switch réseau','Internet illimité','Installation réseau','Kit Internet','Pack Connectivité','Recharge de','Diagnostic réseau']
+const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales','Sac','T-shirt','Costume','Emballage cadeau',
+ 'Créer sa première boutique','Tableau de suivi','Photographie sur mobile','Licence Studio','Bibliothèque de modèles','Atelier de création','Guide pour entreprendre',
+ 'Vidéoprojecteur','4×4','Minibus','Salle','Arche de mariage','Décoration de table','Visite de la salle',
+ 'Capteur KuWFi','Routeur Tenda','Câble réseau','Caméra','Point d’accès','Switch réseau','Internet illimité','Installation réseau','Kit Internet','Pack Connectivité','Recharge de','Diagnostic réseau',
+ // Ancien catalogue TECHZONE vu dans un navigateur ayant des données
+ // d'une itération intermédiaire (même version, jamais migrées) :
+ 'Illimité Essentiel','Illimité Plus','Antenne','Dépannage','Remise en service','Box Wifi','Box 4G','Forfait illimité']
+// SKU du catalogue démo : préfixe boutique + 3 chiffres (TEC-001…).
+// Les produits créés par l'utilisateur ont d'autres références :
+// REF-#### (éditeur générique), TZ-#### (Studio TECHZONE),
+// MOD-#### (Studio Mode). Seul le Studio numérique partage NUM-###
+// avec le démo : on s'appuie alors sur le nom, pas sur le SKU.
+const SEED_SKU=/^(NUM|LOC|MOD|TEC)-\d{3}$/
 export function migrateData(old){
  if(!old?.shops?.length)return makeData()
  if(old.simVersion===SIM_VERSION)return old
@@ -300,8 +352,9 @@ export function migrateData(old){
   const seedSeries=new Set(shopFresh.products.map(x=>x.series).filter(Boolean))
   for(const prod of shopOld.products){
    const created=!!(prod.digital||prod.mode||prod.techzone)
-   const seedLike=seedNames.has(prod.name)||(prod.series&&seedSeries.has(prod.series))||
-    (!created&&OLD_SEED_PREFIXES.some(pre=>prod.name===pre||prod.name.startsWith(pre+' ')||prod.name.startsWith(pre+' ·')))
+   const seedSku=SEED_SKU.test(prod.sku||'')&&!prod.digital
+   const seedLike=seedNames.has(prod.name)||(prod.series&&seedSeries.has(prod.series))||seedSku||
+    ((!created||seedSku)&&OLD_SEED_PREFIXES.some(pre=>prod.name===pre||prod.name.startsWith(pre+' ')||prod.name.startsWith(pre+' ·')))
    if(seedLike)continue
    const copy=structuredClone(prod)
    if(shopFresh.products.some(x=>x.id===copy.id))copy.id='user-'+crypto.randomUUID()
@@ -322,6 +375,9 @@ export function validSimData(d){
    Array.isArray(s.products)&&Array.isArray(s.orders)&&Array.isArray(s.members))
 }
 function data(){
+ // Écriture locale impossible (quota) : la session en cours fait foi,
+ // sinon commandes/abonnements créés disparaîtraient au rechargement.
+ if(memoryDirty&&validSimData(memory))return structuredClone(memory)
  let raw=null,readable=false
  try{raw=localStorage.getItem(key);readable=true}catch{}
  if(readable){
@@ -329,7 +385,7 @@ function data(){
   try{
    const existing=JSON.parse(raw)
    if(validSimData(existing)){
-    if(existing.simVersion===SIM_VERSION)return existing
+    if(existing.simVersion===SIM_VERSION)return restorePruned(existing)
     const migrated=migrateData(existing)
     if(validSimData(migrated)){
      store(migrated)
@@ -347,9 +403,16 @@ function data(){
  return structuredClone(memory)
 }
 export function reset(){store(makeData());try{localStorage.removeItem('tb.demoBag9');for(const k of Object.keys(localStorage))if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.')||k.startsWith('tb.techDraft.'))localStorage.removeItem(k)}catch{}}
+function settleAll(d){
+ const before=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled]),ensure(s).subscriptions?.length,ensure(s).installs?.length]))
+ settleDigital(d);settleTechzone(d)
+ const after=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled]),ensure(s).subscriptions?.length,ensure(s).installs?.length]))
+ return before!==after
+}
 export function admin(a){
  let d=data()
- if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a)}settleDigital(d);settleTechzone(d);store(d)}
+ if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a)}settleAll(d);store(d)}
+ else if(settleAll(d))store(d)
  return {...view(d,manager),demo:true}
 }
 export function client(auth,action){
@@ -357,6 +420,7 @@ export function client(auth,action){
  if(action){
  if((action.op==='demoRenew'||action.op==='demoInstallSlot')&&auth){
  // Simulation uniquement : renouvellement et choix de créneau d'installation.
+ settleAll(d)
  const s=d.shops.find(x=>x.id===action.sid),o=s?.orders.find(x=>x.id===action.id&&x.user===customer.userId)
  if(!o||o.refunded)throw Error('Commande introuvable')
  const b=ensure(s)
@@ -380,8 +444,15 @@ export function client(auth,action){
  const s=d.shops.find(x=>x.id===action.sid),o=s.orders.find(x=>x.id===action.id&&x.user===customer.userId)
  if(!o||o.status!=='En attente'||o.total<=o.paid)throw Error('Commande non payable')
  const b=ensure(s)
- const account=(o.method?.number?o.method:null)||(b.accounts||[]).find(x=>x.active&&x.number)
-  if(account)o.method={id:account.id,mode:account.mode,label:account.label,holder:account.holder,number:account.number}
+ // Compte pris dans l'instantané de la commande (o.accounts) : la
+ // déclaration de preuve refuse tout compte absent de cet instantané
+ // (« Accès refusé pour cette boutique »). Repli boutique ajouté à
+ // l'instantané si besoin.
+ o.accounts??=[]
+ const account=(o.method?.number&&o.accounts.some(x=>x.id===o.method.id)?o.method:null)||
+  o.accounts.find(x=>x.number)||(b.accounts||[]).find(x=>x.active&&x.number)
+  if(account){if(!o.accounts.some(x=>x.id===account.id))o.accounts.push({id:account.id,mode:account.mode,label:account.label,holder:account.holder,number:account.number})
+  o.method={id:account.id,mode:account.mode,label:account.label,holder:account.holder,number:account.number}}
  if(!account)throw Error('Aucun compte de démonstration disponible')
  const target=action.op==='demoPay'?o.total:o.paid+Math.max(1,Math.floor((o.total-o.paid)/2))
  const verify=(entry,amount)=>apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})
@@ -393,9 +464,9 @@ export function client(auth,action){
   verify(o.payments.at(-1).id,amount)
  }
  }else buyerAction(d,auth?customer:null,{...action,token:crypto.randomUUID()})
- settleDigital(d);settleTechzone(d)
+ settleAll(d)
  store(d)
- }
+ }else if(settleAll(d))store(d)
  return enrichClient(d,market(d,auth?customer:null))
 }
 
@@ -404,7 +475,8 @@ export function asShop(sid){
  if(!templates.some(x=>x[0]===sid))throw Error('Compte inconnu')
  return a=>{
  const d=data(),s=d.shops.find(x=>x.id===sid),u={...manager,email:sid+'@demo.invalid',storeScope:sid}
- if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a)}settleDigital(d);settleTechzone(d);store(d)}
+ if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a)}settleAll(d);store(d)}
+ else if(settleAll(d))store(d)
  return {...view({...d,shops:[s]},u),demo:true}
  }
 }
