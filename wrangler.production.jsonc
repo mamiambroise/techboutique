@@ -1,0 +1,38 @@
+{
+  // Configuration du Worker RÉEL TECHBOUTIQUE sur Cloudflare Workers.
+  // Voir docs/deploiement-reel.md. NE PAS déployer tant que les blocages
+  // d'ouverture publique listés dans ce document ne sont pas levés
+  // (bascule gestion /api/store, e-mail, R2 fichiers, sauvegardes).
+  // L'aperçu public reste techboutique-apercu (wrangler.apercu.jsonc),
+  // verrouillé en simulation par TECHBOUTIQUE_PREVIEW_DEMO=1.
+  // Cette configuration ne contient aucun secret : les secrets
+  // (TECHBOUTIQUE_BOOTSTRAP_TOKEN temporaire, etc.) se définissent
+  // uniquement dans les réglages Cloudflare, jamais dans le code.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "techboutique",
+  "main": "dist/server/index.js",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  // Pas d'adresse workers.dev publique par défaut : le Worker réel ne doit
+  // pas être joignable publiquement avant l'ouverture contrôlée. Au moment
+  // de l'amorçage Superadmin en accès contrôlé, activer temporairement
+  // workers_dev (ou brancher le domaine définitif), puis décider.
+  "workers_dev": false,
+  "assets": {
+    "directory": "dist/client"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "techboutique-db",
+      "database_id": "9f67d374-f7b7-4a2a-bda2-f1e7f28a8482",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  // Aucune variable TECHBOUTIQUE_PREVIEW_DEMO ici : c'est le déploiement
+  // réel. Aucune TECHBOUTIQUE_TRUST_LEGACY_HEADERS non plus : les en-têtes
+  // oai-* de l'ancien hébergement ne sont jamais honorés ici.
+  "observability": {
+    "enabled": true
+  }
+}
