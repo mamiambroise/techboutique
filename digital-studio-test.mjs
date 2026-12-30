@@ -183,4 +183,56 @@ import {reset,asShop,client} from './app/simulations.js'
  assert.equal(v.checks.some(c=>c.key==='licences'),false)
  assert.equal(v.canPublish,true)
 }
+// 11. Matrice Mpividy : chaque format de fichier accepté et détecté,
+// produit fichier payant (acompte sans accès, paiement intégral avec accès),
+// produit fichier gratuit (accès immédiat dès la commande).
+{
+ const formats=[['livre.pdf','PDF'],['rapport.doc','Word'],['rapport.docx','Word'],
+  ['budget.xls','Excel'],['budget.xlsx','Excel'],['cours.ppt','PowerPoint'],
+  ['cours.pptx','PowerPoint'],['formation.mp4','Vidéo MP4'],['formation.mov','Vidéo MP4'],
+  ['audio.mp3','Audio'],['cover.jpg','Images'],['cover.png','Images'],['pack.zip','ZIP / archive']]
+ for(const [name,kind] of formats){
+  assert.equal(isAcceptedFile(name),true,name+' accepté')
+  assert.equal(detectFileKind(name),kind,name+' détecté '+kind)
+ }
+ reset()
+ const admin=asShop('numerique')
+ const paid=emptyDraft('fichier')
+ paid.name='Livre Esprit Entrepreneuriat';paid.cat='Livres PDF';paid.price=15000;paid.sku='NUM-LIVRE'
+ paid.contents[0].name='esprit-entrepreneuriat.pdf';paid.contents[0].title='Esprit d’entrepreneuriat'
+ paid.contents[0].size=2400000
+ assert.equal(validateStudio(paid).canPublish,true)
+ admin({...productPayload(paid,{}),op:'product',sid:'numerique'})
+ let view=client(true)
+ const item=view.catalog.find(p=>p.name==='Livre Esprit Entrepreneuriat')
+ assert.ok(item,'produit fichier payant visible dans le marché')
+ const account={id:'numerique0'}
+ view=client(true,{op:'order',sid:'numerique',note:'Mialy · simulation',
+  lines:[{sid:'numerique',pid:item.id,qty:1,price:item.price}],
+  checkout:[{sid:'numerique',method:account.id}]})
+ let order=view.orders.find(o=>o.lines.some(l=>l.pid===item.id))
+ assert.ok(order&&!order.digitalGrants?.length,'payant : pas d’accès avant paiement')
+ view=client(true,{op:'demoPartial',sid:'numerique',id:order.id})
+ order=view.orders.find(o=>o.id===order.id)
+ assert.ok(order.paid>0&&order.paid<order.total&&!order.digitalGrants?.length,
+  'payant : acompte partiel sans accès Mes fichiers')
+ view=client(true,{op:'demoPay',sid:'numerique',id:order.id})
+ order=view.orders.find(o=>o.id===order.id)
+ const grant=order.digitalGrants?.find(g=>g.type==='file')
+ assert.ok(grant&&grant.name==='esprit-entrepreneuriat.pdf',
+  'payant : accès Mes fichiers après paiement intégral simulé')
+ // Gratuit : accès immédiat, sans paiement.
+ const free=emptyDraft('fichier')
+ free.name='Guide Word Gratuit';free.cat='Gratuit';free.free=true;free.price=0;free.sku='NUM-GUIDE'
+ free.contents[0].name='guide.docx';free.contents[0].title='Guide Word'
+ admin({...productPayload(free,{}),op:'product',sid:'numerique'})
+ view=client(true)
+ const freeItem=view.catalog.find(p=>p.name==='Guide Word Gratuit')
+ view=client(true,{op:'order',sid:'numerique',note:'Mialy · simulation',
+  lines:[{sid:'numerique',pid:freeItem.id,qty:1,price:0}],
+  checkout:[{sid:'numerique',method:account.id}]})
+ const freeOrder=view.orders.find(o=>o.lines.some(l=>l.pid===freeItem.id))
+ assert.ok(freeOrder.digitalGrants?.some(g=>g.type==='file'&&g.name==='guide.docx'),
+  'gratuit 0 Ar : accès immédiat dès la commande')
+}
 console.log('OK • Studio produit numérique : validation, licences, accès, brouillon, parcours simulation complet')
