@@ -1,6 +1,6 @@
 // Tests du Studio produit numérique (phase 1, simulation).
 import assert from 'node:assert'
-import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS} from './app/digital-studio.js'
+import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,FILE_ACCEPT,isAcceptedFile,TEMPLATES} from './app/digital-studio.js'
 import {reset,asShop,client} from './app/simulations.js'
 
 // 1. Publication bloquée : livraison automatique sans contenu prêt.
@@ -61,9 +61,9 @@ import {reset,asShop,client} from './app/simulations.js'
 // 5. Résumé public : aucune clé, URL ni instruction après paiement.
 {
  const d=emptyDraft('pack');d.name='Pack';d.cat='Packs';d.price=1000
- d.contents.find(c=>c.type==='licence').keys=parseLicenceKeys('SECRET-1')
+ d.contents.push({...emptyContent('licence'),keys:parseLicenceKeys('SECRET-1')})
  d.contents.find(c=>c.type==='link').url='https://example.invalid/prive'
- d.contents.find(c=>c.type==='instructions').text='Secret après paiement'
+ d.contents.push({...emptyContent('instructions'),text:'Secret après paiement'})
  const pub=publicDigital(productPayload(d,{}))
  const raw=JSON.stringify(pub)
  assert.ok(!raw.includes('SECRET-1')&&!raw.includes('example.invalid')&&!raw.includes('Secret après paiement'))
@@ -96,7 +96,7 @@ import {reset,asShop,client} from './app/simulations.js'
  d.description='Licence de test du Studio.'
  d.contents[0].title='Licence Studio Test'
  d.contents[0].keys=parseLicenceKeys('TEST-KEY-1\nTEST-KEY-2')
- d.contents[1].text='Activez votre clé dans le menu Licence.'
+ d.contents.push({...emptyContent('instructions'),text:'Activez votre clé dans le menu Licence.'})
  assert.equal(validateStudio(d).canPublish,true)
  admin({...productPayload(d,{}),op:'product',sid:'numerique'})
  const shopView=admin()
@@ -164,5 +164,23 @@ import {reset,asShop,client} from './app/simulations.js'
  const list=[{id:'a'},{id:'b'},{id:'c'}]
  assert.deepEqual(moveContent(list,'c',-1).map(x=>x.id),['a','c','b'])
  assert.deepEqual(moveContent(list,'a',-1).map(x=>x.id),['a','b','c'])
+}
+// 10. Sélecteur de fichiers Android : aucun attribut accept (sinon Chrome
+// ouvre le sélecteur photo/vidéo et le PDF devient inchoisissable),
+// validation de l'extension après sélection.
+{
+ assert.equal(FILE_ACCEPT,null,'le champ fichier ne doit pas porter d’attribut accept')
+ for(const ok of ['guide.pdf','rapport.DOCX','budget.xlsx','cours.mp4','archive.zip','photo.jpg'])
+  assert.equal(isAcceptedFile(ok),true,ok)
+ for(const ko of ['programme.exe','script.sh','sans-extension',''])
+  assert.equal(isAcceptedFile(ko),false,ko)
+ // Parcours fichier le plus court : un seul contenu fichier par défaut,
+ // licences en dernier modèle, checklist sans ligne licences inutile.
+ assert.deepEqual(emptyDraft('fichier').contents.map(c=>c.type),['file'])
+ assert.equal(TEMPLATES.at(-1).id,'licence')
+ const v=validateStudio({...emptyDraft('fichier'),name:'Guide',price:5000,
+  contents:[{...emptyContent('file'),name:'guide.pdf',title:'Guide'}]})
+ assert.equal(v.checks.some(c=>c.key==='licences'),false)
+ assert.equal(v.canPublish,true)
 }
 console.log('OK • Studio produit numérique : validation, licences, accès, brouillon, parcours simulation complet')

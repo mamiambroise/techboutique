@@ -1,7 +1,7 @@
 'use client'
 import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {FileDown,PlayCircle,KeyRound,Link2,Boxes,Plus,X,Check,Trash2,Copy,ShieldCheck,Clock,Download,Store,Smartphone,Save,ArrowUp,ArrowDown,Star} from 'lucide-react'
-import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,FILE_FORMATS,FILE_ACCEPT,detectFileKind,LINK_KINDS,detectLinkKind,moveContent} from './digital-studio.js'
+import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,detectFileKind,isAcceptedFile,LINK_KINDS,detectLinkKind,moveContent} from './digital-studio.js'
 
 const money=n=>Number(n||0).toLocaleString('fr-FR')+' Ar'
 const templateIcons={fichier:FileDown,formation:PlayCircle,licence:KeyRound,acces:Link2,pack:Boxes}
@@ -87,36 +87,42 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
    <button type="button" className="ghost" aria-label="Monter ce contenu" onClick={()=>patch({contents:moveContent(d.contents,c.id,-1)})}><ArrowUp size={15}/></button>
    <button type="button" className="ghost" aria-label="Descendre ce contenu" onClick={()=>patch({contents:moveContent(d.contents,c.id,1)})}><ArrowDown size={15}/></button>
    <button type="button" className="ghost" aria-label="Retirer ce contenu" onClick={()=>removeContent(c.id)}><Trash2 size={16}/></button></span></div>
-   <div className="duo">
-    {field('Titre vu par le client',<input value={c.title} placeholder={meta.label} onChange={e=>patchContent(c.id,{title:e.target.value})}/>)}
-    {field('Visibilité',<select value={c.visibility} onChange={e=>patchContent(c.id,{visibility:e.target.value})}>
-     <option value="apres">Après paiement</option><option value="avant">Avant paiement (aperçu)</option></select>)}
-   </div>
    {c.type==='file'&&<>
-    <p className="studioProtect"><ShieldCheck size={15}/> Recommandé : téléversez vos fichiers dans TECHBOUTIQUE. Après paiement, seul l’acheteur y accède depuis « Mes fichiers ».</p>
-    <div className="catChips">{FILE_FORMATS.map(f=><span className="chip" key={f.id}>{f.label}</span>)}</div>
-    {field('Nom du fichier livré',<input value={c.name} placeholder="Ex. Guide-boutique.pdf" onChange={e=>patchContent(c.id,{name:e.target.value})}/>,'En simulation, seuls le nom, le type et la taille sont enregistrés : aucun envoi réel.')}
-    <label>Téléverser depuis cet appareil (plusieurs fichiers possibles)
-     <input type="file" multiple accept={FILE_ACCEPT} onChange={e=>{
-      const files=[...(e.target.files||[])];if(!files.length)return
+    <label>Choisir le fichier sur cet appareil (plusieurs fichiers possibles)
+     <input type="file" multiple onChange={e=>{
+      const picked=[...(e.target.files||[])];e.target.value=''
+      if(!picked.length)return
+      const files=picked.filter(f=>isAcceptedFile(f.name))
+      const refused=picked.filter(f=>!isAcceptedFile(f.name))
+      if(refused.length)setWarn('Format non accepté : '+refused.map(f=>f.name).join(', ')+'. Formats acceptés : PDF, Word, Excel, PowerPoint, vidéo, audio, images, ZIP.')
+      if(!files.length)return
+      const label=f=>f.name.replace(/\.[^.]+$/,'')
       const [first,...rest]=files
-      patch({contents:d.contents.flatMap(x=>x.id===c.id?
-       [{...x,name:first.name,size:first.size,title:x.title||first.name},
-        ...rest.map(f=>({...emptyContent('file'),name:f.name,size:f.size,title:f.name}))]:[x])})
+      patch({name:d.name||label(first),contents:d.contents.flatMap(x=>x.id===c.id?
+       [{...x,name:first.name,size:first.size,title:x.title&&x.title!==x.name?x.title:label(first)},
+        ...rest.map(f=>({...emptyContent('file'),name:f.name,size:f.size,title:label(f)}))]:[x])})
      }}/></label>
-    {!!c.name&&<small>Type détecté : {detectFileKind(c.name)}{c.size?' · '+(c.size/1e6).toFixed(2)+' Mo':''}</small>}
+    <small>PDF, Word, Excel, PowerPoint, vidéo, audio, images, ZIP… En simulation, seuls le nom, le type et la taille sont enregistrés : aucun envoi réel.</small>
+    {!!c.name&&<p><b>{c.name}</b><small> · {detectFileKind(c.name)}{c.size?' · '+(c.size/1e6).toFixed(2)+' Mo':''}</small></p>}
    </>}
    {(c.type==='video'||c.type==='link')&&<>
-    {field('Type de lien',<select value={c.linkKind||detectLinkKind(c.url)} onChange={e=>patchContent(c.id,{linkKind:e.target.value})}>
-     {Object.entries(LINK_KINDS).map(([id,k])=><option key={id} value={id}>{k.label}</option>)}</select>)}
     {field(c.type==='video'?'Lien de la vidéo ou du cours':'Lien externe',
      <input value={c.url} placeholder="https://…" inputMode="url" onChange={e=>patchContent(c.id,{url:e.target.value,linkKind:detectLinkKind(e.target.value)})}/>)}
-    <p className="studioProtect"><ShieldCheck size={15}/> Protection {LINK_KINDS[c.linkKind||detectLinkKind(c.url)].level} — {LINK_KINDS[c.linkKind||detectLinkKind(c.url)].protection}</p>
+    <p className="studioProtect"><ShieldCheck size={15}/> {LINK_KINDS[c.linkKind||detectLinkKind(c.url)].label} — protection {LINK_KINDS[c.linkKind||detectLinkKind(c.url)].level.toLowerCase()} : {LINK_KINDS[c.linkKind||detectLinkKind(c.url)].protection}</p>
    </>}
    {c.type==='instructions'&&field('Instructions pour le client',
-    <textarea rows={3} value={c.text} placeholder="Ex. Après paiement, ouvrez le lien puis saisissez votre licence…" onChange={e=>patchContent(c.id,{text:e.target.value})}/>)}
+    <textarea rows={3} value={c.text} placeholder="Ex. Après paiement, ouvrez le fichier et suivez le guide…" onChange={e=>patchContent(c.id,{text:e.target.value})}/>)}
    {c.type==='licence'&&<LicenceBox c={c} patchContent={patchContent}/>}
-   {!['video','link'].includes(c.type)&&<p className="studioProtect"><ShieldCheck size={15}/> Protection {meta.level} — {meta.protection}</p>}
+   <details className="studioAdvanced"><summary>Options avancées</summary>
+    <div className="duo">
+     {field('Titre vu par le client',<input value={c.title} placeholder={meta.label} onChange={e=>patchContent(c.id,{title:e.target.value})}/>)}
+     {field('Visibilité',<select value={c.visibility} onChange={e=>patchContent(c.id,{visibility:e.target.value})}>
+      <option value="apres">Après paiement</option><option value="avant">Avant paiement (aperçu)</option></select>)}
+    </div>
+    {(c.type==='video'||c.type==='link')&&field('Type de lien',<select value={c.linkKind||detectLinkKind(c.url)} onChange={e=>patchContent(c.id,{linkKind:e.target.value})}>
+     {Object.entries(LINK_KINDS).map(([id,k])=><option key={id} value={id}>{k.label}</option>)}</select>)}
+    {!['video','link'].includes(c.type)&&<p className="studioProtect"><ShieldCheck size={15}/> Protection {meta.level.toLowerCase()} — {meta.protection}</p>}
+   </details>
   </div>
  }
 
@@ -178,14 +184,17 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
    </>}
    {phase==='steps'&&step===1&&<>
     <h3>Contenu livré au client</h3>
-    <p>Chaque carte indique si le client la voit avant ou après paiement. Les clés et liens « après paiement » ne sont jamais affichés sur la fiche publique.</p>
     {d.contents.map(contentCard)}
-    <div className="catChips">{Object.entries(CONTENT_TYPES).map(([type,meta])=>
-     <button type="button" key={type} onClick={()=>addContent(type)}><Plus size={15}/> {meta.add}</button>)}</div>
-    {stock.total>0&&<p>Stock de licences : <b>{stock.available} disponible(s)</b> sur {stock.total} ({stock.assigned} attribuée(s)).</p>}
-    {field('Si le contenu est mis à jour',<select value={d.versionPolicy} onChange={e=>patch({versionPolicy:e.target.value})}>
-     <option value="nouvelle">Les anciens acheteurs reçoivent la nouvelle version</option>
-     <option value="ancienne">Les anciens acheteurs gardent leur version</option></select>)}
+    <div className="catChips">
+     <button type="button" onClick={()=>addContent('file')}><Plus size={15}/> Ajouter un fichier</button>
+    </div>
+    <details className="studioAdvanced"><summary>Autres contenus et options</summary>
+     <div className="catChips">{Object.entries(CONTENT_TYPES).filter(([type])=>type!=='file').map(([type,meta])=>
+      <button type="button" key={type} onClick={()=>addContent(type)}><Plus size={15}/> {meta.add}</button>)}</div>
+     {field('Si le contenu est mis à jour',<select value={d.versionPolicy} onChange={e=>patch({versionPolicy:e.target.value})}>
+      <option value="nouvelle">Les anciens acheteurs reçoivent la nouvelle version</option>
+      <option value="ancienne">Les anciens acheteurs gardent leur version</option></select>)}
+    </details>
    </>}
    {phase==='steps'&&step===2&&<>
     <h3>Prix et accès</h3>
@@ -227,7 +236,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error}
    <div className="heading">
     <button type="button" className="ghost" disabled={busy} onClick={()=>phase==='template'?close():step?move(step-1):isNew?setPhase('template'):close()}>
      {phase==='template'?'Annuler':'Précédent'}</button>
-    {phase==='steps'&&<button type="button" className="ghost" disabled={busy} onClick={()=>save(false)}><Save size={16}/> Enregistrer en brouillon</button>}
+    {phase==='steps'&&<button type="button" className="ghost" disabled={busy} onClick={()=>save(false)}><Save size={16}/> Enregistrer sans publier</button>}
     {phase==='steps'&&<button type="submit" disabled={busy||(step===4&&!check.canPublish)}>
      {step<4?'Continuer':busy?'Publication…':check.canPublish?'Publier le produit':'Publication bloquée'}</button>}
    </div>

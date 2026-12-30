@@ -91,6 +91,7 @@ summary{cursor:pointer}
 .chipWarn{background:#fff2d9;color:#8c4700}
 .studioProtect{display:flex;gap:7px;align-items:flex-start;font-size:13px;background:#f3f7fc;border-radius:10px;padding:10px 12px}
 .studioProtect svg{flex:none;margin-top:2px}
+.studioAdvanced{margin:8px 0}.studioAdvanced summary{cursor:pointer;font-size:14px;font-weight:600;color:#24425f;padding:6px 0}
 .studioPreview{border:1px solid #dbe5ef;border-radius:16px;padding:16px;background:white;margin:10px 0}
 .studioPreview h3{margin:8px 0 4px}
 .studioPreview>b{display:block;font-size:19px;margin:10px 0}

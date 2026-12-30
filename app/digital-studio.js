@@ -3,11 +3,11 @@
 // réutilisable tel quel côté serveur en phase 2 (voir docs/produit-numerique-studio.md).
 
 export const TEMPLATES=[
- {id:'fichier',label:'Fichier à télécharger',recommended:true,desc:'Recommandé : vous téléversez vos fichiers (PDF, vidéo, Word…), accès contrôlé après paiement',cat:'Livres PDF',format:'PDF',contents:['file','instructions']},
- {id:'formation',label:'Formation vidéo',desc:'Vidéos ou liens de cours en ligne',cat:'Cours vidéo',format:'Formation en ligne',contents:['video','instructions']},
- {id:'licence',label:'Clé de licence',desc:'Stock de clés attribuées une par une',cat:'Logiciels',format:'Clé de licence',contents:['licence','instructions']},
- {id:'acces',label:'Accès par lien',desc:'Groupe privé, Drive, plateforme externe',cat:'Accès en ligne',format:'Autre',contents:['link','instructions']},
- {id:'pack',label:'Pack numérique',desc:'Combinaison de fichiers, vidéos, licences et liens',cat:'Packs numériques',format:'Archive ZIP',contents:['file','video','licence','link','instructions']}
+ {id:'fichier',label:'Fichier à télécharger',recommended:true,desc:'Recommandé : vous téléversez vos fichiers (PDF, vidéo, Word…), accès contrôlé après paiement',cat:'Livres PDF',format:'PDF',contents:['file']},
+ {id:'formation',label:'Formation vidéo',desc:'Vidéos ou liens de cours en ligne',cat:'Cours vidéo',format:'Formation en ligne',contents:['video']},
+ {id:'acces',label:'Accès par lien',desc:'Groupe privé, Drive, plateforme externe',cat:'Accès en ligne',format:'Autre',contents:['link']},
+ {id:'pack',label:'Pack numérique',desc:'Plusieurs fichiers et liens dans un seul produit',cat:'Packs numériques',format:'Archive ZIP',contents:['file','link']},
+ {id:'licence',label:'Clé de licence',desc:'Stock de clés attribuées une par une',cat:'Logiciels',format:'Clé de licence',contents:['licence']}
 ]
 export const CONTENT_TYPES={
  file:{label:'Fichier téléversé',add:'Ajouter un fichier',protection:'Le plus sûr : fichier privé dans TECHBOUTIQUE, accès contrôlé après paiement. Un fichier téléchargé peut ensuite être partagé par le client.',level:'La plus élevée'},
@@ -32,7 +32,17 @@ export const FILE_FORMATS=[
  {id:'image',label:'Images',ext:['jpg','jpeg','png','webp','gif']},
  {id:'archive',label:'ZIP / archive',ext:['zip','rar','7z']}
 ]
-export const FILE_ACCEPT='.pdf,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.odp,.mp4,.mov,.webm,.mkv,.mp3,.wav,.m4a,.ogg,.jpg,.jpeg,.png,.webp,.gif,.zip,.rar,.7z'
+// IMPORTANT Android/Chrome : ne pas mettre d'attribut accept sur le champ
+// fichier. Un accept mêlant extensions et types média (.pdf,...,.mp4,.jpg)
+// fait ouvrir le sélecteur photo/vidéo au lieu du gestionnaire de fichiers,
+// et l'utilisateur ne peut plus choisir un PDF. On laisse donc le sélecteur
+// système complet s'ouvrir, puis on valide l'extension après sélection.
+export const FILE_ACCEPT=null
+export const ACCEPTED_EXTENSIONS=FILE_FORMATS.flatMap(f=>f.ext)
+export function isAcceptedFile(name){
+ const ext=String(name||'').split('.').at(-1)?.toLowerCase()
+ return ACCEPTED_EXTENSIONS.includes(ext)
+}
 export function detectFileKind(name){
  const ext=String(name||'').split('.').at(-1)?.toLowerCase()
  return FILE_FORMATS.find(f=>f.ext.includes(ext))?.label||'Autre fichier'
@@ -135,7 +145,7 @@ export function validateStudio(d){
  const checks=[
   {key:'presentation',label:'Présentation',ok:!!txt(d.name)&&!!txt(d.cat),detail:txt(d.name)&&txt(d.cat)?'Nom et catégorie renseignés':'Indiquez le nom et la catégorie du produit.'},
   {key:'contenu',label:'Contenu livré',ok:deliverable.length>0,detail:deliverable.length?deliverable.length+' contenu(s) prêt(s) à livrer':'Ajoutez au moins un contenu prêt : fichier, vidéo, lien ou licences disponibles.'},
-  {key:'licences',label:'Stock de licences',ok:!hasLicence||stock.available>0,detail:!hasLicence?'Aucune licence dans ce produit':stock.available?stock.available+' clé(s) disponible(s) sur '+stock.total:'Aucune clé disponible : importez des clés, une par ligne.'},
+  ...(hasLicence?[{key:'licences',label:'Stock de licences',ok:stock.available>0,detail:stock.available?stock.available+' clé(s) disponible(s) sur '+stock.total:'Aucune clé disponible : importez des clés, une par ligne.'}]:[]),
   {key:'prix',label:'Prix et accès',ok:priceOk&&accessOk,detail:!priceOk?'Indiquez un prix en ariary, ou cochez Gratuit (0 Ar).':!accessOk?'Vérifiez la durée d’accès et la limite de téléchargements.':d.free?'Gratuit · 0 Ar':'Prix en ariary renseigné'},
   {key:'publication',label:'Publication',ok:d.delivery!=='automatique'||deliverable.length>0,detail:d.delivery==='automatique'?(deliverable.length?'Livraison automatique possible':'Livraison automatique impossible sans contenu : ajoutez un contenu ou choisissez la livraison manuelle.'):'Livraison manuelle par la boutique'}
  ]
