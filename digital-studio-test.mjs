@@ -412,4 +412,36 @@ import {reset,asShop,client} from './app/simulations.js'
  assert.ok(page.includes('x.digital?.coverImage'),'Admin : couverture dans la liste')
 }
 
+// 15. Correctifs test navigateur : lecteur extrait câblé, couverture entière,
+// aperçu Mes fichiers sans doublon, extrait borné au nombre réel de pages.
+{
+ assert.equal(clampExcerptPages(5,1),1,'extrait borné à 1 page réelle')
+ assert.equal(clampExcerptPages(5,20),5)
+ assert.equal(normalizeExcerpt({enabled:true,pages:5,totalPages:1}).pages,1)
+ const d=emptyDraft('fichier');d.name='Livre 1 page';d.cat='Livres PDF';d.price=15000
+ d.contents[0].name='livre.pdf';d.contents[0].title='livre';d.contents[0].pages=1
+ d.excerpt={enabled:true,pages:5,totalPages:0,fileName:'',fileSize:0,image:''}
+ const pub=publicDigital(productPayload(d,{}))
+ assert.equal(pub.excerpt.pages,1,'client : extrait borné par les pages du fichier')
+ assert.equal(pub.excerpt.totalPages,1)
+ const {readFileSync}=await import('node:fs')
+ const marche=readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
+ // Le lecteur doit être INSÉRÉ dans le rendu, pas seulement défini :
+ // c'était la cause du bouton inerte (excerpt9 mis à jour, jamais affiché).
+ assert.ok(marche.includes("banner+excerptReader9()+"),'marché : lecteur extrait inséré dans render()')
+ assert.ok(marche.includes("if(a==='excerpt'){excerpt9=v;render();return}"),'marché : clic extrait câblé')
+ assert.ok(marche.includes("if(a==='closeExcerpt')"),'marché : fermeture extrait câblée')
+ assert.ok(marche.includes('total||10'),'marché : lecteur borné aux pages réelles')
+ const css=readFileSync(new URL('./public/marche.css',import.meta.url),'utf8')
+ assert.ok(css.includes('.cover9{object-fit:contain'),'marché : couverture affichée en entier')
+ const globals=readFileSync(new URL('./app/globals.css',import.meta.url),'utf8')
+ assert.ok(globals.includes('.studioCoverImg{width:100%;height:230px;object-fit:contain'),'Studio : couverture en entier')
+ const studio=readFileSync(new URL('./app/DigitalStudio.jsx',import.meta.url),'utf8')
+ assert.ok(studio.includes('Ce document compte'),'Studio : avertissement pages réelles')
+ assert.ok(studio.includes("g.title!==g.name.replace"),'Studio : aperçu Mes fichiers sans nom répété')
+ const page=readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
+ assert.ok(page.includes("objectFit:'contain'"),'Admin : couverture en entier')
+}
+
+
 console.log('OK • Studio produit numérique : validation, licences, accès, brouillon, parcours simulation complet')

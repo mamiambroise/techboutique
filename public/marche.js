@@ -283,7 +283,7 @@ function digitalDetail9(p){
 function excerptReader9(){
  const p=product(excerpt9)
  if(!p||+p.price===0||!p.digital?.excerpt)return ''
- const ex=p.digital.excerpt,pages=Math.max(1,Math.min(10,+ex.pages||3))
+ const ex=p.digital.excerpt,total=+ex.totalPages||0,pages=Math.max(1,Math.min(10,+ex.pages||3,total||10))
  let body=''
  if(ex.image&&/^data:image\//.test(ex.image)){
   body='<div class="excerptPage9"><img alt="Extrait de '+esc(p.name)+'" src="'+esc(ex.image)+'"><small>Extrait fourni par la boutique</small></div>'
@@ -423,7 +423,7 @@ function render(){
  const banner=demo?'<div class="demo between"><strong>Simulation</strong>'+link('/?demo=admin&boutique='+encodeURIComponent(shop||product(selected)?.sid||''),'Vue boutique','text')+btn('exit','Quitter')+'</div>':offline&&tab!=='home'?'<div class="demo">Connexion indisponible</div>':''
  let page={chat:thread9,home:home9,inbox:messages9,alerts:alerts9,library:library9,comparison:()=>compare9.length?grid(compare9.map(product).filter(Boolean)):emptyBox('Boxes','Aucun article sélectionné','Touchez Comparer sur une fiche article.',browse()),detail,cart:basket,account,orders,shops,request:requestShop,fav:()=>{const a=d.catalog.filter(p=>fav.includes(key(p)));return a.length?grid(a):emptyBox('Heart','Aucun favori','Touchez le cœur sur une fiche pour la retrouver ici.',browse())}}
  let title=tabs.find(x=>x[0]===tab)?.[2]||({alerts:'Notifications',comparison:'Comparatif',library:tr9('Mes fichiers'),fav:tr9('Favoris'),chat:'Messagerie',detail:'Fiche article',request:'Devenir boutique',shops:'Boutiques'})[tab]
- $('main').innerHTML=banner+(tab==='home'?'':'<h1 class="title row">'+btn('back',icon('ArrowLeft'),'round','','Retour')+title+'</h1>')+'<div class="'+(['home','fav'].includes(tab)?'':'narrow')+'">'+page[tab]()+'</div>'
+ $('main').innerHTML=banner+excerptReader9()+(tab==='home'?'':'<h1 class="title row">'+btn('back',icon('ArrowLeft'),'round','','Retour')+title+'</h1>')+'<div class="'+(['home','fav'].includes(tab)?'':'narrow')+'">'+page[tab]()+'</div>'
 }
 async function action(op,data){
  if(demo){

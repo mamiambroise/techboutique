@@ -70,7 +70,7 @@ async function makeAutoCover(file,productName,color){
   try{return {coverImage:await resizeImage(file),coverSource:'image'}}catch{}
  }
  const pages=await pdfPages(file)
- return {coverImage:drawCover({...meta,pages,fileName:file.name}),coverSource:'auto'}
+ return {coverImage:drawCover({...meta,pages,fileName:file.name}),coverSource:'auto',pages}
 }
 
 export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,onOtherTypes}){
@@ -147,7 +147,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
  function regenerateCover(color=d.cover||'vert'){
   const file=d.contents.find(c=>c.type==='file'&&c.name)
   const meta=autoCoverFor(file?.name||'',d.name,color)
-  patch({cover:color,coverSource:'auto',coverImage:drawCover({...meta,fileName:file?.name||''})})
+  patch({cover:color,coverSource:'auto',coverImage:drawCover({...meta,pages:file?.pages||d.excerpt?.totalPages||0,fileName:file?.name||''})})
  }
  async function pickCoverImage(e){
   const file=e.target.files?.[0];e.target.value=''
@@ -188,10 +188,13 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
        contents:d.contents.flatMap(x=>x.id===c.id?
        [{...x,name:first.name,size:first.size,title:x.title&&x.title!==x.name?x.title:label(first)},
         ...rest.map(f=>({...emptyContent('file'),name:f.name,size:f.size,title:label(f)}))]:[x])})
-      if(d.coverSource!=='custom'){
-       makeAutoCover(first,d.name||label(first),d.cover||'vert').then(cover=>
-        setD(prev=>prev.coverSource==='custom'?prev:{...prev,...cover})).catch(()=>{})
-      }
+      makeAutoCover(first,d.name||label(first),d.cover||'vert').then(cover=>{
+       const pages=cover.pages||0;delete cover.pages
+       setD(prev=>({...prev,...(prev.coverSource==='custom'?{}:cover),
+        contents:prev.contents.map(x=>x.name===first.name&&x.type==='file'?{...x,pages:pages||x.pages||0}:x),
+        excerpt:{...prev.excerpt,totalPages:pages||prev.excerpt?.totalPages||0,
+         pages:clampExcerptPages(prev.excerpt?.pages,pages||prev.excerpt?.totalPages||0)}}))
+      }).catch(()=>{})
      }
      return <>
     <input ref={el=>{fileInputs.current[c.id+'-doc']=el}} type="file" multiple hidden accept={DOC_ACCEPT} aria-label="Choisir un document PDF, Word, Excel" onChange={pick}/>
@@ -231,7 +234,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
    <h3>{d.name||'Nom du produit'}</h3>
    <p>{d.description||'La description du produit apparaîtra ici.'}</p>
    <b>{d.free?'Gratuit · 0 Ar':money(d.price)}</b>
-   <div className="catChips">{d.contents.map(c=><span className="chip" key={c.id}>{CONTENT_TYPES[c.type].label}{c.visibility==='avant'?' · aperçu':''}</span>)}{!d.free&&d.excerpt?.enabled&&<span className="chip">Extrait gratuit · {clampExcerptPages(d.excerpt.pages)} pages</span>}</div>
+   <div className="catChips">{d.contents.map(c=><span className="chip" key={c.id}>{CONTENT_TYPES[c.type].label}{c.visibility==='avant'?' · aperçu':''}</span>)}{!d.free&&d.excerpt?.enabled&&<span className="chip">Extrait gratuit · {clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)} {clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)>1?'pages':'page'}</span>}</div>
   </div>
  }
  function libraryPreview(){
@@ -244,7 +247,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
    {grants.length?grants.map(g=>{
     const state=accessState(g)
     return <div className="row" key={g.id}><div><strong>{g.title}</strong>
-     <small>{g.type==='licence'?(g.licences?.length?'Licence : '+g.licences[0]:'Licence en attente de stock'):g.type==='instructions'?g.text:g.name||g.url||CONTENT_TYPES[g.type].label}</small>
+     <small>{g.type==='licence'?(g.licences?.length?'Licence : '+g.licences[0]:'Licence en attente de stock'):g.type==='instructions'?g.text:g.type==='file'?((g.title&&g.name&&g.title!==g.name&&g.title!==g.name.replace(/\.[^.]+$/,''))?g.name+' · ':'')+detectFileKind(g.name||'')+(g.size?' · '+formatSize(g.size):''):g.url||CONTENT_TYPES[g.type].label}</small>
      <small>{state.expiresAt?'Expire le '+new Date(state.expiresAt).toLocaleDateString('fr-FR'):'Accès sans expiration'}{state.downloadsLeft!=null?' · '+state.downloadsLeft+' '+(state.downloadsLeft>1?'téléchargements restants':'téléchargement restant'):''}</small></div>
      <span className="chip">{g.type==='file'?'Télécharger':g.type==='licence'?'Copier':'Ouvrir'}</span></div>
    }):<p>Aucun contenu prêt pour le moment : ajoutez un contenu à l’étape 2.</p>}
@@ -302,10 +305,11 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
      <label className="check"><input type="checkbox" checked={!!d.excerpt?.enabled}
       onChange={e=>patch({excerpt:{...d.excerpt,enabled:e.target.checked}})}/>Proposer un extrait gratuit avant l’achat</label>
      {!!d.excerpt?.enabled&&<>
-      {field('Premières pages offertes en extrait',<select value={clampExcerptPages(d.excerpt.pages)}
-       onChange={e=>patch({excerpt:{...d.excerpt,pages:+e.target.value}})}>
-       {[1,2,3,5,10].map(n=><option key={n} value={n}>{n} {n>1?'pages':'page'}</option>)}</select>,
+      {field('Premières pages offertes en extrait',<select value={clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)}
+       onChange={e=>patch({excerpt:{...d.excerpt,pages:clampExcerptPages(+e.target.value,d.excerpt.totalPages)}})}>
+       {[1,2,3,5,10].filter(n=>!d.excerpt.totalPages||n<=d.excerpt.totalPages||n===clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)).map(n=><option key={n} value={n}>{n} {n>1?'pages':'page'}</option>)}</select>,
        'Le client lit seulement cet extrait : jamais le fichier complet, jamais les contenus après paiement.')}
+      {!!d.excerpt.totalPages&&<p className="studioProtect">Ce document compte {d.excerpt.totalPages} {d.excerpt.totalPages>1?'pages':'page'} : l’extrait montrera {clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)} {clampExcerptPages(d.excerpt.pages,d.excerpt.totalPages)>1?'pages':'page'}.</p>}
       <input ref={excerptDocInput} type="file" hidden accept={DOC_ACCEPT} aria-label="Choisir un fichier d’extrait document" onChange={pickExcerptFile}/>
       <input ref={excerptMediaInput} type="file" hidden accept="image/*" aria-label="Choisir une image d’extrait" onChange={pickExcerptFile}/>
       <div className="catChips">

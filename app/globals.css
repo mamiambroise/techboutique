@@ -101,8 +101,8 @@ summary{cursor:pointer}
 .cover-orange .studioCover{background:linear-gradient(135deg,#c96a12,#f0a04b)}
 .cover-rose .studioCover{background:linear-gradient(135deg,#c23a6b,#ef7fa5)}
 .studioPreviews{align-items:start}
-.studioCoverImg{width:100%;height:190px;object-fit:cover;object-position:top;border-radius:13px;display:block;margin:8px 0}
-.studioCoverBig{height:260px;object-fit:contain;background:#eef4f8}
+.studioCoverImg{width:100%;height:230px;object-fit:contain;object-position:center;background:#eef4f8;border-radius:13px;display:block;margin:8px 0}
+.studioCoverBig{height:340px;object-fit:contain;background:#eef4f8}
 .studioKeys{margin-top:10px}
 .studioKeys .row{padding:8px 0}
 @media(max-width:760px){.studioSteps button{font-size:11px;padding:7px 1px}.studioCover{height:88px}}

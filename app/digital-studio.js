@@ -114,10 +114,11 @@ export function autoCoverFor(fileName,productName='',color='vert'){
   title:txt(productName,90)||txt(String(fileName||'').replace(/\.[^.]+$/,''),90)||'Produit numérique',
   color:COVER_COLORS[color]?color:'vert',fileName:txt(fileName,160)}
 }
-export const clampExcerptPages=n=>Math.max(1,Math.min(10,Math.floor(+n)||3))
+export const clampExcerptPages=(n,totalPages=0)=>Math.max(1,Math.min(10,Math.floor(+n)||3,+totalPages>0?Math.floor(+totalPages):10))
 export function normalizeExcerpt(excerpt,free=false){
  const e=excerpt||{}
- return {enabled:!free&&e.enabled!==false,pages:clampExcerptPages(e.pages),
+ const totalPages=Math.max(0,Math.floor(+e.totalPages)||0)
+ return {enabled:!free&&e.enabled!==false,pages:clampExcerptPages(e.pages,totalPages),totalPages,
   fileName:txt(e.fileName,160),fileSize:+e.fileSize||0,
   image:isCoverImage(e.image)?e.image:''}
 }
@@ -127,7 +128,8 @@ export function publicExcerpt(product){
  const e=normalizeExcerpt(product.digital.excerpt,false)
  if(!e.enabled)return null
  const file=(product.digital.contents||[]).find(c=>c.type==='file'&&c.name)
- return {pages:e.pages,fileName:e.fileName||'',image:e.image||'',
+ const totalPages=e.totalPages||Math.max(0,Math.floor(+file?.pages)||0)
+ return {pages:clampExcerptPages(e.pages,totalPages),totalPages,fileName:e.fileName||'',image:e.image||'',
   format:file?FORMAT_BY_KIND[detectFileKind(file.name)]||detectFileKind(file.name):formatFromContents(product.digital.contents,product.digital.template)}
 }
 // Libellé d'accès sur la fiche : un produit gratuit ne parle pas de paiement.
@@ -196,7 +198,7 @@ export function emptyContent(type){
 export function emptyDraft(templateId='fichier'){
  const t=TEMPLATES.find(x=>x.id===templateId)||TEMPLATES[0]
  return {
-  template:t.id,name:'',cat:t.cat,description:'',cover:'vert',coverImage:'',coverSource:'',excerpt:{enabled:true,pages:3,fileName:'',fileSize:0,image:''},sku:'',
+  template:t.id,name:'',cat:t.cat,description:'',cover:'vert',coverImage:'',coverSource:'',excerpt:{enabled:true,pages:3,totalPages:0,fileName:'',fileSize:0,image:''},sku:'',
   contents:t.contents.map(emptyContent),
   price:'',free:false,delivery:'automatique',
   access:{preset:'vie',days:null,downloads:null},
