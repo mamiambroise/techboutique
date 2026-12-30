@@ -1,13 +1,77 @@
 'use client'
 import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {FileDown,PlayCircle,KeyRound,Link2,Boxes,Plus,X,Check,Trash2,Copy,ShieldCheck,Clock,Download,Store,Smartphone,Save,ArrowUp,ArrowDown,Star} from 'lucide-react'
-import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,detectFileKind,isAcceptedFile,DOC_ACCEPT,MEDIA_ACCEPT,LINK_KINDS,detectLinkKind,moveContent,formatSize,plural,deliveryWording,visibilityWording,libraryWording,categoryForFile,TEMPLATES as _T} from './digital-studio.js'
+import {TEMPLATES,CONTENT_TYPES,ACCESS_PRESETS,emptyDraft,emptyContent,draftFromProduct,parseLicenceKeys,licenceStock,contentReady,validateStudio,productPayload,duplicateDraft,grantContents,accessState,draftKey,serializeDraft,parseDraft,detectFileKind,isAcceptedFile,DOC_ACCEPT,MEDIA_ACCEPT,LINK_KINDS,detectLinkKind,moveContent,formatSize,plural,deliveryWording,visibilityWording,libraryWording,categoryForFile,autoCoverFor,COVER_COLORS,clampExcerptPages,TEMPLATES as _T} from './digital-studio.js'
 
 const money=n=>Number(n||0).toLocaleString('fr-FR')+' Ar'
 const templateIcons={fichier:FileDown,formation:PlayCircle,licence:KeyRound,acces:Link2,pack:Boxes}
 const contentIcons={file:FileDown,video:PlayCircle,link:Link2,licence:KeyRound,instructions:ShieldCheck}
 const covers=[['vert','Vert'],['bleu','Bleu'],['violet','Violet'],['orange','Orange'],['rose','Rose']]
 const steps=['Présentation','Contenu livré','Prix et accès','Aperçu client','Vérification']
+
+
+// Couverture générée localement (simulation) : dessinée sur canvas, sauf
+// image téléversée qui est redimensionnée. Aucun moteur PDF embarqué :
+// la vraie première page sera rendue côté serveur en phase 2.
+function wrapText(ctx,text,x,y,maxWidth,lineHeight,maxLines){
+ const words=String(text||'').split(/\s+/).filter(Boolean);let line='',lines=0
+ for(const w of words){
+  const test=line?line+' '+w:w
+  if(ctx.measureText(test).width>maxWidth&&line){
+   ctx.fillText(line,x,y);y+=lineHeight;lines++;line=w
+   if(lines>=maxLines-1)break
+  }else line=test
+ }
+ if(line&&lines<maxLines)ctx.fillText(line,x,y)
+ return y
+}
+function drawCover({title,format,color,pages,fileName}){
+ const canvas=document.createElement('canvas');canvas.width=480;canvas.height=640
+ const ctx=canvas.getContext('2d')
+ const [a,b]=COVER_COLORS[color]||COVER_COLORS.vert
+ const grad=ctx.createLinearGradient(0,0,480,640);grad.addColorStop(0,a);grad.addColorStop(1,b)
+ ctx.fillStyle=grad;ctx.fillRect(0,0,480,640)
+ ctx.fillStyle='rgba(255,255,255,.14)';ctx.beginPath();ctx.arc(410,80,150,0,7);ctx.fill()
+ ctx.beginPath();ctx.arc(40,590,120,0,7);ctx.fill()
+ ctx.fillStyle='rgba(255,255,255,.92)';ctx.font='700 25px system-ui,sans-serif'
+ ctx.fillText('TECHBOUTIQUE',42,66)
+ ctx.font='800 46px system-ui,sans-serif';ctx.fillStyle='#fff'
+ const endY=wrapText(ctx,title||'Produit numérique',42,190,396,56,5)
+ ctx.font='600 27px system-ui,sans-serif';ctx.fillStyle='rgba(255,255,255,.92)'
+ ctx.fillText(format||'Fichier numérique',42,Math.min(520,endY+92))
+ if(pages)ctx.fillText(pages+(pages>1?' pages':' page'),42,Math.min(562,endY+134))
+ ctx.font='500 20px system-ui,sans-serif';ctx.fillStyle='rgba(255,255,255,.75)'
+ wrapText(ctx,fileName||'',42,600,396,24,1)
+ return canvas.toDataURL('image/jpeg',.82)
+}
+async function resizeImage(file,max=600){
+ const url=URL.createObjectURL(file)
+ try{
+  const img=new Image();img.src=url;await img.decode()
+  const scale=Math.min(1,max/Math.max(img.width,img.height))
+  const canvas=document.createElement('canvas')
+  canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale))
+  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
+  return canvas.toDataURL('image/jpeg',.82)
+ }finally{URL.revokeObjectURL(url)}
+}
+async function pdfPages(file){
+ try{
+  if(!/\.pdf$/i.test(file.name)||file.size>25e6)return 0
+  const text=new TextDecoder('latin1').decode(await file.arrayBuffer())
+  const count=(text.match(/\/Type\s*\/Page(?![a-zA-Z])/g)||[]).length
+  if(count)return count
+  const m=text.match(/\/Count\s+(\d+)/);return m?+m[1]:0
+ }catch{return 0}
+}
+async function makeAutoCover(file,productName,color){
+ const meta=autoCoverFor(file.name,productName,color)
+ if(meta.source==='image'){
+  try{return {coverImage:await resizeImage(file),coverSource:'image'}}catch{}
+ }
+ const pages=await pdfPages(file)
+ return {coverImage:drawCover({...meta,pages,fileName:file.name}),coverSource:'auto'}
+}
 
 export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,onOtherTypes}){
  const isNew=!p.id
@@ -25,6 +89,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
  })
  const panel=useRef(null)
  const fileInputs=useRef({})
+ const coverInput=useRef(null),excerptDocInput=useRef(null),excerptMediaInput=useRef(null)
  const check=useMemo(()=>validateStudio(d),[d])
  const stock=licenceStock(d.contents)
 
@@ -44,7 +109,7 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
  function move(n){setStep(n);setWarn('');panel.current?.scrollTo(0,0)}
  function chooseTemplate(id){
   const base=emptyDraft(id)
-  setD(prev=>({...base,name:prev.name,cat:base.cat,description:prev.description,cover:prev.cover,sku:prev.sku,price:prev.price,free:prev.free}))
+  setD(prev=>({...base,name:prev.name,cat:base.cat,description:prev.description,cover:prev.cover,coverImage:prev.coverImage,coverSource:prev.coverSource,excerpt:prev.excerpt,sku:prev.sku,price:prev.price,free:prev.free}))
   setPhase('steps');move(0)
  }
  function clearDraft(){
@@ -79,6 +144,25 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
  const field=(label,node,hint)=><label>{label}{node}{hint&&<small>{hint}</small>}</label>
  const text=(key,label,props={})=>field(label,<input value={d[key]??''} onChange={e=>patch({[key]:e.target.value})} {...props}/>,props.hint)
 
+ function regenerateCover(color=d.cover||'vert'){
+  const file=d.contents.find(c=>c.type==='file'&&c.name)
+  const meta=autoCoverFor(file?.name||'',d.name,color)
+  patch({cover:color,coverSource:'auto',coverImage:drawCover({...meta,fileName:file?.name||''})})
+ }
+ async function pickCoverImage(e){
+  const file=e.target.files?.[0];e.target.value=''
+  if(!file)return
+  try{patch({coverImage:await resizeImage(file),coverSource:'custom'})}
+  catch{setWarn('Image de couverture illisible : choisissez une image JPG, PNG ou WebP.')}
+ }
+ async function pickExcerptFile(e){
+  const file=e.target.files?.[0];e.target.value=''
+  if(!file)return
+  if(!isAcceptedFile(file.name)){setWarn('Format d’extrait non accepté : '+file.name);return}
+  let image=''
+  if(detectFileKind(file.name)==='Images'){try{image=await resizeImage(file)}catch{}}
+  patch({excerpt:{...d.excerpt,enabled:true,fileName:file.name,fileSize:file.size,image}})
+ }
  function contentCard(c){
   const Icon=contentIcons[c.type]||FileDown
   const meta=CONTENT_TYPES[c.type]
@@ -104,6 +188,10 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
        contents:d.contents.flatMap(x=>x.id===c.id?
        [{...x,name:first.name,size:first.size,title:x.title&&x.title!==x.name?x.title:label(first)},
         ...rest.map(f=>({...emptyContent('file'),name:f.name,size:f.size,title:label(f)}))]:[x])})
+      if(d.coverSource!=='custom'){
+       makeAutoCover(first,d.name||label(first),d.cover||'vert').then(cover=>
+        setD(prev=>prev.coverSource==='custom'?prev:{...prev,...cover})).catch(()=>{})
+      }
      }
      return <>
     <input ref={el=>{fileInputs.current[c.id+'-doc']=el}} type="file" multiple hidden accept={DOC_ACCEPT} aria-label="Choisir un document PDF, Word, Excel" onChange={pick}/>
@@ -138,12 +226,12 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
  function previewCard(){
   const Icon=templateIcons[d.template]||FileDown
   return <div className={'studioPreview cover-'+(d.cover||'vert')}>
-   <div className="studioCover"><Icon size={34}/></div>
+   {d.coverImage?<img className="studioCoverImg" src={d.coverImage} alt="Couverture du produit"/>:<div className="studioCover"><Icon size={34}/></div>}
    <small>{s.name} · {d.cat||'Catégorie'}</small>
    <h3>{d.name||'Nom du produit'}</h3>
    <p>{d.description||'La description du produit apparaîtra ici.'}</p>
    <b>{d.free?'Gratuit · 0 Ar':money(d.price)}</b>
-   <div className="catChips">{d.contents.map(c=><span className="chip" key={c.id}>{CONTENT_TYPES[c.type].label}{c.visibility==='avant'?' · aperçu':''}</span>)}</div>
+   <div className="catChips">{d.contents.map(c=><span className="chip" key={c.id}>{CONTENT_TYPES[c.type].label}{c.visibility==='avant'?' · aperçu':''}</span>)}{!d.free&&d.excerpt?.enabled&&<span className="chip">Extrait gratuit · {clampExcerptPages(d.excerpt.pages)} pages</span>}</div>
   </div>
  }
  function libraryPreview(){
@@ -188,8 +276,17 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
     <div className="duo">{text('name','Nom du produit',{required:true,placeholder:'Ex. Formation photo sur mobile'})}
     {text('cat','Catégorie',{required:true})}</div>
     {field('Description pour le client',<textarea rows={3} value={d.description} placeholder="Ce que le client va apprendre ou recevoir…" onChange={e=>patch({description:e.target.value})}/>)}
-    {field('Couverture',<div className="catChips">{covers.map(([id,label])=>
-     <button type="button" key={id} aria-pressed={(d.cover||'vert')===id} onClick={()=>patch({cover:id})}>{label}</button>)}</div>)}
+    <h3>Couverture</h3>
+    {d.coverImage?<img className="studioCoverImg studioCoverBig" src={d.coverImage} alt="Couverture du produit"/>
+     :<p className="studioProtect">La couverture sera créée automatiquement quand vous choisirez un fichier à l’étape 2. En simulation, elle est dessinée sur cet appareil (titre et format) ; la vraie première page du PDF sera générée côté serveur en phase réelle.</p>}
+    {!!d.coverImage&&<small>{d.coverSource==='custom'?'Votre image de couverture':d.coverSource==='image'?'Couverture : votre image téléversée':'Couverture automatique dessinée en simulation (titre + format). En phase serveur : première page réelle du document.'}</small>}
+    {field('Couleur de la couverture automatique',<div className="catChips">{covers.map(([id,label])=>
+     <button type="button" key={id} aria-pressed={(d.cover||'vert')===id} onClick={()=>d.coverSource==='custom'?patch({cover:id}):regenerateCover(id)}>{label}</button>)}</div>)}
+    <input ref={coverInput} type="file" hidden accept="image/*" aria-label="Choisir ma propre image de couverture" onChange={pickCoverImage}/>
+    <div className="catChips">
+     <button type="button" className="ghost" onClick={()=>coverInput.current?.click()}>Téléverser ma propre couverture</button>
+     {d.coverSource==='custom'&&<button type="button" className="ghost" onClick={()=>regenerateCover()}>Revenir à la couverture automatique</button>}
+    </div>
     <h3>Aperçu de la fiche client</h3>{previewCard()}
    </>}
    {phase==='steps'&&step===1&&<>
@@ -197,6 +294,30 @@ export default function DigitalStudio({shop:s,product:p,onSave,close,busy,error,
     {d.contents.map(contentCard)}
     <div className="catChips">
      <button type="button" onClick={()=>addContent('file')}><Plus size={15}/> Ajouter un fichier</button>
+    </div>
+    <div className="matrix studioCard">
+     <div className="heading"><span className="typeLine studioType"><FileDown size={18}/><b>Extrait gratuit</b></span>
+     {!d.free&&d.excerpt?.enabled&&<span className="chip">Visible avant achat</span>}</div>
+     {d.free?<p>Produit gratuit : l’extrait est inutile, le client reçoit tout dès la commande gratuite.</p>:<>
+     <label className="check"><input type="checkbox" checked={!!d.excerpt?.enabled}
+      onChange={e=>patch({excerpt:{...d.excerpt,enabled:e.target.checked}})}/>Proposer un extrait gratuit avant l’achat</label>
+     {!!d.excerpt?.enabled&&<>
+      {field('Premières pages offertes en extrait',<select value={clampExcerptPages(d.excerpt.pages)}
+       onChange={e=>patch({excerpt:{...d.excerpt,pages:+e.target.value}})}>
+       {[1,2,3,5,10].map(n=><option key={n} value={n}>{n} {n>1?'pages':'page'}</option>)}</select>,
+       'Le client lit seulement cet extrait : jamais le fichier complet, jamais les contenus après paiement.')}
+      <input ref={excerptDocInput} type="file" hidden accept={DOC_ACCEPT} aria-label="Choisir un fichier d’extrait document" onChange={pickExcerptFile}/>
+      <input ref={excerptMediaInput} type="file" hidden accept="image/*" aria-label="Choisir une image d’extrait" onChange={pickExcerptFile}/>
+      <div className="catChips">
+       <button type="button" className="ghost" onClick={()=>excerptDocInput.current?.click()}>Fichier d’extrait séparé (document)</button>
+       <button type="button" className="ghost" onClick={()=>excerptMediaInput.current?.click()}>Image d’extrait</button>
+       {!!d.excerpt.fileName&&<button type="button" className="ghost" onClick={()=>patch({excerpt:{...d.excerpt,fileName:'',fileSize:0,image:''}})}>Retirer le fichier d’extrait</button>}
+      </div>
+      {!!d.excerpt.fileName&&<p><b>{d.excerpt.fileName}</b><small> · {detectFileKind(d.excerpt.fileName)}{d.excerpt.fileSize?' · '+formatSize(d.excerpt.fileSize):''}</small></p>}
+      {!!d.excerpt.image&&<img className="studioCoverImg" src={d.excerpt.image} alt="Aperçu de l’extrait"/>}
+      <small>En simulation, l’extrait est généré localement et clairement étiqueté ; en phase serveur, les pages d’extrait seront générées et stockées côté serveur, sans exposer le fichier complet.</small>
+     </>}
+     </>}
     </div>
     <details className="studioAdvanced"><summary>Autres contenus et options</summary>
      <div className="catChips">{Object.entries(CONTENT_TYPES).filter(([type])=>type!=='file').map(([type,meta])=>

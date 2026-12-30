@@ -1,6 +1,6 @@
 // Tests du Studio produit numérique (phase 1, simulation).
 import assert from 'node:assert'
-import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,DOC_ACCEPT,MEDIA_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage,displayCategory,sendAttribute} from './app/digital-studio.js'
+import {emptyDraft,emptyContent,parseLicenceKeys,licenceStock,validateStudio,productPayload,duplicateDraft,grantContents,accessState,publicDigital,serializeDraft,parseDraft,detectFileKind,detectLinkKind,moveContent,FILE_FORMATS,DOC_ACCEPT,MEDIA_ACCEPT,isAcceptedFile,TEMPLATES,formatSize,plural,deliveryWording,visibilityWording,libraryWording,formatFromContents,categoryForFile,quantityLimit,preferredPaymentMethod,pendingAccessMessage,displayCategory,sendAttribute,autoCoverFor,normalizeExcerpt,publicExcerpt,clampExcerptPages,isCoverImage} from './app/digital-studio.js'
 import {reset,asShop,client} from './app/simulations.js'
 
 // 1. Publication bloquée : livraison automatique sans contenu prêt.
@@ -348,4 +348,68 @@ import {reset,asShop,client} from './app/simulations.js'
  assert.ok(page.includes("plural(files,'fichier','fichiers')"),'Admin : chip nombre de fichiers')
  assert.ok(page.includes("'Produit publié en simulation'"),'Admin : toast publication harmonisé')
 }
+
+// 14. Couverture automatique + extrait gratuit (simulation).
+{
+ // Couverture : dessinée pour les documents, image elle-même pour les images.
+ assert.equal(autoCoverFor('livre.pdf','Esprit entrepreneuriat','bleu').source,'auto')
+ assert.equal(autoCoverFor('livre.pdf','Esprit entrepreneuriat','bleu').format,'PDF')
+ assert.equal(autoCoverFor('photo.jpg','Photo','vert').source,'image')
+ assert.equal(autoCoverFor('guide.docx','','inconnue').color,'vert')
+ assert.equal(isCoverImage('data:image/jpeg;base64,AAAA'),true)
+ assert.equal(isCoverImage('https://example.invalid/x.jpg'),false)
+ assert.equal(isCoverImage('data:image/jpeg;base64,'+'A'.repeat(300000)),false,'couverture trop lourde refusée')
+ // Extrait : activé par défaut, pages bornées, jamais pour un gratuit.
+ const d=emptyDraft('fichier');d.name='Livre Test';d.cat='Livres PDF';d.price=15000
+ d.contents[0].name='livre.pdf';d.contents[0].title='livre'
+ d.coverImage='data:image/jpeg;base64,AAAA';d.coverSource='auto'
+ assert.equal(d.excerpt.enabled,true,'extrait activé par défaut')
+ assert.equal(clampExcerptPages(99),10);assert.equal(clampExcerptPages(0),3)
+ d.contents.push({id:'secret',type:'instructions',title:'Instructions',visibility:'apres',version:1,text:'CODE-SECRET-APRES-PAIEMENT'})
+ d.contents.push({id:'lien',type:'link',title:'Lien privé',visibility:'apres',version:1,url:'https://example.invalid/prive-secret'})
+ const paid=productPayload(d,{})
+ const pub=publicDigital(paid)
+ assert.equal(pub.coverImage,d.coverImage,'couverture dans le résumé public')
+ assert.equal(pub.coverSource,'auto')
+ assert.deepEqual({pages:pub.excerpt.pages,format:pub.excerpt.format},{pages:3,format:'PDF'})
+ const pubJson=JSON.stringify(pub)
+ assert.ok(!pubJson.includes('CODE-SECRET'),'extrait/résumé : aucune instruction privée')
+ assert.ok(!pubJson.includes('prive-secret'),'extrait/résumé : aucun lien privé')
+ // Extrait désactivé par le vendeur.
+ d.excerpt={enabled:false,pages:3,fileName:'',fileSize:0,image:''}
+ assert.equal(publicDigital(productPayload(d,{})).excerpt,null,'extrait désactivé : rien côté client')
+ // Produit gratuit : pas d’extrait, même si activé dans le brouillon.
+ d.free=true;d.price=0;d.excerpt={enabled:true,pages:5,fileName:'extrait.pdf',fileSize:10,image:''}
+ const free=productPayload(d,{})
+ assert.equal(free.digital.excerpt.enabled,false,'gratuit : extrait désactivé au payload')
+ assert.equal(publicExcerpt(free),null,'gratuit : aucun extrait public')
+ assert.equal(normalizeExcerpt({enabled:true,pages:5},true).enabled,false)
+ // Parcours simulation : couverture + extrait visibles au marché, sans fuite.
+ reset()
+ const admin=asShop('numerique')
+ const draft=emptyDraft('fichier');draft.name='Livre Couverture Test';draft.cat='Livres PDF'
+ draft.price=20000;draft.sku='NUM-COVER';draft.description='Un livre de test.'
+ draft.contents[0].name='livre-test.pdf';draft.contents[0].title='livre-test'
+ draft.coverImage='data:image/jpeg;base64,BBBB';draft.coverSource='auto'
+ draft.excerpt={enabled:true,pages:5,fileName:'',fileSize:0,image:''}
+ admin({...productPayload(draft,{}),op:'product',sid:'numerique'})
+ const view=client(true)
+ const item=view.catalog.find(p=>p.name==='Livre Couverture Test')
+ assert.ok(item,'produit couverture au marché')
+ assert.equal(item.digital.coverImage,'data:image/jpeg;base64,BBBB')
+ assert.equal(item.digital.excerpt.pages,5)
+ // Garde-fous source UI : boutons et lecteur d’extrait, couverture marché/Admin.
+ const {readFileSync}=await import('node:fs')
+ const studio=readFileSync(new URL('./app/DigitalStudio.jsx',import.meta.url),'utf8')
+ assert.ok(studio.includes('Proposer un extrait gratuit'),'Studio : option extrait')
+ assert.ok(studio.includes('Téléverser ma propre couverture'),'Studio : couverture personnalisée')
+ assert.ok(studio.includes('makeAutoCover'),'Studio : couverture auto au choix du fichier')
+ const marche=readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
+ assert.ok(marche.includes('Lire l’extrait gratuit'),'marché : bouton extrait')
+ assert.ok(marche.includes('excerptReader9'),'marché : lecteur d’extrait')
+ assert.ok(marche.includes('p.digital?.coverImage'),'marché : couverture sur cartes/fiche')
+ const page=readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
+ assert.ok(page.includes('x.digital?.coverImage'),'Admin : couverture dans la liste')
+}
+
 console.log('OK • Studio produit numérique : validation, licences, accès, brouillon, parcours simulation complet')

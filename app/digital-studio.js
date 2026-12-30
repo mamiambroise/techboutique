@@ -98,6 +98,38 @@ export function displayCategory(product){
  if(file&&GENERIC_CATEGORIES.has(product.cat))return categoryForFile(file.name)
  return product?.cat||''
 }
+// Couverture automatique + extrait gratuit (simulation).
+// Choix technique : pas de moteur PDF (pdfjs-dist + worker = plusieurs Mo
+// à télécharger sur mobile, fragile hors-ligne). La couverture est donc
+// DESSINÉE localement dans le navigateur (titre, format, couleur), sauf si
+// le fichier choisi est une image : elle sert alors de couverture.
+// En phase serveur, la vraie première page sera rendue et stockée côté
+// serveur. L'image générée reste locale (data URL JPEG compressée).
+export const COVER_COLORS={vert:['#0c816d','#12b58f'],bleu:['#2761bd','#4b9be0'],violet:['#6052cd','#9a7fe0'],orange:['#c96a12','#f0a04b'],rose:['#c23a6b','#ef7fa5']}
+export const MAX_COVER_DATA_URL=260000
+export const isCoverImage=x=>typeof x==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(x)&&x.length<=MAX_COVER_DATA_URL
+export function autoCoverFor(fileName,productName='',color='vert'){
+ const kind=detectFileKind(fileName)
+ return {source:kind==='Images'?'image':'auto',format:FORMAT_BY_KIND[kind]||kind,
+  title:txt(productName,90)||txt(String(fileName||'').replace(/\.[^.]+$/,''),90)||'Produit numérique',
+  color:COVER_COLORS[color]?color:'vert',fileName:txt(fileName,160)}
+}
+export const clampExcerptPages=n=>Math.max(1,Math.min(10,Math.floor(+n)||3))
+export function normalizeExcerpt(excerpt,free=false){
+ const e=excerpt||{}
+ return {enabled:!free&&e.enabled!==false,pages:clampExcerptPages(e.pages),
+  fileName:txt(e.fileName,160),fileSize:+e.fileSize||0,
+  image:isCoverImage(e.image)?e.image:''}
+}
+// Extrait public : jamais le fichier complet, jamais de contenu privé.
+export function publicExcerpt(product){
+ if(!product?.digital||+product.price===0)return null
+ const e=normalizeExcerpt(product.digital.excerpt,false)
+ if(!e.enabled)return null
+ const file=(product.digital.contents||[]).find(c=>c.type==='file'&&c.name)
+ return {pages:e.pages,fileName:e.fileName||'',image:e.image||'',
+  format:file?FORMAT_BY_KIND[detectFileKind(file.name)]||detectFileKind(file.name):formatFromContents(product.digital.contents,product.digital.template)}
+}
 // Libellé d'accès sur la fiche : un produit gratuit ne parle pas de paiement.
 export function sendAttribute(price,send){
  if(+price===0)return ['Accès','Automatique dès la commande gratuite']
@@ -164,7 +196,7 @@ export function emptyContent(type){
 export function emptyDraft(templateId='fichier'){
  const t=TEMPLATES.find(x=>x.id===templateId)||TEMPLATES[0]
  return {
-  template:t.id,name:'',cat:t.cat,description:'',cover:'',sku:'',
+  template:t.id,name:'',cat:t.cat,description:'',cover:'vert',coverImage:'',coverSource:'',excerpt:{enabled:true,pages:3,fileName:'',fileSize:0,image:''},sku:'',
   contents:t.contents.map(emptyContent),
   price:'',free:false,delivery:'automatique',
   access:{preset:'vie',days:null,downloads:null},
@@ -174,7 +206,7 @@ export function emptyDraft(templateId='fichier'){
 export function draftFromProduct(p){
  if(p?.digital){
   const d=structuredClone(p.digital)
-  return {...emptyDraft(d.template),...d,name:p.name,cat:p.cat,sku:p.sku||'',price:p.price,free:+p.price===0,visible:!!p.visible}
+  return {...emptyDraft(d.template),...d,cover:d.cover||'vert',coverImage:isCoverImage(d.coverImage)?d.coverImage:'',coverSource:d.coverSource||'',excerpt:normalizeExcerpt(d.excerpt,+p.price===0),name:p.name,cat:p.cat,sku:p.sku||'',price:p.price,free:+p.price===0,visible:!!p.visible}
  }
  // Ancien produit numérique sans modèle Studio : on reconstruit un brouillon minimal.
  const format=p?.options?.format||''
@@ -251,7 +283,7 @@ export function productPayload(d,existing={}){
    quota:'Illimitée'
   },
   digital:{
-   template:d.template,description:txt(d.description,600),cover:txt(d.cover,200),
+   template:d.template,description:txt(d.description,600),cover:COVER_COLORS[d.cover]?d.cover:'vert',coverImage:isCoverImage(d.coverImage)?d.coverImage:'',coverSource:['auto','image','custom'].includes(d.coverSource)?d.coverSource:'',excerpt:normalizeExcerpt(d.excerpt,d.free),
    contents:structuredClone(d.contents||[]),delivery:d.delivery,
    access:{preset:d.access?.preset||'vie',days:d.access?.days?+d.access.days:null,downloads:d.access?.downloads?+d.access.downloads:null},
    versionPolicy:d.versionPolicy||'nouvelle',
@@ -323,7 +355,7 @@ export function publicDigital(product){
  if(!d)return null
  const stock=licenceStock(d.contents)
  return {
-  template:d.template,description:d.description||'',cover:d.cover||'',delivery:d.delivery,format:formatFromContents(d.contents,d.template),
+  template:d.template,description:d.description||'',cover:d.cover||'vert',coverImage:isCoverImage(d.coverImage)?d.coverImage:'',coverSource:d.coverSource||'',excerpt:publicExcerpt(product),delivery:d.delivery,format:formatFromContents(d.contents,d.template),
   access:d.access,licenceAvailable:licenceContents(d.contents).length?stock.available:null,
   contents:(d.contents||[]).map(c=>({type:c.type,title:c.title||CONTENT_TYPES[c.type]?.label||c.type,visibility:c.visibility||'apres',...(c.type==='file'&&c.name?{fileKind:detectFileKind(c.name)}:{}),
    ...(c.visibility==='avant'&&c.type==='instructions'?{text:c.text}:{})}))

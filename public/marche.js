@@ -13,7 +13,7 @@ const id=()=>crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomVa
 const toast=t=>{clearTimeout(timer);$('#toast').textContent=t;timer=setTimeout(()=>$('#toast').textContent='',3900)}
 const tabs=[['home','Store','Accueil'],['inbox','Chat','Messages'],['cart','ShoppingCart','Panier'],['orders','ShoppingBag','Achats'],['account','UserRound','Compte']]
 const art='<svg class="art" viewBox="0 0 190 200" aria-hidden="true"><circle cx="100" cy="100" r="76" fill="#ffffff0c"/><circle cx="100" cy="100" r="89" stroke="#ffffff22" stroke-dasharray="5 6" fill="none"/><g transform="rotate(9 99 108)"><path d="M63 76V55a34 34 0 0 1 68 0v21" fill="none" stroke="#fff" stroke-width="9"/><path d="M32 62H148L163 168H22Z" fill="#52d8ae"/><path d="M32 62H129L142 168H22Z" fill="#b4f6db"/><path d="M53 87c3 48 56 48 59 0" fill="none" stroke="#097863" stroke-width="9" stroke-linecap="round"/><path d="m118 119 37-9 23 18-37 11z" fill="#ffdd83"/><path d="m118 119 23 20v43l-23-21" fill="#e99737"/><path d="m141 139 37-11v43l-37 11" fill="#ffc457"/><path d="m136 114 23 19v14" fill="none" stroke="#fff3cc" stroke-width="8"/></g><path d="M158 25l5 14 13 4-13 5-5 13-5-13-13-5 13-4zM24 29l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" fill="#ffc85c"/></svg>'
-let deep9=false
+let deep9=false,excerpt9=''
 const glyphs={
  Chat:'<path d="M21 11a9 9 0 0 1-13 8l-6 2 2-5a9 9 0 1 1 17-5"/><path d="M8 10h8M8 14h5"/>',
  Bell:'<path d="M18 9a6 6 0 0 0-12 0c0 6-3 7-3 8h18c0-1-3-2-3-8M10 21h4"/>',
@@ -251,6 +251,7 @@ function invite(){
 function emptyBox(ic,h,t,action=''){return '<div class="box center stack">'+icon(ic)+'<h2>'+h+'</h2><p>'+esc(t)+'</p>'+action+'</div>'}
 const browse=()=>btn('reset','Parcourir le marché','primary')
 function artFor(p){
+ if(!saving&&p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage))return '<img loading="lazy" alt="Couverture de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.digital.coverImage)+'">'
  if(visual9(p))return visual9(p)
  if(!saving&&p.photos?.length)return '<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(p.photos[0])+'">'
  const n=p.name.toLowerCase(),i=/vidéoprojecteur/.test(n)?'Projector':/minibus|4×4/.test(n)?'Car':/salle/.test(n)?'Building2':/arche|décoration/.test(n)?'Flower2':/baskets/.test(n)?'Footprints':/polo|t-shirt|costume/.test(n)?'Shirt':p.kind==='Numérique'?'FileDown':p.kind==='Ticket'?'Ticket':p.kind==='Recharge'?'Smartphone':/caméra|camera/.test(n)?'Camera':/routeur|router/.test(n)?'Router':/écouteur|casque/.test(n)?'Headphones':/portable|ordinateur/.test(n)?'Laptop':/forfait|internet/.test(n)?'Wifi':/installation/.test(n)?'Wrench':/kit/.test(n)?'Boxes':/téléphone/.test(n)?'Smartphone':'Package'
@@ -275,7 +276,29 @@ function digitalDetail9(p){
  return '<div class="box stack"><h2>Contenu numérique</h2>'+(p.digital.description?'<p>'+esc(p.digital.description)+'</p>':'')+
  '<p>'+esc(access)+' · '+esc(delivery)+'</p>'+
  (p.digital.contents||[]).map(c=>'<div class="between prop"><small>'+esc(c.type==='file'&&c.fileKind?c.fileKind:labels[c.type]||c.type)+'</small><b>'+esc(c.title)+(c.visibility==='avant'?' · aperçu':free?' · dès la commande gratuite':' · après paiement')+'</b>'+(c.text?'<p>'+esc(c.text)+'</p>':'')+'</div>').join('')+
+ (+p.price>0&&p.digital.excerpt?btn('excerpt',icon('FileDown')+' Lire l’extrait gratuit · '+plural9(p.digital.excerpt.pages,'page','pages'),'alt',key(p)):'')+
  (p.digital.licenceAvailable!=null?'<small>'+plural9(p.digital.licenceAvailable,'licence disponible','licences disponibles')+'</small>':'')+'</div>'
+}
+
+function excerptReader9(){
+ const p=product(excerpt9)
+ if(!p||+p.price===0||!p.digital?.excerpt)return ''
+ const ex=p.digital.excerpt,pages=Math.max(1,Math.min(10,+ex.pages||3))
+ let body=''
+ if(ex.image&&/^data:image\//.test(ex.image)){
+  body='<div class="excerptPage9"><img alt="Extrait de '+esc(p.name)+'" src="'+esc(ex.image)+'"><small>Extrait fourni par la boutique</small></div>'
+ }else{
+  for(let i=1;i<=pages;i++){
+   body+='<div class="excerptPage9">'+(i===1&&p.digital.coverImage?'<img alt="Couverture de '+esc(p.name)+'" src="'+esc(p.digital.coverImage)+'">':'')+
+   '<small>Page '+i+' sur '+pages+' · Extrait gratuit</small><h3>'+esc(p.name)+'</h3>'+
+   '<p>'+esc(i===1?(p.digital.description||'Découvrez le début de ce produit numérique.'):'La suite de l’extrait se lira ici. En simulation, les pages sont un aperçu étiqueté : le fichier complet reste réservé aux acheteurs.')+'</p>'+
+   '<p><small>Format : '+esc(ex.format||p.digital.format||'Numérique')+(ex.fileName?' · Extrait : '+esc(ex.fileName):'')+'</small></p></div>'
+  }
+ }
+ return '<div class="excerptOverlay9" role="dialog" aria-label="Extrait gratuit de '+esc(p.name)+'"><div class="excerptBox9 stack">'+
+ '<div class="between"><div><small>Extrait gratuit · simulation</small><h2>'+esc(p.name)+'</h2></div>'+btn('closeExcerpt','Fermer','alt')+'</div>'+
+ '<p>Cet aperçu montre uniquement l’extrait offert par la boutique. Le fichier complet est disponible dans « Mes fichiers » après paiement intégral confirmé.</p>'+
+ body+btn('closeExcerpt','Fermer l’extrait','primary')+'</div></div>'
 }
 
 function detail(){
@@ -467,6 +490,8 @@ async function handle(a,v,form){
  if(a==='proposal'){
  let m=d.messages.find(x=>x.id===v);units=m.qty;go('detail',m.sid+'~'+m.pid);return
  }
+ if(a==='excerpt'){excerpt9=v;render();return}
+ if(a==='closeExcerpt'){excerpt9='';render();return}
  if(a==='demoPay'&&demo){
  const x=d.orders.find(o=>o.id===v)
  await action('demoPay',{id:v,sid:x.sid});render();toast('Paiement simulé · aucun transfert réel');return

@@ -116,3 +116,9 @@ grants côté client.
   coupure d'accès au remboursement, journal des téléchargements.
 - Ouverture du Studio en mode réel seulement quand ces garanties
   existent, avec l'authentification TECHBOUTIQUE native.
+
+
+## Couverture automatique et extrait gratuit (simulation, 2026-12-30)
+
+- Au choix d'un fichier, une couverture est générée localement dans le navigateur : dessinée (titre, format, couleur, nombre de pages PDF si détectable) pour les documents, image redimensionnée si le fichier est une image. Pas de moteur PDF embarqué (poids mobile) : la vraie première page sera rendue côté serveur en phase 2. L'admin peut changer de couleur, régénérer, ou téléverser sa propre image (redimensionnée, data URL locale compressée).
+- Extrait gratuit : activé par défaut pour les produits payants, nombre de premières pages réglable (1 à 10), fichier d'extrait séparé optionnel. Côté client, « Lire l'extrait gratuit » ouvre un lecteur montrant uniquement l'extrait, étiqueté simulation, sans téléchargement du fichier complet ni fuite des contenus après paiement. Masqué pour les produits gratuits. En phase serveur, les pages d'extrait seront générées et stockées côté serveur.
