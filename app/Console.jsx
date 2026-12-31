@@ -49,7 +49,7 @@ const protection=<p>Utilisez un compte distinct. L’accès au site privé doit 
 export function Console({db:d,active,api}){
  const {form,list,nav,search,match}=api
  const tr=t=>translate(d,t),f=(k,t,...rest)=>api.fld(k,tr(t),...rest),box=(t,...args)=>api.section(tr(t),...args),row=(t,...args)=>api.row(tr(t),...args),btn=(t,...args)=>api.btn(tr(t),...args),link=(t,...args)=>api.link(tr(t),...args),metrics=a=>api.metrics(a.map(([icon,label,...etc])=>[icon,tr(label),...etc]))
- const i=labels.indexOf(active),c=d.config,t=d.today,zone=c.zone,can=n=>d.perms.includes(n),stores=d.directory,shops=stores.map(x=>[x.id,x.name]),name=id=>stores.find(x=>x.id===id)?.name||'Plateforme',plansNow=d.plans,sec=d.security
+ const i=labels.indexOf(active),c=d.config,t=d.today,zone=c.zone,can=n=>d.perms.includes(n),stores=d.directory,shops=stores.map(x=>[x.id,x.name]),name=id=>stores.find(x=>x.id===id)?.name||'Plateforme',plansNow=d.plans||[],sec=d.security||{devices:[],events:[]}
  const [month,M]=useState(t.slice(0,7)),[filter,F]=useState('')
  const show=(title,body)=>form(title,'',body),act=(label,op,body,params={},style='ghost',submit='Enregistrer')=>btn(label,()=>form(label,op,body,params,undefined,submit),style)
  const create=(label,op,body)=>act(label,op,body,{},''),reason=area('reason','Motif','',true,600),target=x=>({sid:x.id}),key=x=>({id:x.id})

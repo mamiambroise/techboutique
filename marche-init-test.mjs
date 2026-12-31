@@ -6,7 +6,7 @@
 import assert from 'node:assert'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import {validSimData} from './app/simulations.js'
+import {validSimData,SIM_VERSION} from './app/simulations.js'
 
 // 1. Syntaxe de tous les scripts publics servis tels quels.
 for(const f of fs.readdirSync(new URL('./public/',import.meta.url)).filter(x=>x.endsWith('.js'))){
@@ -52,8 +52,8 @@ const opened=(label,r)=>{
 // 3. Aucune donnée, puis données migrées relues.
 const fresh=boot();opened('aucune donnée',fresh)
 const v2=fresh.storage.getItem('tb.shops.v9')
-assert.equal(JSON.parse(v2).simVersion,8)
-opened('données v8',boot({'tb.shops.v9':v2}))
+assert.equal(JSON.parse(v2).simVersion,SIM_VERSION)
+opened('données version courante',boot({'tb.shops.v9':v2}))
 
 // 4. Ancien format v1 « Maison Soa », variantes sans mode, pointures 38-40.
 const old=JSON.parse(v2);delete old.simVersion
@@ -61,7 +61,7 @@ const modeShop=old.shops.find(s=>s.id==='mode');modeShop.name='Maison Soa'
 modeShop.products=modeShop.products.filter(p=>!p.mode||/Baskets Tana|Polo/.test(p.name))
  .map(p=>{const c={...p};delete c.mode;return c})
 const migrated=boot({'tb.shops.v9':JSON.stringify(old)});opened('ancien format v1',migrated)
-assert.equal(JSON.parse(migrated.storage.getItem('tb.shops.v9')).simVersion,8,'migration enregistrée')
+assert.equal(JSON.parse(migrated.storage.getItem('tb.shops.v9')).simVersion,SIM_VERSION,'migration enregistrée')
 
 // 5. Données corrompues ou incompatibles : repartir proprement.
 opened('JSON illisible',boot({'tb.shops.v9':'{pas du json'}))

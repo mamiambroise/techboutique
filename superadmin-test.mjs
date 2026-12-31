@@ -4,7 +4,7 @@
 // boutiques dans la vue plateforme.
 import assert from 'node:assert'
 import {readFileSync} from 'node:fs'
-import {makeData,migrateData,asSuperadmin,asShop,client,SIM_VERSION} from './app/simulations.js'
+import {makeData,migrateData,repairSimData,asSuperadmin,asShop,client,SIM_VERSION} from './app/simulations.js'
 import {apply,view} from './app/api/store/engine.js'
 import {setup,snapshot} from './app/api/store/office.js'
 import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES} from './app/superadmin-studio.js'
@@ -226,4 +226,67 @@ assert.ok(consoleSrc.includes('Espace réel de la plateforme'),'bandeau réel da
 assert.ok(consoleSrc.includes('GuidedCreate')&&consoleSrc.includes('GlobalSearch'))
 assert.ok(consoleSrc.includes('À traiter'))
 for(const [code] of SHOP_TYPES)assert.ok(consoleSrc.includes('SHOP_TYPES')||code)
+// --- Anciennes données locales : ouverture Superadmin sans plantage ---
+// Versions antérieures sans plateforme, plateforme absente, partielle
+// ou corrompue, produits/commandes TEST préservés, migration rejouée
+// sans duplication (écriture catalogue échouée / ancien onglet).
+const oldEra=(version,mutate)=>{
+ const x=makeData()
+ delete x.office
+ x.shops=x.shops.filter(sh=>sh.id!=='suspendue')
+ for(const sh of x.shops){delete sh.shopType;delete sh.adminEmail;delete sh.lastActivity;delete sh.joined}
+ x.requests=[];x.ads=[];x.simVersion=version;x.rev=42
+ const k=x.shops.find(sh=>sh.id==='numerique')
+ k.products.push({id:'user-test',name:'Produit TEST ancien',sku:'NUM-999',kind:'Numérique',cat:'Test',price:1000,qty:1,visible:true,options:{},
+  digital:{template:'fichier',contents:[{id:'c1',type:'file',title:'F',name:'test.pdf',visibility:'apres',version:1}],delivery:'automatique',access:{preset:'vie'}}})
+ k.orders.push({id:'order-test',user:'demo_client',email:'mialy@demo.invalid',date:'2026-12-30',
+  lines:[{pid:'user-test',name:'Produit TEST ancien',qty:1,price:1000}],total:1000,paid:1000,status:'En attente',payments:[]})
+ if(mutate)mutate(x)
+ return x
+}
+for(const version of [2,3,4,5,6,7,8,9]){
+ const m=migrateData(oldEra(version))
+ assert.equal(m.simVersion,SIM_VERSION,'migration v'+version)
+ const vv=view(m,root)
+ assert.equal(vv.directory.length,6,'répertoire complet après migration v'+version)
+ assert.ok(dashboard(vv).total===6&&todoQueue(vv).length>0,'tableau de bord et file après migration v'+version)
+ assert.ok(m.shops.find(sh=>sh.id==='numerique').products.some(pr=>pr.name==='Produit TEST ancien'),
+  'produit TEST préservé v'+version)
+ assert.ok(m.shops.find(sh=>sh.id==='numerique').orders.some(o=>o.id==='order-test'),
+  'commande TEST préservée v'+version)
+ // Migration rejouée sur le résultat : aucun doublon de demandes.
+ const again=migrateData(structuredClone(m))
+ assert.equal(again.requests.length,m.requests.length,'migration idempotente v'+version)
+ assert.equal(new Set(again.requests.map(r=>r.email+'~'+r.name)).size,again.requests.length,
+  'demandes sans doublon v'+version)
+}
+const corruptVariants={
+ 'office vide':x=>{x.office={}},
+ 'office seeded seul':x=>{x.office={seeded:true}},
+ 'office config seule':x=>{x.office={seeded:true,config:{name:'X',zone:'Zone/Invalide',version:'5.0'}}},
+ 'offers sans features':x=>{x.office={seeded:true,config:{name:'X',zone:'Indian/Antananarivo',version:'5.0',channels:[],remind:7,currency:'Ar',lang:'Français'},
+  offers:[{id:'Starter',name:'Starter',active:true}],team:[],profiles:[],bills:[],payments:[],tickets:[],ads:[],promos:[],notes:[],history:[],audit:[],copies:[],releases:[]}},
+ 'requests absent':x=>{delete x.requests},
+ 'seen absent':x=>{delete x.seen},
+ 'buyers absent':x=>{delete x.buyers},
+ 'biz absent':x=>{for(const sh of x.shops)delete sh.biz},
+ 'members absent':x=>{for(const sh of x.shops)delete sh.members},
+ 'demandes dupliquées':x=>{x.requests=[{id:'a',email:'boulangerie@demo.invalid',name:'Boulangerie Tsara (démo)',status:'En attente'},
+  {id:'b',email:'boulangerie@demo.invalid',name:'Boulangerie Tsara (démo)',status:'En attente'}]},
+}
+for(const [name,mut] of Object.entries(corruptVariants)){
+ const m=migrateData(oldEra(8,mut))
+ const vv=view(m,root)
+ assert.ok(vv.directory.length>=5,'ouverture Superadmin : '+name)
+ assert.ok(dashboard(vv)&&Array.isArray(todoQueue(vv)),'tableau de bord : '+name)
+ assert.ok(m.shops.find(sh=>sh.id==='numerique').products.some(pr=>pr.name==='Produit TEST ancien'),
+  'produit TEST préservé : '+name)
+}
+assert.equal(repairSimData(null),false)
+assert.equal(repairSimData({shops:'corrompu'}),false)
+// Garde-fous source : chien de garde et filet d'initialisation.
+assert.ok(page.includes('watchdog')&&page.includes('Réinitialiser les essais'),
+ 'chien de garde ouverture simulation')
+assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impossible')
+
 console.log('OK • Superadmin A-Z : vue sans interne, tableau de bord, file À traiter, création guidée, demandes, cycle de vie, forfaits/factures/paiements, publicités, promotions, notifications, tickets, personnel, journal, sauvegardes, recherche, persistance et migration')

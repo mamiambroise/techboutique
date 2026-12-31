@@ -27,6 +27,12 @@ export const shopTypeLabel=code=>SHOP_TYPES.find(([k])=>k===code)?.[1]||'Boutiqu
 export function seedPlatform(d){
  const o=setup(d)
  if(o.seeded)return d
+ if(!Array.isArray(d.shops))d.shops=[]
+ if(!Array.isArray(d.requests))d.requests=[]
+ // Ré-ensemencement après perte du drapeau seeded (anciennes données
+ // partielles) : ne jamais dupliquer demandes, factures, paiements,
+ // publicités, tickets ni personnel déjà présents.
+ const has=(list,pred)=>list.some(pred)
  const t=officeToday(d),id=()=>crypto.randomUUID()
  const meta={
   numerique:{plan:'Business',period:'Mensuel',expiry:plus(t,5),grace:7,trial:false,joined:plus(t,-120),lastActivity:t,adminEmail:'admin.kanto@demo.invalid'},
@@ -59,15 +65,16 @@ export function seedPlatform(d){
  Object.assign(o.config,{support:'assistance@demo.invalid',
   instructions:'Coordonnées de règlement de démonstration (simulation) : aucun paiement réel.',
   terms:'Conditions de démonstration (simulation).',privacy:'Confidentialité de démonstration (simulation).'})
- o.profiles.push({email:'superadmin@demo.invalid',name:'Superadmin (simulation)',phone:'',lang:'Français'})
+ if(!has(o.profiles,x=>x.email==='superadmin@demo.invalid'))o.profiles.push({email:'superadmin@demo.invalid',name:'Superadmin (simulation)',phone:'',lang:'Français'})
+ let billSeq=o.bills.length
  const bill=(sid,shop,plan,amount,due,status,paid)=>({id:id(),sid,shop,issuer:'TECHBOUTIQUE',
-  contact:o.config.support,no:'TB-DEMO-'+String(o.bills.length+1).padStart(4,'0'),
+  contact:o.config.support,no:'TB-DEMO-'+String(++billSeq).padStart(4,'0'),
   date:plus(due,-7),due,plan,period:'Mensuel',amount,base:amount,promo:'',status,...(paid?{paid}:{})})
  const bKanto=bill('numerique','Kanto Digital','Business',30000,plus(t,3),'À payer')
  const bTech=bill('techzone','TECHZONE','Premium',50000,plus(t,-4),'À payer')
  const bResto=bill('resto','Saveurs Mada','Business',30000,plus(t,-20),'Payée',plus(t,-23))
  const bMode=bill('mode','Mode boutique','Starter',15000,plus(t,-15),'Payée',plus(t,-18))
- o.bills.push(bKanto,bTech,bResto,bMode)
+ for(const b of [bKanto,bTech,bResto,bMode])if(!has(o.bills,x=>x.no===b.no||(x.sid===b.sid&&x.status===b.status&&x.amount===b.amount&&x.due===b.due)))o.bills.push(b)
  o.payments.push(
   {id:id(),sid:'numerique',bill:bKanto.id,no:bKanto.no,amount:30000,channel:'MVola',ref:'DEMO-KANTO-1',status:'En attente',date:t,by:'admin.kanto@demo.invalid'},
   {id:id(),sid:'resto',bill:bResto.id,no:bResto.no,amount:30000,channel:'MVola',ref:'DEMO-RESTO-1',status:'Validé',date:plus(t,-23),by:'admin.resto@demo.invalid',checked:plus(t,-23),agent:'superadmin@demo.invalid'},
@@ -98,6 +105,18 @@ export function seedPlatform(d){
   {id:id(),op:'create',email:'superadmin@demo.invalid',at:new Date(Date.now()-30*86400000).toISOString(),target:'Saveurs Mada',reason:'Démonstration'},
   {id:id(),op:'verify',email:'superadmin@demo.invalid',at:new Date(Date.now()-23*86400000).toISOString(),target:bResto.no+' · Validé',reason:'Démonstration'})
  o.releases.push({id:id(),version:o.config.version,text:'Version de démonstration de la plateforme.',date:plus(t,-7)})
+ // Déduplication finale par clé naturelle, quelle que soit la
+ // provenance (ré-ensemencement, migration rejouée, fusion d'onglets).
+ const dedupe=(list,key)=>{const seen=new Set();return list.filter(x=>{const k=key(x);if(!k)return true;if(seen.has(k))return false;seen.add(k);return true})}
+ d.requests=dedupe(d.requests,x=>x.email?x.email+'~'+x.name:x.id)
+ o.bills=dedupe(o.bills,x=>x.no||x.id)
+ o.payments=dedupe(o.payments,x=>x.ref||x.id)
+ o.ads=dedupe(o.ads,x=>x.title?(x.sid||'')+'~'+x.title:x.id)
+ o.tickets=dedupe(o.tickets,x=>x.title?(x.sid||'')+'~'+x.title:x.id)
+ o.team=dedupe(o.team,x=>x.email||x.id)
+ o.profiles=dedupe(o.profiles,x=>x.email||x.id)
+ o.promos=dedupe(o.promos,x=>x.title||x.id)
+ o.notes=dedupe(o.notes,x=>x.title||x.id)
  o.seeded=true
  return d
 }
@@ -109,14 +128,16 @@ export function seedPlatform(d){
 export const shopStatus=(x,t)=>x.archived?'Archivée':!x.active?'Suspendue':
  x.expiry&&x.expiry<t?(x.available?'Délai de grâce':'Expirée'):x.trial?'Essai':'Active'
 
+const objs=a=>(Array.isArray(a)?a:[]).filter(x=>x&&typeof x==='object')
+const dat=x=>typeof x==='string'&&/^20\d\d-\d\d-\d\d/.test(x)?x:''
 export function dashboard(v){
- const t=v.today,stores=v.directory||[]
- const soon=stores.filter(x=>x.active&&!x.archived&&x.expiry&&x.expiry>=t&&x.expiry<=plus(t,7))
-  .sort((a,b)=>a.expiry.localeCompare(b.expiry))
- const overdue=(v.bills||[]).filter(x=>x.status==='À payer'&&x.due<t)
- const unpaid=(v.bills||[]).filter(x=>x.status==='À payer')
- const paid=(v.payments||[]).filter(x=>x.status==='Validé')
- const sum=a=>a.reduce((n,x)=>n+(x.amount||0),0)
+ const t=dat(v.today)||'2000-01-01',stores=objs(v.directory)
+ const soon=stores.filter(x=>x.active&&!x.archived&&dat(x.expiry)&&x.expiry>=t&&x.expiry<=plus(t,7))
+  .sort((a,b)=>String(a.expiry).localeCompare(String(b.expiry)))
+ const overdue=objs(v.bills).filter(x=>x.status==='À payer'&&x.due<t)
+ const unpaid=objs(v.bills).filter(x=>x.status==='À payer')
+ const paid=objs(v.payments).filter(x=>x.status==='Validé')
+ const sum=a=>a.reduce((n,x)=>n+(Number(x.amount)||0),0)
  return {
   total:stores.length,
   active:stores.filter(x=>shopStatus(x,t)==='Active'||shopStatus(x,t)==='Essai').length,
@@ -124,13 +145,13 @@ export function dashboard(v){
   archived:stores.filter(x=>x.archived).length,
   grace:stores.filter(x=>shopStatus(x,t)==='Délai de grâce').length,
   expired:stores.filter(x=>shopStatus(x,t)==='Expirée').length,
-  requests:(v.requests||[]).filter(x=>x.status==='En attente').length,
-  requestsIncomplete:(v.requests||[]).filter(x=>x.status==='À compléter').length,
+  requests:objs(v.requests).filter(x=>x.status==='En attente').length,
+  requestsIncomplete:objs(v.requests).filter(x=>x.status==='À compléter').length,
   renewals7:soon,renewals7Count:soon.length,
-  paymentsWaiting:(v.payments||[]).filter(x=>x.status==='En attente').length,
-  ticketsOpen:(v.tickets||[]).filter(x=>['Ouvert','En cours'].includes(x.status)).length,
-  ticketsUrgent:(v.tickets||[]).filter(x=>['Ouvert','En cours'].includes(x.status)&&x.priority==='Urgente').length,
-  adsWaiting:(v.ads||[]).filter(x=>x.status==='En attente').length,
+  paymentsWaiting:objs(v.payments).filter(x=>x.status==='En attente').length,
+  ticketsOpen:objs(v.tickets).filter(x=>['Ouvert','En cours'].includes(x.status)).length,
+  ticketsUrgent:objs(v.tickets).filter(x=>['Ouvert','En cours'].includes(x.status)&&x.priority==='Urgente').length,
+  adsWaiting:objs(v.ads).filter(x=>x.status==='En attente').length,
   billsOverdue:overdue.length,billsOverdueAmount:sum(overdue),
   unpaidCount:unpaid.length,unpaidAmount:sum(unpaid),
   revenueMonth:sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,7)))),
@@ -139,45 +160,45 @@ export function dashboard(v){
   byType:SHOP_TYPES.map(([code,label])=>[code,label,stores.filter(x=>(x.shopType||'autre')===code).length])
    .filter(([, ,n])=>n>0),
   byPlan:[...new Set(stores.map(x=>x.plan))].map(p=>[p,stores.filter(x=>x.plan===p).length]),
-  inactive:stores.filter(x=>x.active&&!x.archived&&x.lastActivity&&x.lastActivity<plus(t,-30))
-   .sort((a,b)=>a.lastActivity.localeCompare(b.lastActivity)),
-  adViews:(v.ads||[]).reduce((n,x)=>n+(x.views||0),0),
-  adClicks:(v.ads||[]).reduce((n,x)=>n+(x.clicks||0),0)
+  inactive:stores.filter(x=>x.active&&!x.archived&&dat(x.lastActivity)&&x.lastActivity<plus(t,-30))
+   .sort((a,b)=>String(a.lastActivity).localeCompare(String(b.lastActivity))),
+  adViews:objs(v.ads).reduce((n,x)=>n+(Number(x.views)||0),0),
+  adClicks:objs(v.ads).reduce((n,x)=>n+(Number(x.clicks)||0),0)
  }
 }
 
 // File unique « À traiter », triée par urgence décroissante.
 // Chaque élément sait vers quelle rubrique il mène.
 export function todoQueue(v){
- const t=v.today,name=id=>(v.directory||[]).find(x=>x.id===id)?.name||'Plateforme'
+ const t=dat(v.today)||'2000-01-01',name=id=>objs(v.directory).find(x=>x.id===id)?.name||'Plateforme'
  const items=[]
- for(const x of v.tickets||[])if(['Ouvert','En cours'].includes(x.status))
+ for(const x of objs(v.tickets))if(['Ouvert','En cours'].includes(x.status))
   items.push({kind:'ticket',id:x.id,urgency:x.priority==='Urgente'?100:x.priority==='Haute'?80:50,
    title:'Ticket : '+x.title,detail:name(x.sid)+' · priorité '+x.priority.toLowerCase(),nav:'Assistance'})
- for(const x of v.bills||[])if(x.status==='À payer'&&x.due<t)
+ for(const x of objs(v.bills))if(x.status==='À payer'&&x.due<t)
   items.push({kind:'bill',id:x.id,urgency:90,title:'Facture échue '+x.no,
    detail:x.shop+' · échéance dépassée',nav:'Facturation'})
- for(const x of v.payments||[])if(x.status==='En attente')
+ for(const x of objs(v.payments))if(x.status==='En attente')
   items.push({kind:'payment',id:x.id,urgency:85,title:'Paiement à vérifier '+x.no,
    detail:name(x.sid)+' · '+x.channel+' · réf. '+x.ref,nav:'Paiements'})
- for(const x of v.requests||[])if(x.status==='En attente')
+ for(const x of objs(v.requests))if(x.status==='En attente')
   items.push({kind:'request',id:x.id,urgency:75,title:'Demande de boutique : '+x.name,
    detail:x.town+' · forfait '+x.plan,nav:'Demandes'})
- for(const x of v.ads||[])if(x.status==='En attente')
+ for(const x of objs(v.ads))if(x.status==='En attente')
   items.push({kind:'ad',id:x.id,urgency:60,title:'Publicité à valider : '+x.title,
    detail:name(x.sid)+' · '+x.place,nav:'Publicités'})
- for(const x of v.directory||[]){
+ for(const x of objs(v.directory)){
   if(x.active&&!x.archived&&x.expiry&&x.expiry<t&&x.available)
    items.push({kind:'renewal',id:x.id,urgency:88,title:'Renouvellement urgent : '+x.name,
     detail:'Délai de grâce en cours',nav:'Abonnements'})
   else if(x.active&&!x.archived&&x.expiry&&x.expiry>=t&&x.expiry<=plus(t,7))
    items.push({kind:'renewal',id:x.id,urgency:55,title:'Échéance proche : '+x.name,
-    detail:'Fin le '+x.expiry.split('-').reverse().join('/'),nav:'Abonnements'})
+    detail:'Fin le '+String(x.expiry||'').split('-').reverse().join('/'),nav:'Abonnements'})
   if(!x.archived&&!x.assigned&&!x.adminEmail)
    items.push({kind:'admin',id:x.id,urgency:65,title:'Admin à désigner : '+x.name,
     detail:x.town,nav:'Administrateurs'})
  }
- return items.sort((a,b)=>b.urgency-a.urgency||a.title.localeCompare(b.title))
+ return items.sort((a,b)=>b.urgency-a.urgency||String(a.title).localeCompare(String(b.title)))
 }
 
 // Recherche globale : boutiques, Admins, demandes, tickets, publicités,
@@ -187,21 +208,21 @@ export function searchPlatform(v,q){
  if(!needle)return []
  const hit=(...parts)=>parts.filter(Boolean).join(' ').toLowerCase().includes(needle)
  const out=[]
- for(const x of v.directory||[]){
+ for(const x of objs(v.directory)){
   if(hit(x.name,x.town,x.plan,shopTypeLabel(x.shopType)))
    out.push({kind:'Boutique',title:x.name,detail:[x.town,shopTypeLabel(x.shopType),x.plan].join(' · '),nav:'Boutiques',query:x.name})
   if(x.adminEmail&&hit(x.adminEmail))
    out.push({kind:'Admin boutique',title:x.adminEmail,detail:x.name,nav:'Administrateurs',query:x.name})
  }
- for(const x of v.requests||[])if(hit(x.name,x.email,x.town))
+ for(const x of objs(v.requests))if(hit(x.name,x.email,x.town))
   out.push({kind:'Demande',title:x.name,detail:x.status+' · '+x.town,nav:'Demandes',query:x.name})
- for(const x of v.tickets||[])if(hit(x.title,x.kind,x.priority))
+ for(const x of objs(v.tickets))if(hit(x.title,x.kind,x.priority))
   out.push({kind:'Ticket',title:x.title,detail:x.status+' · priorité '+x.priority.toLowerCase(),nav:'Assistance',query:x.title})
- for(const x of v.ads||[])if(hit(x.title,x.place))
+ for(const x of objs(v.ads))if(hit(x.title,x.place))
   out.push({kind:'Publicité',title:x.title,detail:x.status+' · '+x.place,nav:'Publicités',query:x.title})
- for(const x of v.bills||[])if(hit(x.no,x.shop))
+ for(const x of objs(v.bills))if(hit(x.no,x.shop))
   out.push({kind:'Facture',title:x.no,detail:x.shop+' · '+x.status,nav:'Facturation',query:x.no})
- for(const x of v.team||[])if(hit(x.email,x.job))
+ for(const x of objs(v.team))if(hit(x.email,x.job))
   out.push({kind:'Personnel plateforme',title:x.email,detail:x.job,nav:'Personnel',query:x.email})
  return out.slice(0,30)
 }

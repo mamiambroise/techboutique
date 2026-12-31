@@ -685,13 +685,20 @@ function mergeOrdersInto(d,other){
      Object.assign(cur,structuredClone(item))}}
  }
  for(const field of ['buyers','requests']){
-  d[field]??=[]
-  for(const item of other[field]||[]){
+  if(!Array.isArray(d[field]))d[field]=[]
+  for(const item of Array.isArray(other[field])?other[field]:[]){
+   if(!item||typeof item!=='object')continue
+   // Clé naturelle en plus de l'id : une migration rejouée (écriture
+   // du catalogue échouée, ancien onglet) régénère des ids, elle ne
+   // doit jamais dupliquer les demandes de boutique à chaque ouverture.
    const k=item.uid||item.id
-   if(k&&!d[field].some(x=>(x.uid||x.id)===k))d[field].push(structuredClone(item))
+   const natural=field==='requests'&&item.email?item.email+'~'+item.name:null
+   if((k&&!d[field].some(x=>(x.uid||x.id)===k))&&
+    (!natural||!d[field].some(x=>x.email&&x.email+'~'+x.name===natural)))
+    d[field].push(structuredClone(item))
   }
  }
- if(Array.isArray(other.seen))d.seen=[...new Set([...(d.seen||[]),...other.seen])]
+ if(Array.isArray(other.seen))d.seen=[...new Set([...(Array.isArray(d.seen)?d.seen:[]),...other.seen])].slice(-1000)
  return d
 }
 function readStored(){
@@ -765,6 +772,7 @@ const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales
 const SEED_SKU=/^(NUM|LOC|MOD|TEC|RES)-\d{3}$/
 export function migrateData(old){
  if(!old?.shops?.length)return makeData()
+ repairSimData(old)
  if((old.simVersion||0)>=SIM_VERSION)return old
  const fresh=makeData()
  fresh.rev=old.rev||0
@@ -826,10 +834,58 @@ export function migrateData(old){
  mergeOrdersInto(fresh,{shops:[],buyers:old.buyers,requests:old.requests,seen:old.seen})
  // Plateforme Superadmin et boutiques créées pendant les essais :
  // préservées telles quelles lors d'une migration de catalogue.
- if(old.office?.seeded)fresh.office=structuredClone(old.office)
+ if(old.office?.seeded){fresh.office=structuredClone(old.office);repairSimData(fresh)}
  for(const extra of old.shops)if(!fresh.shops.some(x=>x.id===extra.id))
   fresh.shops.push(structuredClone(extra))
  return dedupeRentals(fresh)
+}
+// Réparation des anciennes données locales, quelle que soit leur
+// version : champs absents ou de mauvaise forme complétés, listes
+// dédupliquées, plateforme Superadmin ensemencée si elle manque.
+// Ne supprime ni produits ni commandes d'essai valides. Retourne
+// vrai si quelque chose a été réparé (réécriture nécessaire).
+export function repairSimData(d){
+ if(!d||typeof d!=='object'||!Array.isArray(d.shops))return false
+ let changed=false
+ for(const field of ['requests','seen','ads','buyers']){
+  if(!Array.isArray(d[field])){d[field]=[];changed=true}
+ }
+ if(d.seen.length>1000){d.seen=d.seen.slice(-1000);changed=true}
+ const dedupe=(list,key)=>{
+  const seenKeys=new Set(),out=[]
+  for(const x of list){
+   if(!x||typeof x!=='object'){changed=true;continue}
+   const k=key(x)
+   if(k&&seenKeys.has(k)){changed=true;continue}
+   if(k)seenKeys.add(k);out.push(x)
+  }
+  return out
+ }
+ const reqBefore=d.requests.length
+ d.requests=dedupe(d.requests,x=>x.email?x.email+'~'+x.name:x.id)
+ if(d.requests.length!==reqBefore)changed=true
+ d.buyers=dedupe(d.buyers,x=>x.uid||x.id)
+ for(const shop of d.shops){
+  if(!shop||typeof shop!=='object')continue
+  for(const field of ['products','orders','members','contacts','log','tasks','sessions','counts','batches','dealers','audit']){
+   if(!Array.isArray(shop[field])){shop[field]=[];changed=true}
+  }
+  shop.products=shop.products.filter(x=>x&&typeof x==='object'&&typeof x.name==='string')
+  shop.orders=shop.orders.filter(x=>x&&typeof x==='object')
+  if(!shop.biz||typeof shop.biz!=='object'||Array.isArray(shop.biz)){delete shop.biz;changed=true}
+  const biz=ensure(shop)
+  if(!biz.settings||typeof biz.settings!=='object'||Array.isArray(biz.settings)){
+   biz.settings={payments:['Espèces','MVola','Orange Money','Airtel Money','Virement'],modules:[],discount:0,prefix:'FAC'};changed=true}
+  if(!Array.isArray(biz.settings.modules)){biz.settings.modules=[];changed=true}
+  if(!Array.isArray(biz.settings.payments)){biz.settings.payments=['Espèces','MVola'];changed=true}
+  for(const field of ['places','history','quotes','purchases','returns','cases','plans','subscriptions','installs','coupons','jobs','categories','invitations','copies','inbox','rentals','accounts','zones']){
+   if(biz[field]!=null&&!Array.isArray(biz[field])){biz[field]=[];changed=true}
+  }
+ }
+ const seededBefore=!!d.office?.seeded
+ seedPlatform(d)
+ if(!seededBefore&&d.office?.seeded)changed=true
+ return changed
 }
 // Forme minimale attendue des données de simulation. Toute donnée
 // locale corrompue ou incompatible repart sur un catalogue démo propre
@@ -847,17 +903,26 @@ function data(){
  if(existing&&(existing.simVersion||0)>SIM_VERSION){
   // Catalogue d'une version plus récente (autre onglet à jour) :
   // ne jamais rétrograder ; les commandes sont superposées.
-  d=existing
+  d=existing;dirty=repairSimData(d)
  }else if(existing&&existing.simVersion===SIM_VERSION){
-  d=existing
+  d=existing;dirty=repairSimData(d)
   // Catalogue écrit par un ancien code (commandes embarquées,
   // visuels démo stockés) : réécrire au format séparé et allégé.
   if(existing.shops.some(s=>(s.orders||[]).length||
    (s.biz?.subscriptions||[]).length||(s.biz?.installs||[]).length||
    s.products.some(p=>[p.mode,p.techzone].some(z=>(z?.photos||[])
     .some(x=>typeof x==='string'&&x.startsWith('data:image/svg'))))))dirty=true
+  // Plateforme absente/partielle ou listes dupliquées : réparées
+  // ci-dessus par repairSimData, réécrites au format propre.
  }else if(existing){
-  d=migrateData(existing);dirty=true
+  // Filet d'initialisation : une migration qui échoue ne doit jamais
+  // planter l'ouverture. Catalogue démo régénéré, commandes d'essai
+  // de la clé dédiée superposées ensuite, message visible.
+  try{d=migrateData(existing)}catch{
+   d=makeData();d.rev=existing.rev||0
+   lastPersistError='Anciennes données de simulation illisibles : catalogue de démonstration régénéré, vos commandes d’essai sont conservées.'
+  }
+  dirty=true
   try{localStorage.removeItem('tb.demoBag9')}catch{}
  }else{
   // Catalogue absent, illisible ou sacrifié pour libérer de la
@@ -867,6 +932,7 @@ function data(){
  // Les commandes de la clé dédiée font foi, quoi qu'ait écrit un
  // ancien onglet dans le catalogue.
  applyOrders(d,readOrders())
+ if(repairSimData(d))dirty=true
  if(validSimData(memory)&&(memory.rev||0)>(d.rev||0)){mergeOrdersInto(d,memory);dirty=true}
  restorePruned(d)
  if(dirty)store(d)

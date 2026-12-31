@@ -23,7 +23,7 @@ function row(a,b,c,d){return <div className="row"><div><strong>{a}</strong><smal
 function section(name,body,action){return <section><div className="heading"><h2>{name}</h2>{action}</div>{body}</section>}
 function metrics(a){return <div className="metrics">{a.map(([Icon,l,x,h],i)=><section key={i}><div><span className="ico"><Icon size={19}/></span>{l}</div><b>{x}</b><small>{h}</small></section>)}</div>}
 export default function App(){
- const [accounts,selectDemo]=state(null)
+ const [accounts,selectDemo]=state(null),[slow,setSlow]=state(false)
  const demo=React.useRef(null),restart=React.useRef(null)
  const [typeFilter,filterType]=state('')
  const [navFilter,NF]=state(''),[signIn,SI]=state(''),[db,D]=state(),[page,setPage]=state('Accueil'),[sid,S]=state(''),[query,Q]=state(''),[modal,F]=state(null),[busy,B]=state(false),[err,E]=state(''),[menu,U]=state(false),[cat,C]=state(''),[cart,K]=state([]),[month,T]=state(''),[notice,N]=state(''),[product,P]=state(''),[kind,H]=state(''),[selection,L]=state('')
@@ -43,24 +43,33 @@ export default function App(){
  effect(()=>{
  document.body.classList.toggle('night',localStorage.getItem('tb.night')==='1')
  const params=new URLSearchParams(location.search)
+ // Chien de garde : si l'ouverture dépasse 8 secondes (anciennes
+ // données locales lourdes ou corrompues), afficher un message clair
+ // avec réessai/réinitialisation plutôt qu'un écran figé ou un
+ // plantage du navigateur. L'adresse reste ?demo=superadmin :
+ // recharger conserve l'entrée Superadmin.
+ const watchdog=setTimeout(()=>setSlow(true),8000)
+ const demoFail=e=>{clearTimeout(watchdog);setSlow(true);E('La simulation n’a pas pu s’ouvrir avec les anciennes données de ce navigateur. Réessayez, ou réinitialisez les essais pour repartir sur des données de démonstration propres. ('+e.message+')')}
  if(params.get('demo')==='superadmin'){
  import('./simulations.js').then(m=>{
  restart.current=m.reset
  demo.current=m.asSuperadmin()
- setPage(labels[0]);D(demo.current())
- }).catch(e=>E('Simulation indisponible. '+e.message));return
+ const data=demo.current()
+ clearTimeout(watchdog);setPage(labels[0]);D(data)
+ }).catch(demoFail);return ()=>clearTimeout(watchdog)
  }
  if(params.get('demo')==='admin'){
  import('./simulations.js').then(m=>{
  restart.current=m.reset
  const code=params.get('boutique')
- if(!m.logins.some(x=>x[0]===code)){selectDemo(m.logins);return}
+ if(!m.logins.some(x=>x[0]===code)){clearTimeout(watchdog);selectDemo(m.logins);return}
  demo.current=m.asShop(code)
  const data=demo.current()
- S(code)
+ clearTimeout(watchdog);S(code)
  setPage('Produits');D(data)
- }).catch(e=>E('Simulation indisponible. '+e.message));return
+ }).catch(demoFail);return ()=>clearTimeout(watchdog)
  }
+ clearTimeout(watchdog)
  if(params.get('boutique')){setPage('Marché');P(params.get('boutique'))}
  run()
  },[])
@@ -83,7 +92,7 @@ export default function App(){
  },[db,modal,busy,cart,page])
  function nav(t){filterType('');NF('');setPage(t);Q('');C('');K([]);P('');F(null);U(false);E('');window.scrollTo(0,0)}
  if(accounts)return <DemoLogin options={accounts} reset={restart.current}/>
- if(!db)return <main className="gate"><section><span className="ico"><Store size={23}/></span><h1>TECHBOUTIQUE</h1>{err?<><p>{err}</p>{<a className="signin" href="/compte.html">Se connecter à TECHBOUTIQUE</a>}<button className="ghost" disabled={busy} onClick={()=>run()}>Réessayer</button><p>Sur Android, si la connexion se bloque dans l’application, copiez le lien et ouvrez-le dans Chrome, puis connectez-vous avec votre compte TECHBOUTIQUE.</p><button className="link" onClick={async()=>{try{await navigator.clipboard.writeText(location.origin+'/');E('Lien copié. Ouvrez Chrome et collez-le dans la barre d’adresse.')}catch{E(location.origin+'/')}}}>Copier le lien de la boutique</button></>:<p>Ouverture de votre espace…</p>}</section></main>
+ if(!db){const demoMode=typeof location!=='undefined'&&['admin','superadmin'].includes(new URLSearchParams(location.search).get('demo'));return <main className="gate"><section><span className="ico"><Store size={23}/></span><h1>TECHBOUTIQUE</h1>{demoMode&&(err||slow)?<><p>{err||'Ouverture de la simulation plus longue que prévu, anciennes données locales en cours de réparation…'}</p><button className="signin" onClick={()=>location.reload()}>Réessayer</button><button className="ghost" onClick={async()=>{try{const m=await import('./simulations.js');m.reset()}catch{}location.reload()}}>Réinitialiser les essais</button><p>Réinitialiser ne touche que les données fictives de simulation de ce navigateur, aucun compte réel.</p><a className="link" href="/?demo=admin">Choisir un autre compte de simulation</a></>:err?<><p>{err}</p>{<a className="signin" href="/compte.html">Se connecter à TECHBOUTIQUE</a>}<button className="ghost" disabled={busy} onClick={()=>run()}>Réessayer</button><p>Sur Android, si la connexion se bloque dans l’application, copiez le lien et ouvrez-le dans Chrome, puis connectez-vous avec votre compte TECHBOUTIQUE.</p><button className="link" onClick={async()=>{try{await navigator.clipboard.writeText(location.origin+'/');E('Lien copié. Ouvrez Chrome et collez-le dans la barre d’adresse.')}catch{E(location.origin+'/')}}}>Copier le lien de la boutique</button></>:<p>Ouverture de votre espace…</p>}</section></main>}
  if(db.locked)return <main className="gate"><form onSubmit={e=>{e.preventDefault();run('unlock',{code:e.currentTarget.code.value.trim()})}}><ShieldCheck/><h2>Vérification du compte</h2>{fld('code','Code temporaire ou de secours')}<p>{err}</p><button disabled={busy}>Vérifier</button></form></main>
  if(db.brand?.maintenance)return <main className="gate"><section><h2>Maintenance en cours</h2><p>{db.brand.notice||'Merci de revenir dans quelques instants.'}</p><button onClick={()=>run()}>Actualiser</button></section></main>
  const s=db.shops.find(x=>x.id===sid)||db.shops[0],role=s?.role,admin=role==='Admin boutique',lead=admin||['Responsable boutique','Responsable de vente'].includes(role),seller=lead||['Vendeuse','Caissier'].includes(role),finance=admin||role==='Comptable',ps=s?.products||[],log=s?.log||[],sales=log.filter(x=>x.type==='Vente'&&!x.refunded),cash=s?.sessions.find(x=>x.mine&&!x.closed),cur=month||sales[0]?.date.slice(0,7)||today().slice(0,7),during=xs=>xs.filter(m=>m.date.startsWith(cur)),ms=during(sales),ca=sum(ms,x=>x.total),alerts=ps.filter(p=>stockable(p)&&(p.unknown||p.qty<=(p.limit??0))),flags=log.filter(x=>x.flag),unpriced=ms.filter(m=>m.lines.some(l=>l.cost==null)),prod=ps.filter(stockable).map(p=>[p.id,p.name+' · '+p.id]),members=s?.members||[],plans=[fld('plan','Formule',db.plans,'Business'),fld('period','Fréquence',['Mensuel','Annuel'])],num=(k,t,n='',r=true)=>fld(k,t,'number',n,r),txt=(k,t,n='',r=true)=>fld(k,t,'text',n,r),amt=num('amount','Montant en ariary'),note=txt('note','Note ou précision','',false)
