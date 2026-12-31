@@ -13,6 +13,16 @@ export function renew(v,period){
 }
 const email=u=>u.email.toLowerCase().trim()
 const find=(a,i)=>{let v=a.find(x=>x.id===i);check(v,'Élément introuvable');return v}
+// Message d'erreur affichable : les messages métier sont déjà en
+// français simple ; toute erreur technique (TypeError, lecture de
+// propriété d'un objet absent, JSON…) est remplacée par un message
+// clair, jamais affichée brute à l'utilisateur.
+export function publicError(e){
+ const m=String(e?.message||'')
+ if(!m||/Cannot read|Cannot set|is not a function|is not defined|undefined|Unexpected|TypeError|ReferenceError|SyntaxError|JSON|Failed to fetch|NetworkError|structuredClone/i.test(m))
+  return 'Cette action n’a pas pu être enregistrée. Vérifiez les informations saisies, puis réessayez.'
+ return m
+}
 export const root=(d,u)=>u.nativeSuperadmin===true||u.verifiedOwner===true||u.userId===d.owner
 // Plateforme éventuellement partielle (anciennes données locales,
 // écriture interrompue, migration incomplète, plateforme ensemencée
@@ -210,18 +220,20 @@ export function manage(d,u,a,makeShop){
  case 'complete':case 'clarify':case 'review':{
  let q=find(d.requests,a.id);target=q.name
  if(op==='complete'){need(q.user===u.userId&&q.status==='À compléter');q.detail=required(a.detail,700);q.proof=asset(a,u,q.proof)||q.proof;q.status='En attente';break}
- check(q.status==='En attente');q.reason=op==='review'&&a.yes===true?r:required(r)
- if(op==='clarify')q.status='À compléter'
- else if(a.yes===true){need(q.user&&q.user!==d.owner);add(q,q.user);q.status='Acceptée'}else q.status='Refusée'
+ check(q.status==='En attente');const motif=op==='review'&&a.yes===true?r:required(r)
+ if(op==='clarify'){q.reason=motif;q.status='À compléter'}
+ else if(a.yes===true){need(q.user&&q.user!==d.owner);add(q,q.user);q.reason=motif;q.status='Acceptée'}
+ else{q.reason=motif;q.status='Refusée'}
  target+=' · '+q.status;break}
  case 'offer':{
  const old=a.id&&find(o.offers,a.id),name=old?old.name:required(a.name,45)
  check(old||!o.offers.some(z=>z.name.toLowerCase()===name.toLowerCase()),'Nom déjà utilisé')
- save('offers',{v5:true,storageMB:a.storageMB?amount(a.storageMB,10000000):undefined,name,monthly:amount(a.monthly),yearly:amount(a.yearly),staff:amount(a.staff),products:amount(a.products),trial:amount(a.trial,365),features:['Internet','Rapports','Revendeurs','Dépôts','Importations'].filter(x=>a.features?.includes(x)),active:a.active===true})
- check(o.offers.some(x=>x.active),'Gardez au moins une offre active');target=name;break}
+ const offerValues={v5:true,storageMB:a.storageMB?amount(a.storageMB,10000000):undefined,name,monthly:amount(a.monthly),yearly:amount(a.yearly),staff:amount(a.staff),products:amount(a.products),trial:amount(a.trial,365),features:['Internet','Rapports','Revendeurs','Dépôts','Importations'].filter(x=>a.features?.includes(x)),active:a.active===true}
+ check(offerValues.active||o.offers.some(x=>x!==old&&x.active),'Gardez au moins une offre active')
+ save('offers',offerValues);target=name;break}
  case 'platform':need(s&&!s.archived);check(!a.trial||a.expiry,'Renseignez la fin de l’essai');plan(a.plan);Object.assign(s,{plan:a.plan,period:period(),expiry:a.expiry?date(a.expiry):'',grace:amount(a.grace??0,90),trial:a.trial===true,active:a.active===true});track(s,'Abonnement');break
  case 'extend':need(s&&!s.archived);check(+a.days>0);s.expiry=plus(s.expiry>=t?s.expiry:t,amount(a.days,3650));track(s,'Prolongation');break
- case 'channels':o.config.channels=['MVola','Orange Money','Airtel Money','Virement','Espèces'].filter(x=>a.channels.includes(x));check(o.config.channels.length);o.config.instructions=txt(a.instructions,900);break
+ case 'channels':{const modes=['MVola','Orange Money','Airtel Money','Virement','Espèces'].filter(x=>Array.isArray(a.channels)&&a.channels.includes(x));check(modes.length,'Choisissez au moins un moyen de paiement');o.config.channels=modes;o.config.instructions=txt(a.instructions,900);break}
  case 'bill':{
  need(s&&!s.archived);let p=plan(a.plan),freq=period(),base=freq==='Mensuel'?p.monthly:p.yearly
  check(base!=null,'Définissez d’abord les tarifs du forfait')
@@ -238,26 +250,31 @@ export function manage(d,u,a,makeShop){
  check(!o.payments.some(x=>x.status!=='Rejeté'&&(x.ref===ref||x.bill===b.id)),'Référence déjà utilisée ou paiement en attente')
  o.payments.unshift({id:id(),sid:b.sid,bill:b.id,no:b.no,amount:b.amount,channel:a.channel,ref,status:'En attente',date:t,by:who});target=b.no;break}
  case 'verify':{
- let p=find(o.payments,a.id),b=find(o.bills,p.bill),y=find(d.shops,b.sid);check(p.status==='En attente'&&b.status==='À payer')
- p.reason=a.yes===true?r:required(r);if(a.yes===true)check(!y.archived,'Désarchivez la boutique avant validation.');p.status=a.yes===true?'Validé':'Rejeté';p.checked=t;p.agent=who;target=b.no+' · '+p.status
+ let p=find(o.payments,a.id),b=find(o.bills,p.bill),y=find(d.shops,b.sid)
+ check(p.status==='En attente'&&b.status==='À payer','Ce paiement a déjà été traité')
+ const motif=a.yes===true?r:required(r)
+ if(a.yes===true)check(!y.archived,'Désarchivez la boutique avant validation.')
+ p.reason=motif;p.status=a.yes===true?'Validé':'Rejeté';p.checked=t;p.agent=who;target=b.no+' · '+p.status
  if(a.yes===true){b.status='Payée';b.paid=t
  Object.assign(y,{active:true,trial:false,period:b.period,plan:b.plan,expiry:renew(y.expiry>t?y.expiry:t,b.period)});track(y,'Paiement '+b.no)}break}
  case 'campaign':case 'submitAd':{
  need(s);let old=a.id&&find(o.ads,a.id);if(op==='submitAd')need(!old)
  let media=asset(a,u,old?.media);check(!media||!media.endsWith('.pdf'))
  save('ads',{...windowed(),media,sid:s.id,place:required(a.place),rate:op==='campaign'?amount(a.rate):0,status:op==='campaign'?'Validée':'En attente',reason:''});break}
- case 'moderate':{let x=find(o.ads,a.id);x.reason=a.yes?r:required(r);x.status=a.yes?'Validée':'Refusée';x.active=!!a.yes;x.rate=amount(a.rate||0);target=x.title;break}
+ case 'moderate':{let x=find(o.ads,a.id);const motif=a.yes?r:required(r),tarif=amount(a.rate||0);x.reason=motif;x.status=a.yes?'Validée':'Refusée';x.active=!!a.yes;x.rate=tarif;target=x.title;break}
  case 'promo':check(+a.discount>=1);save('promos',{...windowed(),plan:a.plan?plan(a.plan).name:'',discount:amount(a.discount,99)});break
  case 'note':{check(Array.isArray(a.targets));save('notes',{...windowed(),text:required(a.text,1200),kind:required(a.kind),targets:a.targets.map(i=>find(d.shops,i).id)});break}
  case 'ask':o.tickets.unshift({id:id(),sid:s.id,title:required(a.title),priority:required(a.priority),kind:required(a.kind),status:'Ouvert',messages:[{at:now(),text:required(a.text,1500),side:'Boutique'}]});break
  case 'reply':case 'answer':{
  let x=find(o.tickets,a.id);target=x.title
  if(op==='answer'){need(x.sid===s.id);required(a.text);x.status='Ouvert'}
- else{check(['En cours','Résolu','Fermé','Ouvert'].includes(a.status));x.status=a.status;x.priority=required(a.priority);x.agent=txt(a.agent,254);if(x.agent)check(o.team.some(y=>y.active&&y.email===x.agent&&y.rights.includes(11)))}
+ else{check(['En cours','Résolu','Fermé','Ouvert'].includes(a.status),'État du ticket non valide');const prio=required(a.priority),agent=txt(a.agent,254)
+  if(agent)check(o.team.some(y=>y.active&&y.email===agent&&Array.isArray(y.rights)&&y.rights.includes(11)),'Cet agent ne peut pas traiter les tickets')
+  x.status=a.status;x.priority=prio;x.agent=agent}
  if(txt(a.text))x.messages.push({at:now(),text:txt(a.text,1500),side:op==='answer'?'Boutique':'Assistance'});break}
  case 'staff':{
  need(boss);let old=a.id&&find(o.team,a.id),e=old?old.email:admin(a.email)
- check(!d.shops.some(y=>y.adminEmail===e||y.members.some(m=>m.email===e)),'Ce compte est déjà associé à une boutique')
+ check(!d.shops.some(y=>y.adminEmail===e||(Array.isArray(y.members)&&y.members.some(m=>m?.email===e))),'Ce compte est déjà associé à une boutique')
  check(Array.isArray(a.rights)&&a.rights.every(n=>Number.isInteger(n)&&n>=1&&n<=12),'Droits non valides')
  save('team',{email:e,job:required(a.job),rights:a.rights,active:a.active===true});target=e;break}
  case 'block':{need(boss);let m=find(o.team,a.id);m.until=new Date(Date.now()+amount(a.hours,8760)*3600000).toISOString();target=m.email;break}
@@ -269,9 +286,13 @@ export function manage(d,u,a,makeShop){
  case 'backup':need(boss&&u.copy);o.copies.unshift(u.copy);break
  case 'restore':{
  need(boss&&u.restore?.v===4);let z=u.restore
+ check(Array.isArray(z.shops)&&Array.isArray(z.offers),'Sauvegarde illisible')
+ const restored=z.shops.map(x=>({y:find(d.shops,x.id),x}))
+ const plansAfter=new Map(d.shops.map(y=>[y.id,y.plan]));for(const {y,x} of restored)plansAfter.set(y.id,x.plan)
+ const namesAfter=new Map(d.shops.map(y=>[y.id,String(y.name||'').toLowerCase()]));for(const {y,x} of restored)namesAfter.set(y.id,String(x.name||'').toLowerCase())
+ check([...plansAfter.values()].every(plan=>z.offers.some(p=>p.name===plan))&&new Set(namesAfter.values()).size===d.shops.length,'Restauration incompatible avec les boutiques actuelles')
  for(let k of ['config','offers','notes','promos','ads','releases'])o[k]=z[k]
- for(let x of z.shops){let y=find(d.shops,x.id);Object.assign(y,x);track(y,'Restauration')}
- check(d.shops.every(y=>o.offers.some(p=>p.name===y.plan))&&new Set(d.shops.map(x=>x.name.toLowerCase())).size===d.shops.length,'Restauration incompatible avec les boutiques actuelles')
+ for(const {y,x} of restored){Object.assign(y,x);track(y,'Restauration')}
  break}
  default:need(false)
  }

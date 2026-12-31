@@ -4,9 +4,9 @@
 // boutiques dans la vue plateforme.
 import assert from 'node:assert'
 import {readFileSync} from 'node:fs'
-import {makeData,migrateData,repairSimData,asSuperadmin,asShop,client,SIM_VERSION} from './app/simulations.js'
+import {makeData,migrateData,repairSimData,asSuperadmin,asShop,client,reset,SIM_VERSION} from './app/simulations.js'
 import {apply,view} from './app/api/store/engine.js'
-import {setup,snapshot} from './app/api/store/office.js'
+import {setup,snapshot,publicError} from './app/api/store/office.js'
 import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES} from './app/superadmin-studio.js'
 
 const root={userId:'demo_platform',email:'superadmin@demo.invalid'}
@@ -366,6 +366,100 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
  // Sauvegardes : contenu absent de la vue réelle.
  big.office.copies.push({id:'copy-1',name:'Sauvegarde',at:new Date().toISOString(),rev:1,snap:{v:4,shops:[]}})
  assert.ok(!('snap' in view(big,root).copies[0]),'contenu de sauvegarde hors vue réelle')
+}
+
+
+// --- Écritures Superadmin via le chemin interface (sans sid) ---
+// Régression diag2 : 8 écritures sur 10 échouaient avec « Cannot read
+// properties of undefined (reading 'id') » parce que page.jsx forçait
+// sid depuis db.shops[0].id alors que la vue plateforme a shops: [].
+// Ici chaque écriture est exécutée de bout en bout en simulation,
+// dans la forme exacte envoyée par l'interface (id seul, pas de sid),
+// puis relue après « rechargement » (nouvelle fonction asSuperadmin).
+{
+ reset()
+ const write=asSuperadmin()
+ let w=write()
+ assert.deepEqual(w.shops,[],'vue plateforme sans interne')
+ const auditBefore=w.audit.length
+ // 1. Valider un paiement plateforme
+ const waiting=w.payments.find(x=>x.status==='En attente')
+ w=write({op:'verify',id:waiting.id,yes:true})
+ assert.equal(w.payments.find(x=>x.id===waiting.id).status,'Validé','paiement validé')
+ assert.equal(w.bills.find(x=>x.id===waiting.bill).status,'Payée','facture payée')
+ // 2. Accepter une demande Devenir boutique
+ const reqOk=w.requests.find(x=>x.status==='En attente')
+ w=write({op:'review',id:reqOk.id,yes:true})
+ assert.equal(w.requests.find(x=>x.id===reqOk.id).status,'Acceptée','demande acceptée')
+ assert.ok(w.directory.some(x=>x.name===reqOk.name),'boutique créée par acceptation')
+ // 3. Refuser une demande avec motif
+ const reqNo=w.requests.find(x=>x.status==='En attente')
+ w=write({op:'review',id:reqNo.id,yes:false,reason:'Dossier incomplet (test)'})
+ const refused=w.requests.find(x=>x.id===reqNo.id)
+ assert.equal(refused.status,'Refusée');assert.equal(refused.reason,'Dossier incomplet (test)')
+ // 4. Valider une publicité
+ const adWaiting=w.ads.find(x=>x.status==='En attente')
+ w=write({op:'moderate',id:adWaiting.id,yes:true,rate:10000})
+ const adDone=w.ads.find(x=>x.id===adWaiting.id)
+ assert.equal(adDone.status,'Validée');assert.equal(adDone.active,true);assert.equal(adDone.rate,10000)
+ // 5. Création finale de boutique guidée (aucun sid)
+ w=write({op:'create',name:'Boutique Écriture Test',town:'Fianarantsoa',
+  email:'admin.ecriture@demo.invalid',plan:'Starter',period:'Mensuel',shopType:'autre'})
+ const createdShop=w.directory.find(x=>x.name==='Boutique Écriture Test')
+ assert.ok(createdShop&&createdShop.demoInvite?.code,'boutique guidée créée avec invitation')
+ // 6. Répondre au ticket urgent
+ const urgent=w.tickets.find(x=>x.priority==='Urgente'&&x.status==='Ouvert')
+ w=write({op:'reply',id:urgent.id,text:'Réponse de test',status:'En cours',priority:'Urgente',agent:''})
+ const ticketDone=w.tickets.find(x=>x.id===urgent.id)
+ assert.equal(ticketDone.status,'En cours')
+ assert.ok(ticketDone.messages.some(m=>m.text==='Réponse de test'),'réponse ticket enregistrée')
+ // 7. Créer puis restaurer une sauvegarde
+ w=write({op:'backup',name:'Sauvegarde écritures test'})
+ const copy=w.copies[0]
+ assert.ok(copy&&copy.snap,'sauvegarde créée')
+ w=write({op:'restore',id:copy.id})
+ assert.ok(w.directory.some(x=>x.name==='Boutique Écriture Test'),'restauration sans perte de boutique')
+ // 8. Modifier les droits du personnel plateforme
+ const member=w.team.find(x=>x.email==='assistance@demo.invalid')
+ w=write({op:'staff',id:member.id,job:'Agent d’assistance',rights:[11,12],active:true})
+ assert.deepEqual(w.team.find(x=>x.id===member.id).rights,[11,12],'droits modifiés')
+ // Journal : chaque écriture a laissé une trace
+ assert.ok(w.audit.length>=auditBefore+8,'journal alimenté par les 8 écritures : '+w.audit.length)
+ for(const op of ['verify','review','moderate','create','reply','backup','restore','staff'])
+  assert.ok(w.audit.some(x=>x.op===op),'trace journal : '+op)
+ // Persistance après rechargement
+ const reloaded=asSuperadmin()()
+ assert.equal(reloaded.payments.find(x=>x.id===waiting.id).status,'Validé','paiement persistant')
+ assert.ok(reloaded.directory.some(x=>x.name==='Boutique Écriture Test'),'boutique persistante')
+ assert.deepEqual(reloaded.team.find(x=>x.id===member.id).rights,[11,12],'droits persistants')
+ assert.ok(reloaded.copies.some(x=>x.id===copy.id),'sauvegarde persistante')
+ // Prolongation : le statut délai de grâce disparaît de façon cohérente
+ const graceShop=reloaded.directory.find(x=>x.id==='techzone')
+ assert.equal(dashboard(reloaded).grace,1,'TECHZONE en délai de grâce avant prolongation')
+ w=write({op:'extend',sid:'techzone',days:30,reason:'Test prolongation'})
+ const extended=w.directory.find(x=>x.id==='techzone')
+ assert.ok(extended.expiry>w.today&&!extended.expired,'échéance repoussée')
+ assert.equal(dashboard(w).grace,0,'plus de délai de grâce après prolongation')
+ assert.ok(!todoQueue(w).some(x=>x.kind==='renewal'&&x.id==='techzone'&&x.urgency===88),
+  'renouvellement urgent retiré de la file')
+ // Échec sans mutation partielle ni trace, message en français simple
+ const auditCount=w.audit.length
+ assert.throws(()=>write({op:'verify',id:waiting.id,yes:true}),/déjà été traité/)
+ assert.throws(()=>write({op:'moderate',id:adWaiting.id,yes:false}),/obligatoire/)
+ const afterFail=asSuperadmin()()
+ assert.equal(afterFail.audit.length,auditCount,'aucune trace journal après échec')
+ assert.equal(afterFail.ads.find(x=>x.id===adWaiting.id).status,'Validée','publicité inchangée après échec')
+ assert.equal(publicError(new TypeError("Cannot read properties of undefined (reading 'id')")),
+  'Cette action n’a pas pu être enregistrée. Vérifiez les informations saisies, puis réessayez.')
+ assert.equal(publicError(new Error('Champ obligatoire')),'Champ obligatoire')
+ // Garde-fous source : cause racine et nettoyages tableau de bord
+ assert.ok(!page.includes('db.shops[0].id'),'page.jsx ne force plus sid depuis shops[0]')
+ assert.ok(page.includes('db?.root?undefined'),'actions plateforme sans sid forcé')
+ assert.ok(page.includes('publicError'),'erreurs affichées en français simple')
+ assert.ok(consoleSrc.includes('Voir toutes les boutiques'),'répertoire : voir tout')
+ assert.ok(consoleSrc.includes('fiches affichées sur'),'répertoire : plafonnement annoncé')
+ assert.ok(!consoleSrc.includes('{dash.active} active(s)'),'accord/espace boutiques actives')
+ assert.equal(consoleSrc.split('addShop').length-1,3,'bouton Créer une boutique sans doublon tableau de bord')
 }
 
 console.log('OK • Superadmin A-Z : vue sans interne, tableau de bord, file À traiter, création guidée, demandes, cycle de vie, forfaits/factures/paiements, publicités, promotions, notifications, tickets, personnel, journal, sauvegardes, recherche, persistance et migration')

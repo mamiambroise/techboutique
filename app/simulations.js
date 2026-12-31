@@ -3,7 +3,7 @@ import {discount} from './api/store/commerce.js'
 import {apply,shop,view} from './api/store/engine.js'
 import {ensure} from './api/store/retail.js'
 import {defaults} from './api/store/catalogue.js'
-import {today,plus,snapshot} from './api/store/office.js'
+import {today,plus,snapshot,publicError} from './api/store/office.js'
 import {seedPlatform} from './superadmin-studio.js'
 import {market,buyerAction} from './api/market/model.js'
 import {grantContents,publicDigital,licenceStock,formatFromContents,displayCategory} from './digital-studio.js'
@@ -1317,7 +1317,11 @@ export function asSuperadmin(){
     u.restore=structuredClone(copy.snap)
    }
    const before=new Set(d.shops.map(x=>x.id))
-   apply(d,u,{...a,token:crypto.randomUUID()})
+   // data() a renvoyé un clone : si l'action échoue, rien n'est
+   // persisté (mustStore n'est pas atteint) et le clone partiel
+   // est jeté. L'erreur affichée est toujours en français simple.
+   try{apply(d,u,{...a,token:crypto.randomUUID()})}
+   catch(e){throw Error(publicError(e))}
    // Création guidée : type de boutique et invitation fictive de
    // l'Admin, affichée une fois dans l'interface de simulation.
    if(a.op==='create'){

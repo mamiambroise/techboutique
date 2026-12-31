@@ -7,6 +7,7 @@ import {displayCategory,plural} from './digital-studio.js'
 import {groupModeCards} from './mode-studio.js'
 import {restoRemaining} from './resto-studio.js'
 import {translate,Console,ConsoleBoundary,Portal,Notices,Campaigns,labels,ico,navigation,fileInput} from './Console.jsx'
+import {publicError} from './api/store/office.js'
 import React,{useState as state,useEffect as effect} from 'react'
 import {Store,LayoutDashboard,ShoppingBag,Package,Users,Settings,Wallet,Plus,Menu,X,RefreshCw,ShieldCheck,ClipboardCheck,Globe,ArrowDownToLine,Wifi,ClipboardList,Boxes,ChartColumn,TriangleAlert,Smartphone,ReceiptText,Search,CalendarDays,ShoppingCart,Layers,Check,Radio,ChartNoAxesCombined,Coins,ChevronDown,Landmark,UserRound,Truck,History,CreditCard,Percent,MonitorSmartphone,Tags} from 'lucide-react'
 const money=v=>v==null?'Non défini':Number(v).toLocaleString('fr-FR')+' Ar',date=x=>x?.slice(0,10).split('-').reverse().join('/'),today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10),sum=(a,f)=>a.reduce((v,x)=>v+Number(f(x)||0),0),pay=['Espèces','MVola','Orange Money','Airtel Money','Virement','Crédit']
@@ -32,13 +33,13 @@ export default function App({initialDb}={}){
  if(busy)return;if(['admin','superadmin'].includes(new URLSearchParams(location.search).get('demo'))&&!demo.current){location.reload();return}B(true);E('')
  try{
  if(demo.current){
- D(demo.current(op?{...a,op,sid:a.sid||sid||db.shops[0].id}:null));if(op){K([]);F(null);if(to)nav(to);toast(op==='product'?(a.visible?'Produit publié en simulation':'Produit enregistré en simulation'):'Simulation enregistrée sur ce navigateur')}return
+ D(demo.current(op?{...a,op,sid:a.sid||(db?.root?undefined:sid||db?.shops?.[0]?.id)}:null));if(op){K([]);F(null);if(to)nav(to);toast(op==='product'?(a.visible?'Produit publié en simulation':'Produit enregistré en simulation'):'Simulation enregistrée sur ce navigateur')}return
  }
  const chosenShop=localStorage.getItem('tb.shop')||'',shopQuery=chosenShop?'?shop='+encodeURIComponent(chosenShop):'',csrf=document.cookie.split(';').map(v=>v.trim()).find(v=>v.startsWith('tb-csrf='))?.slice(8)||''
  let res=await fetch('/api/store'+shopQuery,op?{method:'POST',headers:{'content-type':'application/json','X-Techboutique':'1','x-csrf-token':csrf},body:JSON.stringify({...a,op,rev:db.rev,sid:a.sid||db?.activeShopId||db?.shops?.find(x=>x.id===sid)?.id||db?.shops?.[0]?.id,token:crypto.randomUUID()})}:{cache:'no-store'}),x=await res.json()
  if(!res.ok){if(x.market||res.status===401&&!new URLSearchParams(location.search).has('gestion')){location.replace('/marche.html');return}if(res.status===403){D(undefined);K([]);F(null)}if(res.status===401){SI(x.signIn||'');D(undefined);F(null);K([])}if(res.status===409){let y=await (await fetch('/api/store'+shopQuery)).json();if(y.shops){F(null);K([]);D(y)}}throw Error(x.error)}
  SI('');D(x);if(x.activeShopId){S(x.activeShopId);localStorage.setItem('tb.shop',x.activeShopId)}if(x.nativeInvites?.length)E('Invitation à transmettre à '+x.nativeInvites.map(i=>i.email+' ('+i.shopName+', '+i.role+') : jeton '+i.inviteToken+' — à usage unique, expire dans 7 jours.').join(' · '));if(x.root&&!db?.root)setPage(labels[0]);else if(db?.locked&&x.shops?.length)setPage('Accueil');else if(!x.root&&!db&&!x.shops.length)setPage('Marché');if(op){F(null);K([]);if(to)nav(to);toast('Enregistré')}
- }catch(e){E(e.message.includes('JSON')?'Serveur indisponible. Actualisez la page.':e.message)}finally{B(false)}
+ }catch(e){E(String(e?.message||'').includes('JSON')||String(e?.message||'').includes('Failed to fetch')?'Serveur indisponible. Actualisez la page.':publicError(e))}finally{B(false)}
  }
  effect(()=>{
  document.body.classList.toggle('night',localStorage.getItem('tb.night')==='1')
@@ -49,7 +50,7 @@ export default function App({initialDb}={}){
  // plantage du navigateur. L'adresse reste ?demo=superadmin :
  // recharger conserve l'entrée Superadmin.
  const watchdog=setTimeout(()=>setSlow(true),8000)
- const demoFail=e=>{clearTimeout(watchdog);setSlow(true);E('La simulation n’a pas pu s’ouvrir avec les anciennes données de ce navigateur. Réessayez, ou réinitialisez les essais pour repartir sur des données de démonstration propres. ('+e.message+')')}
+ const demoFail=()=>{clearTimeout(watchdog);setSlow(true);E('La simulation n’a pas pu s’ouvrir avec les anciennes données de ce navigateur. Réessayez, ou réinitialisez les essais pour repartir sur des données de démonstration propres.')}
  // Ouverture progressive : laisser la page d'attente s'afficher et
  // le chien de garde s'armer avant le chargement synchrone des
  // anciennes données locales, au lieu d'un écran blanc figé.

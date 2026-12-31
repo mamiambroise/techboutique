@@ -5,7 +5,7 @@ import {ownerSession,invitedSession} from './owner-session.js'
 import {apply,isolated as view,scope,initial} from './engine.js'
 import {designate,ensure} from './retail.js'
 import {devices} from './second.js'
-import {isOffice,root,setup,snapshot,check,staff} from './office.js'
+import {isOffice,root,setup,snapshot,check,staff,publicError} from './office.js'
 import {mayManage} from '../market/model.js'
 import {nativeIdentity,createD1AuthStore,verifyCsrf} from './native-auth.js'
 import {nativeStoreUser,nativeShopChoices,syncNativeMemberships} from './native-access.js'
@@ -187,7 +187,7 @@ async function execute(req,write){
  await env.BUCKET.put('shops/'+shop.id+'/'+u.copyShop.id,JSON.stringify(snap))
  }
  const beforeAccess=native?structuredClone({shops:d.shops}):null
- try{apply(d,u,a)}catch(e){return send({error:e.message},e.message.startsWith('Accès refusé')?403:400)}
+ try{apply(d,u,a)}catch(e){return send({error:publicError(e)},String(e?.message||'').startsWith('Accès refusé')?403:400)}
  // Appartenances natives écrites avant le pilot : en cas d'échec, rien
  // n'est persisté (pas de boutique sans Admin natif). Voir native-access.js.
  if(native){
