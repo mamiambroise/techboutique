@@ -112,8 +112,10 @@ assert.ok(friseAttente.includes('Paiement à confirmer'),'frise honnête avant p
  await r.intervals.at(-1)()
  r.ev(`go('orders')`)
  assert.ok(r.main.innerHTML.includes('Pack Connectivité'),'commande jamais effacée par un écrivain périmé')
- assert.ok(JSON.parse(r.storage.getItem('tb.shops.v9')).shops.find(s=>s.id==='techzone').orders.some(o=>o.id===oid),
-  'commande restaurée dans le stockage')
+ assert.ok(JSON.parse(r.storage.getItem('tb.sim.orders.v1')).shops.techzone.orders.some(o=>o.id===oid),
+  'commande restaurée dans la clé dédiée aux commandes')
+ assert.ok(!JSON.parse(r.storage.getItem('tb.shops.v9')).shops.find(s=>s.id==='techzone').orders.length,
+  'catalogue sans commandes embarquées')
  // Acompte partiel sans activation, puis solde et activation.
  await r.ev(`dispatch('demoPartial','${oid}')`)
  assert.equal(r.ev(`d.orders.find(o=>o.id==='${oid}').techzoneSubs?.length||0`),0,'acompte : pas d’activation')
@@ -123,7 +125,7 @@ assert.ok(friseAttente.includes('Paiement à confirmer'),'frise honnête avant p
  assert.equal(r.ev(`d.orders.find(o=>o.id==='${oid}').techzoneSubs.length`),1,'abonnement activé')
  assert.equal(r.ev(`d.orders.find(o=>o.id==='${oid}').techzoneInstalls.length`),1,'installation à planifier')
  // Rechargement complet : tout persiste.
- const again=boot({'tb.shops.v9':r.storage.getItem('tb.shops.v9')})
+ const again=boot({'tb.shops.v9':r.storage.getItem('tb.shops.v9'),'tb.sim.orders.v1':r.storage.getItem('tb.sim.orders.v1')})
  again.ev(`go('orders')`)
  assert.ok(again.main.innerHTML.includes('Pack Connectivité'),'commande persistée après rechargement')
  assert.equal(again.ev(`d.orders.find(o=>o.id==='${oid}').techzoneSubs.length`),1,'abonnement persisté')

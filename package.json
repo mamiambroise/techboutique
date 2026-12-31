@@ -10,7 +10,7 @@
     "dev": "node scripts/run-framework.mjs dev",
     "build": "node scripts/run-framework.mjs build",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
-    "test": "node verification.mjs && node integration.mjs && node retail-test.mjs && node market-test.mjs && node library-test.mjs && node checkout-test.mjs && node catalogue-test.mjs && node papi-test.mjs && node preview-test.mjs && node digital-studio-test.mjs && node auth-test.mjs && node native-access-test.mjs && node amorcage-test.mjs && node mode-test.mjs && node marche-init-test.mjs && node techzone-test.mjs",
+    "test": "node verification.mjs && node integration.mjs && node retail-test.mjs && node market-test.mjs && node library-test.mjs && node checkout-test.mjs && node catalogue-test.mjs && node papi-test.mjs && node preview-test.mjs && node digital-studio-test.mjs && node auth-test.mjs && node native-access-test.mjs && node amorcage-test.mjs && node mode-test.mjs && node marche-init-test.mjs && node techzone-test.mjs && node persistence-test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate"
   },

@@ -278,28 +278,59 @@ function enrichClient(d,payload){
  return payload
 }
 
-let memory,memoryDirty=false
-// Écriture locale robuste : un échec silencieux (quota localStorage plein
-// à cause de photos/brouillons) faisait disparaître commandes et
-// abonnements au rechargement, puis « Commande non payable » /
-// « Commande introuvable » sur les actions suivantes. On libère d'abord
-// les brouillons, puis on allège les photos dupliquées/lourdes pour le
-// stockage ; si l'écriture reste impossible, la mémoire de session fait
-// foi (memoryDirty) au lieu de relire des données périmées.
-function pruneForStorage(d){
+let memory,memoryDirty=false,lastPersistError=null
+export const persistError=()=>lastPersistError
+const STORAGE_FULL='Stockage du téléphone plein : impossible d’enregistrer. Libérez de l’espace ou réinitialisez les essais, puis réessayez. Rien n’a été enregistré.'
+// Architecture de stockage de la simulation, séparée en deux clés :
+// - tb.sim.orders.v1 : commandes, abonnements, installations, messages
+//   d'essai. Petite, sans photo, écrite et relue en premier. Un ancien
+//   onglet qui réécrit le catalogue ne peut pas l'effacer.
+// - tb.shops.v9 : catalogue et gestion, régénérable, sans commandes,
+//   sans visuels démo (régénérés à la lecture), photos utilisateur
+//   plafonnées. Son échec d'écriture ne perd jamais une commande.
+const ordersKey='tb.sim.orders.v1'
+const PHOTO_BUDGET=150000,PHOTO_MAX=90000
+function extractOrders(d){
+ const shops={}
+ for(const s of d.shops){const b=ensure(s)
+  shops[s.id]={orders:s.orders||[],subscriptions:b.subscriptions||[],
+   installs:b.installs||[],inbox:b.inbox||[]}}
+ return {v:1,rev:d.rev||0,simVersion:d.simVersion||SIM_VERSION,shops,
+  buyers:d.buyers||[],requests:d.requests||[],seen:d.seen||[]}
+}
+function readOrders(){
+ try{const raw=localStorage.getItem(ordersKey);if(!raw)return null
+  const p=JSON.parse(raw)
+  return p&&p.shops&&typeof p.shops==='object'?p:null}catch{return null}
+}
+function applyOrders(d,payload){
+ if(!payload)return d
+ return mergeOrdersInto(d,{shops:Object.entries(payload.shops).map(([id,v])=>({
+  id,orders:v.orders||[],biz:{subscriptions:v.subscriptions||[],
+  installs:v.installs||[],inbox:v.inbox||[]}})),
+  buyers:payload.buyers,requests:payload.requests,seen:payload.seen})
+}
+function stripCatalog(d){
  const copy=structuredClone(d)
+ let budget=PHOTO_BUDGET
  const seenSeries=new Set()
- for(const s of copy.shops)for(const p of s.products){
-  if(p.mode?.photos?.length){
-   const k=s.id+'~'+(p.series||p.name)
-   if(seenSeries.has(k))p.mode.photos=[]
-   else seenSeries.add(k)
-  }
-  for(const z of [p.mode,p.techzone])if(z?.photos)
-   z.photos=z.photos.filter(x=>typeof x!=='string'||x.length<20000||x.startsWith('data:image/svg'))
-  if(p.digital){
-   if(p.digital.coverImage?.length>=20000)p.digital.coverImage=''
-   if(p.digital.excerpt?.image?.length>=20000)p.digital.excerpt.image=''
+ const keepPhoto=x=>{
+  if(typeof x!=='string')return false
+  if(x.startsWith('data:image/svg'))return false // visuel démo régénérable
+  if(x.length>PHOTO_MAX||x.length>budget)return false
+  budget-=x.length;return true}
+ for(const s of copy.shops){
+  s.orders=[]
+  const b=ensure(s);b.subscriptions=[];b.installs=[];b.inbox=[]
+  for(const p of s.products){
+   for(const z of [p.mode,p.techzone])if(z?.photos){
+    const k=s.id+'~'+(p.series||p.name)
+    if(p.mode&&seenSeries.has(k))z.photos=[]
+    else{z.photos=z.photos.filter(keepPhoto);if(p.mode)seenSeries.add(k)}}
+   if(p.digital){
+    if(p.digital.coverImage&&!keepPhoto(p.digital.coverImage))p.digital.coverImage=''
+    if(p.digital.excerpt?.image&&!keepPhoto(p.digital.excerpt.image))p.digital.excerpt.image=''
+   }
   }
  }
  return copy
@@ -308,16 +339,20 @@ function restorePruned(d){
  for(const s of d.shops){
   const bySeries=new Map()
   for(const p of s.products)if(p.mode?.photos?.length&&!bySeries.has(p.series))bySeries.set(p.series,p.mode.photos)
-  for(const p of s.products)if(p.mode&&!p.mode.photos?.length&&bySeries.has(p.series))p.mode.photos=[...bySeries.get(p.series)]
+  for(const p of s.products){
+   if(p.mode&&!p.mode.photos?.length)
+    p.mode.photos=bySeries.has(p.series)?[...bySeries.get(p.series)]
+     :[modePlaceholder(p.series||p.name,colorHex(p.mode.colors?.[0]))]
+   if(p.techzone&&!p.techzone.photos?.length)p.techzone.photos=[techPlaceholder(p.name)]
+  }
  }
  return d
 }
-
 // Fusion anti-écrasement : une copie périmée (autre onglet, ancienne
-// version du code encore ouverte, écriture concurrente) ne doit jamais
-// faire disparaître une commande, un abonnement, une installation ou
-// un message déjà créés. On fusionne par identifiant, en gardant la
-// version la plus avancée de chaque commande (payé, modifié).
+// version du code encore ouverte, actualisation) ne doit jamais faire
+// disparaître une commande, un abonnement, une installation ou un
+// message déjà créés. Fusion par identifiant, version la plus avancée.
+function orderScore(o){return [o.paid||0,String(o.changed||''),JSON.stringify(o).length]}
 function mergeOrdersInto(d,other){
  if(!other?.shops)return d
  for(const shopOther of other.shops){
@@ -326,18 +361,19 @@ function mergeOrdersInto(d,other){
   for(const o of shopOther.orders||[]){
    const cur=shop.orders.find(x=>x.id===o.id)
    if(!cur)shop.orders.push(structuredClone(o))
-   else if((o.paid||0)>(cur.paid||0)||String(o.changed||'')>String(cur.changed||''))
-    Object.assign(cur,structuredClone(o))
-  }
+   else{const a=orderScore(o),b=orderScore(cur)
+    if(a[0]>b[0]||(a[0]===b[0]&&(a[1]>b[1]||(a[1]===b[1]&&a[2]>b[2]))))
+     Object.assign(cur,structuredClone(o))}}
   const b=ensure(shop),bo=shopOther.biz||{}
   for(const field of ['subscriptions','installs','inbox']){
    b[field]??=[]
    for(const item of bo[field]||[]){
     const keyOf=x=>x.id||x.subId||x.installId
-    if(!b[field].some(x=>keyOf(x)===keyOf(item)||(item.subId&&x.subId===item.subId)||(item.installId&&x.installId===item.installId)))
-     b[field].push(structuredClone(item))
-   }
-  }
+    const cur=b[field].find(x=>keyOf(x)===keyOf(item)||
+     (item.subId&&x.subId===item.subId)||(item.installId&&x.installId===item.installId))
+    if(!cur)b[field].push(structuredClone(item))
+    else if(String(item.end||item.scheduled||'')>String(cur.end||cur.scheduled||''))
+     Object.assign(cur,structuredClone(item))}}
  }
  for(const field of ['buyers','requests']){
   d[field]??=[]
@@ -353,25 +389,49 @@ function readStored(){
  try{const raw=localStorage.getItem(key);if(raw===null)return null
   const parsed=JSON.parse(raw);return validSimData(parsed)?parsed:null}catch{return null}
 }
-function store(d){
- // Ne jamais écraser des données plus récentes ou d'une version
- // supérieure avec une copie périmée : fusionner les commandes.
- const existing=readStored()
- if(existing&&existing!==d){
-  if((existing.simVersion||0)>(d.simVersion||0)){mergeOrdersInto(existing,d);d=existing}
-  else if((existing.rev||0)>(d.rev||0))mergeOrdersInto(d,existing)
-  d.rev=Math.max(d.rev||0,existing.rev||0)+1
- }else d.rev=(d.rev||0)+1
- memory=d
- try{localStorage.setItem(key,JSON.stringify(d));memoryDirty=false;return}catch{}
- try{
-  for(const k of Object.keys(localStorage))
-   if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.')||k.startsWith('tb.techDraft.'))localStorage.removeItem(k)
-  localStorage.setItem(key,JSON.stringify(d));memoryDirty=false;return
- }catch{}
- try{localStorage.setItem(key,JSON.stringify(pruneForStorage(d)));memoryDirty=false;return}catch{}
- memoryDirty=true
+function tryWrite(k,value){
+ try{localStorage.setItem(k,value)
+  return localStorage.getItem(k)===value}catch{return false}
 }
+function freeSpace(){
+ try{for(const k of Object.keys(localStorage))
+  if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.')||
+     k.startsWith('tb.techDraft.')||k.startsWith('tb.pending.')||
+     k==='tb.demoBag9'||(k.startsWith('tb.shops.')&&k!==key))
+   localStorage.removeItem(k)}catch{}
+}
+// Écrit les commandes d'abord, vérifiées par relecture. En cas
+// d'échec : libérer les anciennes données d'essai non essentielles,
+// réessayer, puis sacrifier le catalogue régénérable. Retourne false
+// si même la petite clé commandes ne tient pas : l'appelant affiche
+// alors un message visible au lieu de prétendre que c'est enregistré.
+function store(d){
+ if(typeof localStorage==='undefined'){memory=d;memoryDirty=false;return true}
+ const existing=readStored(),payload=readOrders()
+ const newerCatalog=existing&&(existing.simVersion||0)>(d.simVersion||0)
+ if(existing&&!newerCatalog&&(existing.rev||0)>(d.rev||0))mergeOrdersInto(d,existing)
+ if(payload)applyOrders(d,payload)
+ d.rev=Math.max(d.rev||0,existing?.rev||0,payload?.rev||0)+1
+ memory=d
+ const ordersJson=JSON.stringify(extractOrders(d))
+ let ok=tryWrite(ordersKey,ordersJson)
+ if(!ok){freeSpace();ok=tryWrite(ordersKey,ordersJson)}
+ if(!ok){try{localStorage.removeItem(key)}catch{};ok=tryWrite(ordersKey,ordersJson)}
+ if(!ok){memoryDirty=true;lastPersistError=STORAGE_FULL;return false}
+ memoryDirty=false;lastPersistError=null
+ if(!newerCatalog){
+  const catalogJson=JSON.stringify(stripCatalog(d))
+  if(!tryWrite(key,catalogJson)){freeSpace()
+   if(!tryWrite(key,catalogJson)){
+    const minimal=stripCatalog(d)
+    for(const s of minimal.shops)for(const p of s.products){
+     if(p.mode)p.mode.photos=[];if(p.techzone)p.techzone.photos=[]
+     if(p.digital){p.digital.coverImage='';if(p.digital.excerpt)p.digital.excerpt.image=''}}
+    tryWrite(key,JSON.stringify(minimal))}}
+ }
+ return true
+}
+function mustStore(d){if(!store(d))throw Error(STORAGE_FULL)}
 // Migration des anciennes données locales de simulation : le catalogue
 // démo actuel remplace l'ancien (ex. « Maison Soa » et ses variantes
 // sans mode), tout en préservant les produits créés par l'utilisateur
@@ -460,44 +520,44 @@ export function validSimData(d){
    Array.isArray(s.products)&&Array.isArray(s.orders)&&Array.isArray(s.members))
 }
 function data(){
- // Écriture locale impossible (quota) : la session en cours fait foi,
- // sinon commandes/abonnements créés disparaîtraient au rechargement.
+ // Écriture locale impossible (quota) : la session en cours fait foi.
  if(memoryDirty&&validSimData(memory))return structuredClone(memory)
- let raw=null,readable=false
- try{raw=localStorage.getItem(key);readable=true}catch{}
- if(readable){
-  if(raw===null&&validSimData(memory))return structuredClone(memory)
-  try{
-   const existing=JSON.parse(raw)
-   if(validSimData(existing)){
-    // Données d'une version plus récente (autre onglet déjà à jour) :
-    // ne jamais rétrograder ni réinitialiser, commandes comprises.
-    if((existing.simVersion||0)>SIM_VERSION)return restorePruned(existing)
-    if(existing.simVersion===SIM_VERSION){
-     // Un écrivain périmé a pu écraser le stockage après notre
-     // dernière écriture : restaurer les commandes de la session.
-     if(validSimData(memory)&&(memory.rev||0)>(existing.rev||0)){
-      mergeOrdersInto(existing,memory);store(existing);return structuredClone(existing)
-     }
-     return restorePruned(existing)
-    }
-    const migrated=migrateData(existing)
-    if(validSimData(migrated)){
-     store(migrated)
-     try{localStorage.removeItem('tb.demoBag9')}catch{}
-     return structuredClone(migrated)
-    }
-   }
-  }catch{}
-  // Données absentes, illisibles ou incompatibles : repartir proprement.
-  store(makeData())
+ const existing=readStored()
+ let d,dirty=false
+ if(existing&&(existing.simVersion||0)>SIM_VERSION){
+  // Catalogue d'une version plus récente (autre onglet à jour) :
+  // ne jamais rétrograder ; les commandes sont superposées.
+  d=existing
+ }else if(existing&&existing.simVersion===SIM_VERSION){
+  d=existing
+  // Catalogue écrit par un ancien code (commandes embarquées,
+  // visuels démo stockés) : réécrire au format séparé et allégé.
+  if(existing.shops.some(s=>(s.orders||[]).length||
+   (s.biz?.subscriptions||[]).length||(s.biz?.installs||[]).length||
+   s.products.some(p=>[p.mode,p.techzone].some(z=>(z?.photos||[])
+    .some(x=>typeof x==='string'&&x.startsWith('data:image/svg'))))))dirty=true
+ }else if(existing){
+  d=migrateData(existing);dirty=true
   try{localStorage.removeItem('tb.demoBag9')}catch{}
-  return structuredClone(memory)
+ }else{
+  // Catalogue absent, illisible ou sacrifié pour libérer de la
+  // place : il est régénérable, les commandes vivent ailleurs.
+  d=validSimData(memory)?structuredClone(memory):makeData();dirty=true
  }
- if(!memory)store(makeData())
- return structuredClone(memory)
+ // Les commandes de la clé dédiée font foi, quoi qu'ait écrit un
+ // ancien onglet dans le catalogue.
+ applyOrders(d,readOrders())
+ if(validSimData(memory)&&(memory.rev||0)>(d.rev||0)){mergeOrdersInto(d,memory);dirty=true}
+ restorePruned(d)
+ if(dirty)store(d)
+ else memory=d
+ return structuredClone(d)
 }
-export function reset(){store(makeData());try{localStorage.removeItem('tb.demoBag9');for(const k of Object.keys(localStorage))if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.')||k.startsWith('tb.techDraft.'))localStorage.removeItem(k)}catch{}}
+export function reset(){
+ try{localStorage.removeItem(ordersKey)}catch{}
+ freeSpace();memory=null;memoryDirty=false
+ mustStore(makeData())
+}
 function settleAll(d){
  const before=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled]),ensure(s).subscriptions?.length,ensure(s).installs?.length]))
  settleDigital(d);settleTechzone(d)
@@ -506,9 +566,9 @@ function settleAll(d){
 }
 export function admin(a){
  let d=data()
- if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a)}settleAll(d);store(d)}
+ if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a)}settleAll(d);mustStore(d)}
  else if(settleAll(d))store(d)
- return {...view(d,manager),demo:true}
+ return {...view(d,manager),demo:true,storageWarning:lastPersistError}
 }
 export function client(auth,action){
  let d=data()
@@ -560,9 +620,11 @@ export function client(auth,action){
  }
  }else buyerAction(d,auth?customer:null,{...action,token:crypto.randomUUID()})
  settleAll(d)
- store(d)
+ mustStore(d)
  }else if(settleAll(d))store(d)
- return enrichClient(d,market(d,auth?customer:null))
+ const payload=enrichClient(d,market(d,auth?customer:null))
+ if(lastPersistError)payload.storageWarning=lastPersistError
+ return payload
 }
 
 export const logins=templates.map(([id,name])=>[id,name])
@@ -570,9 +632,9 @@ export function asShop(sid){
  if(!templates.some(x=>x[0]===sid))throw Error('Compte inconnu')
  return a=>{
  const d=data(),s=d.shops.find(x=>x.id===sid),u={...manager,email:sid+'@demo.invalid',storeScope:sid}
- if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a)}settleAll(d);store(d)}
+ if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a)}settleAll(d);mustStore(d)}
  else if(settleAll(d))store(d)
- return {...view({...d,shops:[s]},u),demo:true}
+ return {...view({...d,shops:[s]},u),demo:true,storageWarning:lastPersistError}
  }
 }
 

@@ -234,7 +234,7 @@ function startDemo(logged){
  try{attempt()}
  catch{
   // Données locales de simulation corrompues : repartir proprement.
-  try{localStorage.removeItem('tb.shops.v9');localStorage.removeItem('tb.demoBag9')}catch{}
+  try{localStorage.removeItem('tb.shops.v9');localStorage.removeItem('tb.sim.orders.v1');localStorage.removeItem('tb.demoBag9')}catch{}
   try{attempt();setTimeout(()=>toast('Données de simulation réinitialisées'),50)}
   catch{demoSecours()}
  }
@@ -567,7 +567,7 @@ function render(){
  document.body.classList.toggle('lite9',saving)
  $('header').innerHTML=btn('reset',icon('Store')+'<span>TECH<span>BOUTIQUE</span></span>','brand')+'<div class="row">'+btn('alerts',icon('Bell'),'notify9','','Notifications')+btn('account',icon('UserRound')+esc(d.client?(demo?'Mialy':'Mon compte'):d.office?'Gestion':'Visiteur'),'pill')+'</div>'
  $('nav').innerHTML=tabs.map(([k,i,n])=>btn(k,icon(i)+tr9(n)+(k==='inbox'&&d.directory.some(s=>unread9(s.id))?'<b>•</b>':'')+(k==='cart'&&lines().length?'<b>'+lines().reduce((s,x)=>s+x.qty,0)+'</b>':''),(tab===k||tab==='chat'&&k==='inbox'||(tab==='library'||tab==='subs')&&k==='orders')?'on':'')).join('')
- const banner=demo?'<div class="demo between"><strong>Simulation</strong>'+link('/?demo=admin&boutique='+encodeURIComponent(shop||product(selected)?.sid||''),'Vue boutique','text')+btn('exit','Quitter')+'</div>':offline&&tab!=='home'?'<div class="demo">Connexion indisponible</div>':''
+ const banner=(d.storageWarning?'<div class="demo" role="alert"><strong>'+esc(d.storageWarning)+'</strong></div>':'')+(demo?'<div class="demo between"><strong>Simulation</strong>'+link('/?demo=admin&boutique='+encodeURIComponent(shop||product(selected)?.sid||''),'Vue boutique','text')+btn('exit','Quitter')+'</div>':offline&&tab!=='home'?'<div class="demo">Connexion indisponible</div>':'')
  let page={chat:thread9,home:home9,inbox:messages9,alerts:alerts9,library:library9,subs:subscriptions9,comparison:()=>compare9.length?grid(compare9.map(product).filter(Boolean)):emptyBox('Boxes','Aucun article sélectionné','Touchez Comparer sur une fiche article.',browse()),detail,cart:basket,account,orders,shops,request:requestShop,fav:()=>{const a=d.catalog.filter(p=>fav.includes(key(p)));return a.length?grid(a):emptyBox('Heart','Aucun favori','Touchez le cœur sur une fiche pour la retrouver ici.',browse())}}
  let title=tabs.find(x=>x[0]===tab)?.[2]||({alerts:'Notifications',comparison:'Comparatif',library:tr9('Mes fichiers'),subs:'Mes abonnements',fav:tr9('Favoris'),chat:'Messagerie',detail:'Fiche article',request:'Devenir boutique',shops:'Boutiques'})[tab]
  $('main').innerHTML=banner+excerptReader9()+(tab==='home'?'':'<h1 class="title row">'+btn('back',icon('ArrowLeft'),'round','','Retour')+title+'</h1>')+'<div class="'+(['home','fav'].includes(tab)?'':'narrow')+'">'+page[tab]()+'</div>'
@@ -703,7 +703,7 @@ async function handle(a,v,form){
   render();return
  }
  if(a==='back'){backShop();return}
- if(a==='resetDemo'){try{localStorage.removeItem('tb.shops.v9');localStorage.removeItem('tb.demoBag9')}catch{}location.reload();return}
+ if(a==='resetDemo'){try{localStorage.removeItem('tb.shops.v9');localStorage.removeItem('tb.sim.orders.v1');localStorage.removeItem('tb.demoBag9')}catch{}location.reload();return}
  if(a==='demo'||a==='demoLogin'||a==='demoGuest'){sort9=city9='';visualHits9=null;compare9=[];startDemo(a!=='demoGuest');return}
  if(a==='exit'){compare9=[];sort9=city9='';draft={};except.clear();contact='';
  if(!apk&&params.has('demo')){location.replace('/marche.html');return}
