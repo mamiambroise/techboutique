@@ -971,6 +971,11 @@ export function repairSimData(d){
   if(Array.isArray(d.office.audit)&&d.office.audit.length>1200){d.office.audit=d.office.audit.slice(0,1200);changed=true}
   if(Array.isArray(d.office.history)&&d.office.history.length>1000){d.office.history=d.office.history.slice(0,1000);changed=true}
   if(Array.isArray(d.office.copies)&&d.office.copies.length>20){d.office.copies=d.office.copies.slice(0,20);changed=true}
+  // Anciennes sauvegardes au format complet (snap sans version 4) :
+  // métadonnées seulement. Leur contenu énorme ne doit ni rester
+  // stocké ni traverser la vue Superadmin à chaque ouverture.
+  if(Array.isArray(d.office.copies))for(const c of d.office.copies)
+   if(c&&c.snap&&c.snap.v!==4){delete c.snap;changed=true}
   if(Array.isArray(d.office.releases)&&d.office.releases.length>100){d.office.releases=d.office.releases.slice(0,100);changed=true}
  }
  const seededBefore=!!d.office?.seeded

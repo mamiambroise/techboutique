@@ -55,3 +55,30 @@ React affiche un message clair avec Réessayer conservant
 `?demo=superadmin`. Vérifié par le rendu React réel de
 `superadmin-render-test.mjs` (19 rubriques × variantes anciennes,
 produits TEST préservés, aucune réinitialisation nécessaire).
+
+## Sas diagnostic (quatrième passe, plantage persistant)
+
+Trois corrections n'ont pas suffi dans le vrai navigateur : écran
+blanc « This page couldn't load » à chaque `?demo=superadmin` avec
+anciennes données, sélecteur et boutiques OK. Depuis, le Worker
+d'aperçu sert une page légère autonome avant le bundle de gestion
+(`lib/superadmin-boot.mjs`, aperçu uniquement, `no-store`) :
+
+- `?demo=superadmin&diagnostic=1` : inventaire des clés locales de
+  simulation avec leur taille (longueur seulement, aucun parse),
+  puis réparation étape par étape avec journal visible.
+- `?demo=superadmin` : même sas automatique avec progression, puis
+  redirection `?demo=superadmin&pret=1` vers l'application.
+- Clé énorme (> 4 M caractères, non lue) ou illisible : mise de
+  côté sous `tb.archive.<date>.<clé>` et régénérée proprement.
+  Clé lisible mais gonflée : allégée (journaux plafonnés, photos
+  démo retirées, commandes extraites vers `tb.sim.orders.v1`,
+  anciennes sauvegardes complètes réduites aux métadonnées),
+  produits TEST et commandes d'essai préservés.
+- Dans l'application : ouverture Superadmin progressive par étapes
+  visibles, et aucune vérification périodique (pas de boucle
+  effet → écriture locale → re-rendu).
+
+Retest navigateur : d'abord `?demo=superadmin&diagnostic=1`
+(lire le journal : tailles réelles des clés, archives éventuelles),
+puis `?demo=superadmin`. Couvert par `superadmin-diagnostic-test.mjs`.
