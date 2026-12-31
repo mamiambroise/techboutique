@@ -139,11 +139,14 @@ export function publicResto(product,shop){
  const z=product?.resto;if(!z)return null
  const held=id=>(shop?.orders||[]).reduce((n,o)=>
   o.status==='En attente'&&!o.refunded?n+(o.hold?.[id]||0):n,0)
+ // Menu : portions limitées à la fois par les portions propres du menu
+ // et par chaque composant — même chiffre côté Admin et côté client.
+ const own=Math.max(0,(product.qty||0)-held(product.id))
  const remaining=product.kind==='Pack'
-  ?Math.min(...(product.parts||[]).map(c=>{
+  ?Math.min(own,...(product.parts||[]).map(c=>{
      const child=shop?.products.find(x=>x.id===c.pid)
      return child?Math.floor(Math.max(0,(child.qty||0)-held(child.id))/Math.max(1,c.qty)):0}),999)
-  :Math.max(0,(product.qty||0)-held(product.id))
+  :own
  return {template:z.template,description:z.description||'',
   photos:(z.photos||[]).slice(0,6),demoPrice:!!z.demoPrice,
   ingredients:z.ingredients||'',allergens:z.allergens||'',spice:z.spice||'Moyen',
@@ -152,6 +155,7 @@ export function publicResto(product,shop){
   portions:structuredClone(z.portions||[]),
   components:structuredClone(z.components||[]),
   menuSum:(z.components||[]).reduce((n,c)=>n+int(c.price)*Math.max(1,int(c.qty,1,99)),0),
+  menuSaving:Math.max(0,(z.components||[]).reduce((n,c)=>n+int(c.price)*Math.max(1,int(c.qty,1,99)),0)-int(z.price)),
   price:int(z.price),promoPrice:z.promoPrice??null,
   portionsToday:int(z.portionsToday),remaining:Math.max(0,remaining),
   unavailableToday:!!z.unavailableToday||remaining<=0,

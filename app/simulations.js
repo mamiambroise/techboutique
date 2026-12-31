@@ -359,6 +359,14 @@ function settleResto(d){
   if(!paidFull&&o.resto.stage==='En préparation'&&!o.resto.advanced){
    o.resto.stage='En attente de paiement'
   }
+  // Un seul suivi faisant foi : les champs génériques suivent
+  // l'étape cuisine, jamais l'inverse.
+  const sync={ 'En attente de paiement':['Nouvelle','Non préparée'],
+   'En préparation':['Préparation','Non préparée'],'Prête':['Préparation','Prête'],
+   'En livraison':['Livraison','Expédiée'],'À retirer':['Livraison','Prête'],
+   'Terminée':['Terminée',o.resto.fulfillment==='livraison'?'Livrée':'Retirée']}[o.resto.stage]
+  if(sync){o.stage=sync[0];o.delivery=sync[1]
+   if(o.resto.stage==='Terminée'){o.status='Livrée';o.expires=null}}
   // Commande terminée : portions décrémentées une seule fois
   // (le moteur ne le fait qu'à la remise classique), réservation libérée.
   if(o.resto.stage==='Terminée'&&!o.resto.stockTaken){
@@ -634,7 +642,13 @@ function restorePruned(d){
 // version du code encore ouverte, actualisation) ne doit jamais faire
 // disparaître une commande, un abonnement, une installation ou un
 // message déjà créés. Fusion par identifiant, version la plus avancée.
-function orderScore(o){return [o.paid||0,String(o.changed||''),JSON.stringify(o).length]}
+// Version la plus avancée d'une commande : paiement, puis étape
+// cuisine (une commande Terminée ne doit jamais être remplacée par
+// une copie périmée « À retirer », sinon les portions seraient
+// décrémentées à chaque clic), puis horodatage.
+const RESTO_RANK={'En attente de paiement':0,'En préparation':1,'Prête':2,'En livraison':3,'À retirer':3,'Terminée':4,'Annulée':5}
+function orderScore(o){return [o.paid||0,RESTO_RANK[o.resto?.stage]??-1,
+ o.resto?.stockTaken?1:0,o.status==='Livrée'?1:0,String(o.changed||''),JSON.stringify(o).length]}
 function mergeOrdersInto(d,other){
  if(!other?.shops)return d
  for(const shopOther of other.shops){
@@ -644,8 +658,9 @@ function mergeOrdersInto(d,other){
    const cur=shop.orders.find(x=>x.id===o.id)
    if(!cur)shop.orders.push(structuredClone(o))
    else{const a=orderScore(o),b=orderScore(cur)
-    if(a[0]>b[0]||(a[0]===b[0]&&(a[1]>b[1]||(a[1]===b[1]&&a[2]>b[2]))))
-     Object.assign(cur,structuredClone(o))}}
+    let newer=false
+    for(let i=0;i<a.length;i++){if(a[i]!==b[i]){newer=a[i]>b[i];break}}
+    if(newer)Object.assign(cur,structuredClone(o))}}
   const b=ensure(shop),bo=shopOther.biz||{}
   for(const field of ['subscriptions','installs','inbox','rentals']){
    b[field]??=[]
@@ -963,9 +978,11 @@ export function client(auth,action){
  if(!o?.resto||o.refunded)throw Error('Commande restauration introuvable')
  if(o.resto.stage==='En attente de paiement')
   throw Error('Préparation non lancée : paiement intégral confirmé requis. Un acompte partiel ne lance pas la cuisine.')
- if(o.resto.stage==='Terminée')throw Error('Commande déjà terminée')
+ // Idempotent : avancer une commande déjà terminée ne change rien
+ // et ne décrémente pas les portions une deuxième fois.
+ if(o.resto.stage!=='Terminée'){
  o.resto.stage=restoStageAfter(o.resto.stage,o.resto.fulfillment)
- o.resto.advanced=true
+ o.resto.advanced=true;o.changed=new Date().toISOString()}
  if(o.resto.stage==='Prête'){o.delivery='Prête';o.stage='Préparation'}
  if(o.resto.stage==='En livraison'){o.delivery='Expédiée';o.stage='Livraison'}
  if(o.resto.stage==='À retirer'){o.delivery='Prête';o.stage='Livraison'}
@@ -1065,7 +1082,7 @@ export function asShop(sid){
   if(o.resto.stage==='En attente de paiement')
    throw Error('Préparation non lancée : paiement intégral confirmé requis.')
   if(o.resto.stage!=='Terminée'){
-   o.resto.stage=restoStageAfter(o.resto.stage,o.resto.fulfillment);o.resto.advanced=true
+   o.resto.stage=restoStageAfter(o.resto.stage,o.resto.fulfillment);o.resto.advanced=true;o.changed=new Date().toISOString()
    if(o.resto.stage==='Prête'){o.delivery='Prête';o.stage='Préparation'}
    if(o.resto.stage==='En livraison'){o.delivery='Expédiée';o.stage='Livraison'}
    if(o.resto.stage==='À retirer'){o.delivery='Prête';o.stage='Livraison'}

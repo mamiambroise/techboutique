@@ -220,7 +220,14 @@ function persist(){
  else if(!d.client)save('guest',{cart,fav,periods})
  else try{sessionStorage.setItem('bag.'+d.email,JSON.stringify({cart,periods}))}catch{}
 }
-function go(t,v=''){if(t==='detail')prior=tab;tab=t;selected=v;render();scrollTo(0,0)}
+function saveView9(){try{sessionStorage.setItem('tb.view9',JSON.stringify({tab,selected,shop,category,search}))}catch{}}
+function restoreView9(){try{const v=JSON.parse(sessionStorage.getItem('tb.view9'));if(!v)return false
+ const ok=['home','orders','restoOrders','library','subs','rentals','cart','account','inbox','fav','alerts','shops','detail']
+ if(!ok.includes(v.tab))return false
+ if(v.tab==='detail'&&!product(v.selected))return false
+ if(['orders','restoOrders','library','subs','rentals'].includes(v.tab)&&!d.client)return false
+ tab=v.tab;selected=v.selected||'';shop=v.shop||'';category=v.category||'';search=v.search||'';return true}catch{return false}}
+function go(t,v=''){if(t==='detail')prior=tab;tab=t;selected=v;saveView9();render();scrollTo(0,0)}
 function demoSecours(){
  $('main').innerHTML='<div class="box center stack"><h2>Le marché de démonstration n’a pas pu s’ouvrir</h2><p>Les données d’essai enregistrées sur cet appareil sont illisibles. Réinitialisez les essais pour repartir sur la démonstration propre ; aucune donnée réelle n’est concernée.</p>'+btn('resetDemo','Réinitialiser les essais et rouvrir','primary')+'</div>'
 }
@@ -229,7 +236,7 @@ function startDemo(logged){
  const attempt=()=>{
   hydrate(demoData(logged))
   if(d.directory.some(x=>x.id===params.get('boutique')))shop=params.get('boutique')
-  if(deep9&&tab==='detail')render();else go('home')
+  if(deep9&&tab==='detail')render();else if(restoreView9())render();else go('home')
  }
  try{attempt()}
  catch{
@@ -252,6 +259,7 @@ async function live(){
  hydrate(x)
  }catch{if(demo)return;offline=true;if(!ready){d=empty();ready=true}}
  finally{clearTimeout(alarm);busy=false}
+ if(tab==='home')restoreView9()
  if(clientLink&&!apk&&tab==='home'&&!d.client)tab='account'
  if(clientLink&&d.client&&Object.keys(cart).length&&tab==='home')tab='cart'
  render()
@@ -281,7 +289,7 @@ function artFor(p){
  return '<div class="artwork" style="--tone:'+tone+'">'+icon(i)+'</div>'
 }
 const favBtn=p=>btn('heart',icon('Heart'),'fav '+(fav.includes(key(p))?'on':''),key(p),fav.includes(key(p))?'Retirer des favoris':'Ajouter aux favoris')
-function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+((p.techzone?.demoPrice||p.location?.demoPrice||p.resto?.demoPrice)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Prix de démonstration</span></div>':'')+((p.resto?.dishOfDay)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Plat du jour</span></div>':'')+((p.resto&&!p.inStock)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Rupture du jour</span></div>':'')+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):p.location?'<small>Complet sur les 60 prochains jours</small>':p.resto?'<small>Rupture du jour</small>':'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
+function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+((p.techzone?.demoPrice||p.location?.demoPrice||p.resto?.demoPrice)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Prix de démonstration</span></div>':'')+((p.resto?.dishOfDay)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Plat du jour</span></div>':'')+((p.resto&&!p.inStock)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Rupture du jour</span></div>':'')+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):p.location?'<small>Complet sur les 60 prochains jours</small>':p.resto?'<small>Revenez demain</small>':'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
 const countShown9=a=>{const seen=new Set();let n=0;for(const p of a){if(p.mode){const k=p.sid+'~'+p.series;if(seen.has(k))continue;seen.add(k)}n++}return n}
 const product=k=>d.catalog.find(x=>key(x)===k)
 function features(p){
@@ -632,7 +640,7 @@ function restoOrders9(){
   '<p>Total '+currency(o.total)+(due>0?' · reste à régler '+currency(due):' · payé intégralement')+'</p>'+
   restoProgress9(o)+
   (o.resto.stage==='En attente de paiement'?'<p><small>En attente de paiement : la cuisine ne prépare pas encore. Un acompte partiel ou une preuve ne lancent pas la préparation ; seul le paiement intégral confirmé la démarre.</small></p>':'')+
-  (demo&&due>0&&o.status==='En attente'?btn('demoPartial','Simuler un acompte partiel','alt',o.id)+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',o.id):'')+
+  (demo&&due>0&&o.status==='En attente'?(!(o.paid>0)?btn('demoPartial','Simuler un acompte partiel','alt',o.id):'')+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',o.id):'')+
   (demo&&!['En attente de paiement','Terminée','Annulée'].includes(o.resto.stage)?btn('demoRestoAdvance','Avancer la préparation (simulation)','alt',o.id):'')+
   btn('restoReorder',icon('RefreshCw')+' Recommander la même chose','primary',o.id)+
   btn('orders','Voir la commande','text')+'</section>'
@@ -744,12 +752,12 @@ function orders(){
  if(!d.client)return invite()
  return '<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'alt')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt')+btn('restoOrders',icon('Utensils')+' Mes commandes resto','alt')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'+(d.orders.length?[...d.orders].sort((a,b)=>(b.changed||b.date).localeCompare(a.changed||a.date)).map(x=>{
  let due=x.total-(x.paid||0)
- return '<section class="box stack invoice" data-order="'+esc(x.id)+'"><div class="between"><h3>'+esc(x.shop)+'</h3><span class="tag">'+esc(x.payment)+'</span></div><small>'+dateFr9(x.date)+' · N° '+code(x.id)+(x.batch?' · Groupe '+code(x.batch):'')+'</small><p>'+esc([x.status==='En attente'?x.stage||x.status:x.status,x.delivery,x.zone].filter(Boolean).join(' · '))+'</p>'+
- x.lines.map(l=>'<div><div class="between"><span>'+l.qty+' × '+esc(l.name)+'</span><b>'+currency(l.qty*l.price)+'</b></div>'+(l.download?link('/api/market?sid='+encodeURIComponent(x.sid)+'&order='+encodeURIComponent(x.id)+'&download='+encodeURIComponent(l.pid),'Télécharger mon achat','alt'):'')+'</div>').join('')+
+ return '<section class="box stack invoice" data-order="'+esc(x.id)+'"><div class="between"><h3>'+esc(x.shop)+'</h3><span class="tag">'+esc(x.payment)+'</span></div><small>'+dateFr9(x.date)+' · N° '+code(x.id)+(x.batch?' · Groupe '+code(x.batch):'')+'</small><p>'+esc(x.resto?['Cuisine : '+x.resto.stage,x.resto.fulfillment==='livraison'?'Livraison':'Retrait au restaurant'].join(' · '):[x.status==='En attente'?x.stage||x.status:x.status,x.delivery,x.zone].filter(Boolean).join(' · '))+'</p>'+
+ x.lines.map(l=>{const rl=(x.resto?.lines||[]).find(z=>z.pid===l.pid);return '<div><div class="between"><span>'+l.qty+' × '+esc(l.name)+'</span><b>'+currency(l.qty*l.price)+'</b></div>'+(rl?.note?'<small>Note pour la cuisine : '+esc(rl.note)+'</small>':'')+(l.download?link('/api/market?sid='+encodeURIComponent(x.sid)+'&order='+encodeURIComponent(x.id)+'&download='+encodeURIComponent(l.pid),'Télécharger mon achat','alt'):'')+'</div>'}).join('')+
  (x.bookings||[]).map(r=>'<small>Du '+dateFr9(r.start)+' au '+dateFr9(r.end)+' · Caution séparée '+currency(r.deposit)+'</small>').join('')+
  (x.discount?'<small>Remise · '+currency(x.discount)+'</small>':'')+(x.shipping?'<small>Livraison · '+currency(x.shipping)+'</small>':'')+
  '<b>Total · '+priceLabel(x.total)+'</b><p>'+esc([x.note,x.reason].filter(Boolean).join(' · '))+'</p>'+
- (()=>{const paid=(x.payments||[]).filter(t=>t.state==='Validé');const last=paid.at(-1);const modes=[...new Set(paid.map(t=>t.mode))];return last?'<b>Paiement : '+esc(modes.join(', '))+'</b>':x.method?'<b>Moyen choisi : '+esc(x.method.mode)+' · '+esc(x.method.label)+'</b>':''})()+orderSteps9(x)+
+ (()=>{const paid=(x.payments||[]).filter(t=>t.state==='Validé');const last=paid.at(-1);const modes=[...new Set(paid.map(t=>t.mode))];return last?'<b>Paiement : '+esc(modes.join(', '))+'</b>':x.method?'<b>Moyen choisi : '+esc(x.method.mode)+' · '+esc(x.method.label)+'</b>':''})()+(x.resto?'':orderSteps9(x))+
  (x.payments||[]).map(t=>'<div class="settle8">'+esc([t.mode,currency(t.amount),t.ref,t.state,t.reason].filter(Boolean).join(' · '))+'</div>').join('')+
  ((x.status==='En attente'||x.status==='Livrée'&&x.batch)&&due>0?'<b>Reste à régler · '+currency(due)+'</b>':'')+
  (x.status==='En attente'&&x.expires&&!x.paid&&x.payment!=='À vérifier'?'<small>Réservation jusqu’au '+esc(new Date(x.expires).toLocaleString('fr-FR',{timeZone:'Indian/Antananarivo'}))+' (Madagascar)</small>':'')+
@@ -759,10 +767,10 @@ function orders(){
  (x.techzonePending?'<p>Abonnement / installation : activation après paiement intégral confirmé par la boutique. Un acompte partiel ne les active pas encore.</p>':'')+
  (x.locationPending?'<p>Réservation location en attente de confirmation : les dates ne sont bloquées définitivement qu’après paiement intégral vérifié par la boutique.</p>':'')+
  (x.restoPending?'<p>Commande resto en attente de paiement : la cuisine ne prépare pas encore. Un acompte partiel ou une preuve ne lancent pas la préparation.</p>':'')+
- (x.resto?'<p><b>Cuisine · '+esc(x.resto.stage)+'</b> · '+(x.resto.fulfillment==='livraison'?'Livraison':'Retrait')+(x.resto.wantedTime?' · heure souhaitée '+esc(x.resto.wantedTime):'')+'</p>'+restoProgress9(x)+(demo&&!['En attente de paiement','Terminée','Annulée'].includes(x.resto.stage)?btn('demoRestoAdvance','Avancer la préparation (simulation)','alt',x.id):'')+btn('restoOrders',icon('Utensils')+' Mes commandes resto','primary')+btn('restoReorder',icon('RefreshCw')+' Recommander la même chose','text',x.id):'')+
+ (x.resto?(x.resto.wantedTime?'<p>Heure souhaitée : '+esc(x.resto.wantedTime)+'</p>':'')+restoProgress9(x)+(demo&&!['En attente de paiement','Terminée','Annulée'].includes(x.resto.stage)?btn('demoRestoAdvance','Avancer la préparation (simulation)','alt',x.id):'')+btn('restoOrders',icon('Utensils')+' Mes commandes resto','primary')+btn('restoReorder',icon('RefreshCw')+' Recommander la même chose','text',x.id):'')+
  ((x.locationRentals?.length)?(x.locationRentals||[]).map(r=>'<p><b>'+esc(r.name)+' · '+esc(r.status)+'</b> · du '+dateFr9(r.start)+' au '+dateFr9(r.end)+(r.deposit?' · caution '+currency(r.deposit):'')+'</p>').join('')+btn('rentals',icon('Car')+' Voir mes locations','primary'):'')+
  ((x.techzoneSubs?.length||x.techzoneInstalls?.length)?(x.techzoneSubs||[]).map(sub=>'<p><b>'+esc(sub.name)+' · '+esc(sub.status)+'</b> · jusqu’au '+dateFr9(sub.end)+'</p>').join('')+(x.techzoneInstalls||[]).map(inst=>'<p>Installation : '+(inst.slot?'créneau '+dateFr9(inst.slot)+' à '+esc(inst.slot.slice(11)):'à planifier')+'</p>').join('')+btn('subs',icon('Wifi')+' Voir mes abonnements','primary'):'')+
- (demo&&due>0&&x.status==='En attente'?'<small>Simulation uniquement — aucun transfert réel :</small>'+(()=>{const ac=(x.locationRentals||[]).filter(r=>r.status!=='Annulée').reduce((n,r)=>n+(r.acompte||0),0);const need=ac-(x.paid||0);return btn('demoPartial',need>0?'Simuler l’acompte de réservation · '+currency(need):'Simuler un acompte partiel','alt',x.id)})()+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
+ (demo&&due>0&&x.status==='En attente'?'<small>Simulation uniquement — aucun transfert réel :</small>'+(()=>{const ac=(x.locationRentals||[]).filter(r=>r.status!=='Annulée').reduce((n,r)=>n+(r.acompte||0),0);const need=ac-(x.paid||0);return need>0?btn('demoPartial','Simuler l’acompte de réservation · '+currency(need),'alt',x.id):(x.paid>0?'':btn('demoPartial','Simuler un acompte partiel','alt',x.id))})()+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
  proofForm(x)+
  (x.status==='Livrée'&&!x.review?'<form class="stack" id="review-'+esc(x.id)+'" data-op="review">'+refs(x)+'<label>Évaluer cet achat<select name="stars">'+[5,4,3,2,1].map(v=>'<option value="'+v+'">'+v+' / 5</option>').join('')+'</select></label>'+field('comment','Avis public','',240)+submit('Publier mon avis')+'</form>':'')+
  (x.status==='Livrée'?btn('print','Reçu / PDF','alt',x.id):'')+btn('chat','Contacter la boutique','text',x.sid)+

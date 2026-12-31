@@ -253,4 +253,51 @@ reset()
  assert.ok(page.includes('Cuisine Saveurs Mada'),'gestion cuisine Admin')
 }
 
+
+// 10. Défauts du test navigateur : Terminée atteignable et idempotente,
+// portions décrémentées une seule fois, menu rupture cohérente,
+// statuts génériques synchronisés sur l'étape cuisine.
+{
+ reset()
+ let mk=client(true)
+ const rom=mk.catalog.find(p=>p.name==='Romazava')
+ const before=rom.resto.remaining
+ mk=client(true,{op:'order',note:'Mialy · simulation',
+  lines:[{sid:'resto',pid:rom.id,qty:2,price:rom.price}],
+  resto:[{sid:'resto',pid:rom.id,qty:2,side:'riz',note:'sans piment',fulfillment:'retrait'}],
+  checkout:[{sid:'resto',method:'resto0'}]})
+ let order=mk.orders.find(o=>o.resto)
+ mk=client(true,{op:'demoPay',sid:'resto',id:order.id})
+ const stages=[]
+ for(let i=0;i<5;i++){
+  mk=client(true,{op:'demoRestoAdvance',sid:'resto',id:order.id})
+  order=mk.orders.find(o=>o.id===order.id);stages.push(order.resto.stage)
+ }
+ assert.deepEqual(stages,['Prête','À retirer','Terminée','Terminée','Terminée'],
+  'Terminée atteignable, avancement idempotent : '+stages.join(' → '))
+ assert.equal(order.status,'Livrée');assert.equal(order.stage,'Terminée')
+ assert.equal(order.delivery,'Retirée','statuts génériques synchronisés')
+ const after=mk.catalog.find(p=>p.id===rom.id&&p.sid==='resto')
+ assert.equal(after.resto.remaining,before-2,'portions décrémentées une seule fois')
+ // Menu : portions propres à 0 = rupture aussi côté client, économie exposée.
+ const menuShop={products:[{id:'a',qty:10},{id:'b',qty:2}],orders:[]}
+ const menuProd={kind:'Pack',qty:0,price:26000,parts:[{pid:'a',qty:1},{pid:'b',qty:1}],
+  resto:{template:'menu',components:[{pid:'a',name:'A',price:6000,qty:1},{pid:'b',name:'B',price:26000,qty:1}],
+   sides:[],extras:[],portions:[],photos:[],price:26000,portionsToday:0}}
+ let pub=publicResto(menuProd,menuShop)
+ assert.equal(pub.remaining,0,'menu 0 portion propre : rupture client comme Admin')
+ assert.equal(pub.unavailableToday,true)
+ assert.equal(pub.menuSaving,6000,'économie du menu exposée')
+ menuProd.qty=5;pub=publicResto(menuProd,menuShop)
+ assert.equal(pub.remaining,2,'menu limité par le composant le plus faible')
+ // Garde-fous source marché/Admin.
+ const marche=fs.readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
+ assert.ok(marche.includes('Note pour la cuisine :'),'note visible dès la confirmation')
+ assert.ok(marche.includes("x.resto?'':orderSteps9(x)"),'un seul suivi cuisine')
+ assert.ok(marche.includes('restoreView9'),'vue restaurée après rechargement')
+ assert.ok(!marche.includes("p.resto?'<small>Rupture du jour</small>'"),'rupture non dupliquée sur la carte')
+ const page=fs.readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
+ assert.ok(page.includes('restoSaving')&&page.includes('restoLeft'),'Admin : économie et portions menu cohérentes')
+}
+
 console.log('OK • restauration Saveurs Mada : options et suppléments, menu et économie, rupture du jour, portions, acompte sans préparation, paiement intégral et suivi cuisine, coût interne privé, publication bloquée, parcours complet, persistance, migration, libellé Location recalculé')
