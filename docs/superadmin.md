@@ -42,3 +42,16 @@ lui-même via la page d'amorçage et les secrets Cloudflare, jamais
 dans le chat. Ensuite test guidé des trois rôles, fermeture ou
 protection de l'adresse temporaire, e-mail, fichiers privés R2 et
 sauvegardes testées avant toute ouverture publique.
+
+## Anciennes données locales
+
+L'ouverture Superadmin avec d'anciennes données de simulation
+(plateforme ensemencée ou partielle, produits d'essai) ne doit
+jamais afficher l'écran d'erreur générique : la forme de toutes les
+entrées plateforme et du répertoire des boutiques est normalisée
+côté moteur (`setup`/`entry` dans `app/api/store/office.js`), la
+Console garde chaque champ au rendu, et une frontière d'erreur
+React affiche un message clair avec Réessayer conservant
+`?demo=superadmin`. Vérifié par le rendu React réel de
+`superadmin-render-test.mjs` (19 rubriques × variantes anciennes,
+produits TEST préservés, aucune réinitialisation nécessaire).

@@ -882,6 +882,18 @@ export function repairSimData(d){
    if(biz[field]!=null&&!Array.isArray(biz[field])){biz[field]=[];changed=true}
   }
  }
+ // Annonces/promotions ensemencées deux fois par une version
+ // antérieure : ne garder qu'un exemplaire exact de chacune.
+ if(d.office&&typeof d.office==='object'){
+  for(const [field,key] of [['notes',x=>String(x.title||'')+'~'+String(x.text||'')],
+   ['promos',x=>String(x.title||'')+'~'+String(x.end||'')+'~'+String(x.discount||'')]]){
+   if(Array.isArray(d.office[field])){
+    const before=d.office[field].length
+    d.office[field]=dedupe(d.office[field],key)
+    if(d.office[field].length!==before)changed=true
+   }
+  }
+ }
  const seededBefore=!!d.office?.seeded
  seedPlatform(d)
  if(!seededBefore&&d.office?.seeded)changed=true

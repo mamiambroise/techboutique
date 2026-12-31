@@ -10,15 +10,22 @@ const translations={
 const strings=[...labels,'Pilotage','Abonnements et revenus','Communication','Administration','Déconnexion','Rechercher une rubrique','Créer une boutique','Ouvertures de boutiques','À traiter','Répertoire des boutiques','Échéances à surveiller','En activité','Échéances','Revenus du mois','En ligne','Enregistrer','Modifier mon profil','Langue préférée','Compte de la plateforme','Sécurité de mon compte','Paramètres de sécurité','Notifications','Assistance','Téléphone','Nom affiché']
 export function translate(d,t){return translations[d.profile?.lang||d.config?.lang]?.[strings.indexOf(t)]||t}
 export const ico=[LayoutDashboard,Store,ClipboardList,UserRoundCheck,Layers,CalendarDays,Wallet,ReceiptText,Megaphone,Tags,Bell,MessagesSquare,ChartColumn,Users,ShieldCheck,History,DatabaseBackup,Settings,UserRound]
-export const navigation=d=>[['Pilotage',[0,1,2,3]],['Abonnements et revenus',[4,5,6,7]],['Communication',[8,9,10,11]],['Administration',[12,13,14,15,16,17,18]]].map(([k,v])=>[k,v.filter(i=>d.perms.includes(i)).map(i=>labels[i])])
-const money=n=>n==null?'À définir':(+n).toLocaleString('fr-FR')+' Ar',date=x=>x?x.slice(0,10).split('-').reverse().join('/'):'Sans échéance',stamp=(x,zone)=>new Date(x).toLocaleString('fr-FR',{timeZone:zone,dateStyle:'short',timeStyle:'short'}),add=(x,n)=>new Date(Date.parse(x)+86400000*n).toISOString().slice(0,10)
+export const navigation=d=>[['Pilotage',[0,1,2,3]],['Abonnements et revenus',[4,5,6,7]],['Communication',[8,9,10,11]],['Administration',[12,13,14,15,16,17,18]]].map(([k,v])=>[k,v.filter(i=>arr(d?.perms).includes(i)).map(i=>labels[i])])
+// Défense en profondeur au rendu : même si une donnée ancienne ou
+// partielle échappe à la normalisation serveur, aucun champ de
+// mauvaise forme ne doit planter la Console (écran d'erreur générique).
+const money=n=>n==null||!Number.isFinite(+n)?'À définir':(+n).toLocaleString('fr-FR')+' Ar'
+const date=x=>typeof x==='string'&&/^20\d\d-\d\d-\d\d/.test(x)?x.slice(0,10).split('-').reverse().join('/'):'Sans échéance'
+const stamp=(x,zone)=>{const d=new Date(x);return isNaN(d)?'Date inconnue':d.toLocaleString('fr-FR',{timeZone:zone,dateStyle:'short',timeStyle:'short'})}
+const add=(x,n)=>{const t=Date.parse(x);return isNaN(t)?'':new Date(t+86400000*(Number(n)||0)).toISOString().slice(0,10)}
+const arr=v=>Array.isArray(v)?v:[]
 const plans=['Mensuel','Annuel'],langs=['Français','Malagasy','English'],priorities=['Normale','Haute','Urgente'],places=['En tête du marché','Sous le catalogue']
 const yes=(k,t,v=true)=><label key={k} className="check"><input type="checkbox" name={k} defaultChecked={v}/>{t}</label>
-const multi=(k,t,items,values=[])=><fieldset><legend>{t}</legend>{items.map(x=>{let [v,l]=Array.isArray(x)?x:[x,x];return <label className="check" key={v}><input type="checkbox" name={k} value={v} defaultChecked={values.includes(v)}/>{l}</label>})}</fieldset>
+const multi=(k,t,items,values=[])=>{items=arr(items);values=arr(values);return <fieldset><legend>{t}</legend>{items.map(x=>{let [v,l]=Array.isArray(x)?x:[x,x];return <label className="check" key={v}><input type="checkbox" name={k} value={v} defaultChecked={values.includes(v)}/>{l}</label>})}</fieldset>}
 const area=(k,t,v='',req=true,n=1200)=><label>{t}<textarea name={k} defaultValue={v} maxLength={n} rows={4} required={req}/></label>
 export const fileInput=(t,accept,existing)=><label>{t}<input type="hidden" name="media" value={existing||''}/><input name="attachment" type="file" accept={accept||'image/png,image/jpeg,image/webp,video/mp4'}/><small>8 Mo maximum {existing?'· Laissez vide pour conserver le fichier':''}</small></label>
 const url=x=>'/api/store?media='+encodeURIComponent(x)
-export function Media({src}){return !src?null:src.endsWith('.mp4')?<video controls preload="metadata" src={url(src)}/>:src.endsWith('.pdf')?<a href={url(src)} download>Télécharger le justificatif</a>:<a href={url(src)} target="_blank" rel="noreferrer"><img alt="Visuel joint" className="creative" src={url(src)}/></a>}
+export function Media({src}){return typeof src!=='string'||!src?null:src.endsWith('.mp4')?<video controls preload="metadata" src={url(src)}/>:src.endsWith('.pdf')?<a href={url(src)} download>Télécharger le justificatif</a>:<a href={url(src)} target="_blank" rel="noreferrer"><img alt="Visuel joint" className="creative" src={url(src)}/></a>}
 function csv(name,rows){const data=rows.map(row=>row.map(x=>{let t=String(x??'');return '"'+(/^[\s]*[+=@-]/.test(t)?"'":'')+t.replaceAll('"','""')+'"'}).join(';')).join('\r\n');download(name+'.csv',new Blob(['\ufeff',data],{type:'text/csv;charset=utf-8'}))}
 function download(name,blob){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 // Compact PDF for single subscription invoices, using standard WinAnsi fonts.
@@ -38,18 +45,27 @@ function pdf(b,p){
 }
 const auditNames=new Proxy({},{get:(_,op)=>auditLabel(op)})
 function badge(t,ok=true){return <span className={'chip '+(ok?'':'amber')}>{t}</span>}
-function timeline(x,zone){return x.messages.map((m,i)=><div className="message" key={i}><b>{m.side}</b><small>{stamp(m.at,zone)}</small><p>{m.text}</p></div>)}
+function timeline(x,zone){return arr(x.messages).map((m,i)=><div className="message" key={i}><b>{typeof m?.side==='string'?m.side:'Assistance'}</b><small>{stamp(m?.at,zone)}</small><p>{typeof m?.text==='string'?m.text:''}</p></div>)}
 function adFields(f,x,t,client=false){return <>{f('title','Titre','text',x.title)}{f('place','Emplacement',places,x.place)}{f('start','Début','date',x.start||t)}{f('end','Fin incluse','date',x.end||add(t,14))}{!client&&f('rate','Tarif publicitaire en Ar','number',x.rate||0)}{fileInput('Image ou vidéo',null,x.media)}{!client&&yes('active','Diffuser pendant cette période',x.active??true)}</>}
 function transaction(f,b,channels){return <>{f('bill','Facture',b.map(x=>[x.id,x.no+' · '+x.shop+' · '+money(x.amount)]))}{f('amount','Montant exact en Ar','number',b.length===1?b[0].amount:'')}{f('channel','Moyen de paiement',channels)}{f('ref','Référence unique du paiement')}<p>Le paiement doit avoir été effectué séparément. Il sera vérifié avant le renouvellement.</p></>}
 function trend(xs,month){
- const a=Array.from({length:6},(_,i)=>{let dt=new Date(month+'-01');dt.setUTCMonth(dt.getUTCMonth()-5+i);let k=dt.toISOString().slice(0,7);return [dt.toLocaleDateString('fr-FR',{month:'short',timeZone:'UTC'}),xs.filter(x=>x.joined?.startsWith(k)).length]})
+ const a=Array.from({length:6},(_,i)=>{let dt=new Date(month+'-01');dt.setUTCMonth(dt.getUTCMonth()-5+i);let k=dt.toISOString().slice(0,7);return [dt.toLocaleDateString('fr-FR',{month:'short',timeZone:'UTC'}),xs.filter(x=>typeof x.joined==='string'&&x.joined.startsWith(k)).length]})
  return <div className="spark">{a.map(([m,n])=><div key={m}><b>{n}</b><i style={{height:Math.max(3,n*104/Math.max(1,...a.map(x=>x[1])))}}/><small>{m}</small></div>)}</div>
 }
 const protection=<p>Utilisez un compte distinct. L’accès au site privé doit aussi être accordé à cette adresse. La désignation sera verrouillée dès son acceptation.</p>
-export function Console({db:d,active,api}){
+export function Console({db:raw,active,api}){
+ // Forme minimale garantie au rendu, quelle que soit la provenance
+ // de la vue (anciennes données locales, plateforme partielle).
+ const d={...raw,perms:arr(raw?.perms),config:raw?.config&&typeof raw.config==='object'?raw.config:{},
+  today:typeof raw?.today==='string'&&raw.today?raw.today:'2000-01-01',
+  directory:arr(raw?.directory),requests:arr(raw?.requests),offers:arr(raw?.offers),
+  bills:arr(raw?.bills),payments:arr(raw?.payments),tickets:arr(raw?.tickets),ads:arr(raw?.ads),
+  promos:arr(raw?.promos),notes:arr(raw?.notes),history:arr(raw?.history),audit:arr(raw?.audit),
+  copies:arr(raw?.copies),releases:arr(raw?.releases),team:arr(raw?.team),plans:arr(raw?.plans),
+  agents:arr(raw?.agents)}
  const {form,list,nav,search,match}=api
  const tr=t=>translate(d,t),f=(k,t,...rest)=>api.fld(k,tr(t),...rest),box=(t,...args)=>api.section(tr(t),...args),row=(t,...args)=>api.row(tr(t),...args),btn=(t,...args)=>api.btn(tr(t),...args),link=(t,...args)=>api.link(tr(t),...args),metrics=a=>api.metrics(a.map(([icon,label,...etc])=>[icon,tr(label),...etc]))
- const i=labels.indexOf(active),c=d.config,t=d.today,zone=c.zone,can=n=>d.perms.includes(n),stores=d.directory,shops=stores.map(x=>[x.id,x.name]),name=id=>stores.find(x=>x.id===id)?.name||'Plateforme',plansNow=d.plans||[],sec=d.security||{devices:[],events:[]}
+ const i=labels.indexOf(active),c=d.config,t=d.today,zone=c.zone,can=n=>d.perms.includes(n),stores=d.directory,shops=stores.map(x=>[x.id,x.name]),name=id=>stores.find(x=>x.id===id)?.name||'Plateforme',plansNow=d.plans||[],sec={devices:arr(d.security?.devices),events:arr(d.security?.events),mfa:d.security?.mfa,setupKey:d.security?.setupKey,recovery:d.security?.recovery}
  const [month,M]=useState(t.slice(0,7)),[filter,F]=useState('')
  const show=(title,body)=>form(title,'',body),act=(label,op,body,params={},style='ghost',submit='Enregistrer')=>btn(label,()=>form(label,op,body,params,undefined,submit),style)
  const create=(label,op,body)=>act(label,op,body,{},''),reason=area('reason','Motif','',true,600),target=x=>({sid:x.id}),key=x=>({id:x.id})
@@ -62,8 +78,8 @@ export function Console({db:d,active,api}){
  const table=(title,a,fn,action,empty='Aucun résultat',options)=>box(title,<><div className="filters">{search}{options}</div>{list(a.filter(match),fn,empty)}</>,action)
  const card=(title,desc,stat,buttons,extra)=><div className="storeline"><div className="heading"><h3>{title}</h3>{stat}</div><p>{desc}</p>{extra}<div className="toolbar">{buttons}</div></div>
  const tally=(a,k)=>a.filter(x=>x.status===k).length,pending=tally(d.requests,'En attente'),wait=tally(d.payments,'En attente'),tickets=d.tickets.filter(x=>['Ouvert','En cours'].includes(x.status))
- const paid=d.payments.filter(x=>x.status==='Validé'),sum=(a,k='amount')=>a.reduce((v,x)=>v+x[k],0),income=prefix=>sum(paid.filter(x=>x.checked.startsWith(prefix)))
- const unpaid=d.bills.filter(x=>x.status==='À payer'),soon=stores.filter(x=>x.active&&x.expiry&&x.expiry<=add(t,c.remind)&&!x.archived).sort((x,y)=>x.expiry.localeCompare(y.expiry))
+ const paid=d.payments.filter(x=>x.status==='Validé'),sum=(a,k='amount')=>a.reduce((v,x)=>v+x[k],0),income=prefix=>sum(paid.filter(x=>String(x.checked||x.date||'').startsWith(prefix)))
+ const unpaid=d.bills.filter(x=>x.status==='À payer'),soon=stores.filter(x=>x.active&&typeof x.expiry==='string'&&x.expiry&&x.expiry<=add(t,c.remind)&&!x.archived).sort((x,y)=>String(x.expiry).localeCompare(String(y.expiry)))
  const fin=can(6)||can(7),picker=<input aria-label="Mois" type="month" className="month" value={month} onChange={e=>M(e.target.value||t.slice(0,7))}/>
  const follow=(n,label,count)=>can(n)&&<button className="taskrow" onClick={()=>nav(labels[n])}><span>{label}</span>{badge(count,count===0)}</button>
  const dash=dashboard(d),queue=todoQueue(d)
@@ -76,7 +92,7 @@ export function Console({db:d,active,api}){
    return <>{act('Valider','moderate',f('rate','Tarif convenu en Ar','number',0),{id:x.id,yes:true})}{act('Refuser','moderate',reason,{id:x.id,yes:false})}</>}
   return link('Ouvrir',()=>{nav(item.nav);api.Q(item.title.split(' : ').at(-1))})
  }
- const stats=metrics([[Building2,'Boutiques',stores.length,stores.filter(x=>x.joined?.startsWith(month)).length+' ouvertures ce mois'],[Check,'En activité',stores.filter(x=>x.available).length,stores.filter(x=>status(x)==='Suspendue').length+' suspendues'],[Clock3,'Échéances',soon.length,stores.filter(x=>status(x)==='Expirée').length+' expirées'],fin?[Wallet,'Revenus du mois',money(income(month)).replace(' Ar',' '+c.currency),money(income(month.slice(0,4))).replace(' Ar',' '+c.currency)+' sur l’année']:[Layers,'Forfaits',d.plans.length,'Offres actives']])
+ const stats=metrics([[Building2,'Boutiques',stores.length,stores.filter(x=>typeof x.joined==='string'&&x.joined.startsWith(month)).length+' ouvertures ce mois'],[Check,'En activité',stores.filter(x=>x.available).length,stores.filter(x=>status(x)==='Suspendue').length+' suspendues'],[Clock3,'Échéances',soon.length,stores.filter(x=>status(x)==='Expirée').length+' expirées'],fin?[Wallet,'Revenus du mois',money(income(month)).replace(' Ar',' '+c.currency),money(income(month.slice(0,4))).replace(' Ar',' '+c.currency)+' sur l’année']:[Layers,'Forfaits',d.plans.length,'Offres actives']])
  const bill=x=>act('Émettre une facture','bill',<>{sid(x)}{opt(x)}{f('due','Échéance','date',add(t,7))}{f('promo','Promotion',[['','Aucune'],...d.promos.filter(p=>p.active&&p.start<=t&&p.end>=t).map(p=>[p.id,p.title+' · '+p.discount+' %'])],'',false)}<p>Le montant est calculé selon les tarifs enregistrés. La validation du paiement active le forfait et prolonge la durée.</p></>,{},'','Émettre')
  const payment=b=>act('Saisir un paiement','pay',transaction(f,b,c.channels),{},'','Soumettre au contrôle')
  const exportMoney=()=>btn('Exporter en CSV',()=>csv('Paiements',[['Date','Boutique','Facture','Moyen','Montant Ar','Référence','Statut','Vérification'],...d.payments.map(x=>[x.date,name(x.sid),x.no,x.channel,x.amount,x.ref,x.status,x.checked])]),'ghost')
@@ -109,8 +125,8 @@ export function Console({db:d,active,api}){
  if(i===2)return table('Demandes d’ouverture',d.requests.slice().reverse().filter(x=>!filter||filter===x.status),x=>card(x.name,x.email+' · '+x.town+' · '+x.plan+' · '+x.period+' · '+date(x.date),badge(x.status,x.status==='Acceptée'),x.status==='En attente'&&<>{act('Accepter','review',<p>Créer {x.name} et attribuer la gestion à {x.email} ? Sans essai, la boutique restera suspendue jusqu’à son activation.</p>,{...key(x),yes:true},'','Créer')}{act('Demander un complément','clarify',reason,key(x))}{act('Refuser','review',reason,{...key(x),yes:false})}</>,<><p>{x.detail}</p><Media src={x.proof}/><small>{x.reason}</small></>),null,'Aucune demande',choose(['En attente','À compléter','Acceptée','Refusée']))
  if(i===4){
  const edit=x=>act(x.id?'Configurer':'Créer un forfait','offer',<>{x.id?<h3>{x.name}</h3>:f('name','Nom')}{f('monthly','Tarif mensuel en Ar','number',x.monthly)}{f('yearly','Tarif annuel en Ar','number',x.yearly)}{f('trial','Essai en jours','number',x.trial||0)}<small>Indiquez 0 pour un plafond illimité.</small>{f('storageMB','Stockage numérique en Mo','number',x.storageMB||({Starter:2000,Business:10000,Premium:50000}[x.name]||500))}{f('staff','Personnel','number',x.staff||0)}{f('products','Produits','number',x.products||0)}{multi('features','Options',['Revendeurs','Internet','Rapports','Dépôts','Importations'],x.features)}{yes('active','Ouvert aux nouvelles souscriptions',x.active??true)}</>,key(x),x.id?'ghost':'')
- return <>{box('Catalogue des offres',<p>Les plafonds s’appliquent aux nouveaux ajouts. Les tarifs restent à définir avant votre première facture.</p>,edit({}))}<div className="tiles">{list(d.offers,x=><article>{badge(x.active?'Disponible':'Retiré',x.active)}<h3>{x.name}</h3>{row('Mensuel','',money(x.monthly))}{row('Annuel','',money(x.yearly))}<p>{x.staff||'Illimité'} · Personnel<br/>{x.products||'Illimité'} · Produits<br/>{x.trial} jours d’essai</p><small>{x.features.join(' · ')}</small><div className="toolbar">{edit(x)}</div></article>)}</div></>}
- if(i===6)return <>{box('Encaissements de la plateforme',<><p>{money(sum(paid))} validés · {wait} à vérifier</p><small>Contrôlez la référence sur le relevé de l’opérateur avant de valider. Cette saisie ne déclenche aucun transfert.</small><div className="toolbar">{unpaid.length>0&&payment(unpaid)}{exportMoney()}</div></>,act('Moyens de paiement','channels',<>{multi('channels','Modes acceptés',['MVola','Orange Money','Airtel Money','Virement','Espèces'],c.channels)}{area('instructions','Coordonnées de règlement à afficher aux boutiques',c.instructions,false,900)}</>))}
+ return <>{box('Catalogue des offres',<p>Les plafonds s’appliquent aux nouveaux ajouts. Les tarifs restent à définir avant votre première facture.</p>,edit({}))}<div className="tiles">{list(d.offers,x=><article>{badge(x.active?'Disponible':'Retiré',x.active)}<h3>{x.name}</h3>{row('Mensuel','',money(x.monthly))}{row('Annuel','',money(x.yearly))}<p>{x.staff||'Illimité'} · Personnel<br/>{x.products||'Illimité'} · Produits<br/>{x.trial} jours d’essai</p><small>{arr(x.features).join(' · ')}</small><div className="toolbar">{edit(x)}</div></article>)}</div></>}
+ if(i===6)return <>{box('Encaissements de la plateforme',<><p>{money(sum(paid))} validés · {wait} à vérifier</p><small>Contrôlez la référence sur le relevé de l’opérateur avant de valider. Cette saisie ne déclenche aucun transfert.</small><div className="toolbar">{unpaid.length>0&&payment(unpaid)}{exportMoney()}</div></>,act('Moyens de paiement','channels',<>{multi('channels','Modes acceptés',['MVola','Orange Money','Airtel Money','Virement','Espèces'],arr(c.channels))}{area('instructions','Coordonnées de règlement à afficher aux boutiques',c.instructions,false,900)}</>))}
  {table('Suivi des paiements',d.payments.filter(x=>!filter||x.status===filter),x=>card(x.no+' · '+name(x.sid),[x.ref,x.channel,date(x.date),x.by,x.agent,x.reason].filter(Boolean).join(' · '),badge(x.status,x.status==='Validé'),x.status==='En attente'?<>{act('Valider','verify',<><p>{x.no} · {x.channel} · {x.ref} · {money(x.amount)}</p><p>Je confirme la réception sur le relevé. Cette action activera la boutique et renouvellera son abonnement.</p><label className="check"><input type="checkbox" required/>Montant et référence vérifiés</label></>,{...key(x),yes:true},'','Confirmer le paiement')}{act('Rejeter','verify',reason,{...key(x),yes:false})}</>:x.status==='Validé'&&link('Reçu PDF',()=>pdf(d.bills.find(b=>b.id===x.bill),x)),<b>{money(x.amount)}</b>),null,'Aucun paiement',choose(['En attente','Validé','Rejeté']))}</>
  if(i===7)return <>{box('Solde à recouvrer',<h2>{money(sum(unpaid))} · {unpaid.length} facture(s) en attente</h2>,bill())}
  {table('Factures',d.bills.filter(x=>!filter||filter===x.status),x=>card(x.no+' · '+x.shop,x.plan+' · '+x.period+' · Échéance '+date(x.due)+' · '+money(x.amount),badge(x.status==='À payer'&&x.due<t?'En retard':x.status,x.status==='Payée'),<>{btn(<><Download size={16}/> Facture PDF</>,()=>pdf(x),'ghost')}{x.paid&&link('Reçu PDF',()=>pdf(x,d.payments.find(y=>y.bill===x.id&&y.status==='Validé')))}{x.status==='À payer'&&!d.payments.some(p=>p.bill===x.id&&p.status==='En attente')&&<>{can(6)&&payment([x])}{act('Annuler la facture','voidBill',reason,key(x))}</>}</>),btn('Exporter',()=>csv('Factures',[['Numéro','Boutique','Date','Échéance','Total Ar','Statut'],...d.bills.map(x=>[x.no,x.shop,x.date,x.due,x.amount,x.status])]),'ghost'),'Aucune facture',choose(['À payer','Payée','Annulée']))}</>
@@ -120,12 +136,12 @@ export function Console({db:d,active,api}){
  if(i===9||i===10){
  const promo=i===9,edit=x=>act(x.id?'Modifier':promo?'Créer une promotion':'Nouvelle annonce',promo?'promo':'note',<>{dateRange(x)}{promo?<>{f('plan','Forfait',[['','Tous les forfaits'],...plansNow],x.plan,false)}{f('discount','Réduction en % (1 à 99)','number',x.discount)}</>:<>{f('kind','Nature',['Information','Maintenance','Nouvelle fonctionnalité','Rappel'],x.kind)}{area('text','Message',x.text)}{multi('targets','Boutiques ciblées · vide pour tous les utilisateurs',shops,x.targets)}</>}</>,key(x),x.id?'ghost':'')
  return <>{!promo&&box('Rappels automatiques',<p>Affichage dans l’application à partir de {c.remind} jour(s) avant l’échéance. Les dates utilisent le fuseau {zone}.</p>)}
- {table(promo?'Remises sur abonnement':'Annonces dans l’application',promo?d.promos:d.notes,x=>card(x.title,time(x)+' · '+(promo?(x.plan||'Tous les forfaits')+' · −'+x.discount+' %':x.kind+' · '+(x.targets.map(name).join(', ')||'Tous')),badge(when(x),when(x)==='En cours'),edit(x),<p>{x.text}</p>),edit({}))}</>}
+ {table(promo?'Remises sur abonnement':'Annonces dans l’application',promo?d.promos:d.notes,x=>card(x.title,time(x)+' · '+(promo?(x.plan||'Tous les forfaits')+' · −'+x.discount+' %':x.kind+' · '+(arr(x.targets).map(name).join(', ')||'Tous')),badge(when(x),when(x)==='En cours'),edit(x),<p>{x.text}</p>),edit({}))}</>}
  if(i===11)return table('Messages des boutiques et signalements',d.tickets.filter(x=>!filter||filter===x.status),x=>card(x.title,[name(x.sid),x.kind,x.priority,x.agent||'Non attribué'].join(' · '),badge(x.status,x.status==='Résolu'),act('Traiter','reply',<>{timeline(x,zone)}{area('text','Réponse','',false)}{f('priority','Priorité',priorities,x.priority)}{f('status','État',['Ouvert','En cours','Résolu','Fermé'],x.status)}{f('agent','Attribution',[['','Équipe assistance'],...d.agents],x.agent,false)}</>,key(x))),null,'Aucun ticket',choose(['Ouvert','En cours','Résolu','Fermé']))
  if(i===13){
  const jobs={'Responsable abonnements':[4,5,6,7],'Agent de validation':[1,2,3],'Comptable':[6,7,12],'Responsable publicitaire':[8,9,10],'Agent d’assistance':[11],'Administrateur technique':[1,10,11,12]}
  const edit=x=>act(x.id?'Modifier les droits':'Ajouter un agent','staff',<><p>Accès par rubrique. Chaque droit autorise la consultation et les actions correspondantes. Paiements et factures partagent leurs données.</p>{x.id?<b>{x.email}</b>:f('email','E-mail du compte privé','email')}<RoleFields jobs={jobs} x={x}/>{yes('active','Compte autorisé',x.active??true)}<small>L’ajout au site privé reste distinct de ces droits.</small></>,key(x),x.id?'ghost':'')
- return table('Personnel de la plateforme',d.team,x=>card(x.email,x.job+' · '+x.rights.map(v=>labels[v]).join(', '),badge(!x.active?'Suspendu':Date.parse(x.until)>Date.now()?'Bloqué jusqu’au '+stamp(x.until,zone):'Actif',x.active&&!(Date.parse(x.until)>Date.now())),<>{edit(x)}{act('Blocage temporaire','block',f('hours','Durée en heures · 0 pour débloquer','number',1),key(x))}</>),edit({}),'Vous êtes le seul administrateur de la plateforme.')}
+ return table('Personnel de la plateforme',d.team,x=>card(x.email,x.job+' · '+arr(x.rights).map(v=>labels[v]).filter(Boolean).join(', '),badge(!x.active?'Suspendu':Date.parse(x.until)>Date.now()?'Bloqué jusqu’au '+stamp(x.until,zone):'Actif',x.active&&!(Date.parse(x.until)>Date.now())),<>{edit(x)}{act('Blocage temporaire','block',f('hours','Durée en heures · 0 pour débloquer','number',1),key(x))}</>),edit({}),'Vous êtes le seul administrateur de la plateforme.')}
  if(i===14)return <>{box('Double authentification',<><p>{sec.mfa?'Activée pour ce compte.':'Ajoutez une vérification par application d’authentification.'}</p>
  {sec.setupKey?<><p>Ajoutez une clé manuelle de type temporel à votre application. Gardez cette clé privée.</p><code>{sec.setupKey}</code><div className="toolbar">{act('Vérifier le code','enable2',f('code','Code à six chiffres'))}</div></>:sec.mfa?act('Désactiver','disable2',f('code','Nouveau code de l’application')):act('Configurer','start2','Préparez votre application d’authentification.',{},'','Obtenir la clé')}
  {sec.recovery&&<div className="warning">Conservez ce code de secours hors du site. Il ne sera affiché qu’une fois et désactive la double authentification en cas de récupération.<p>{sec.recovery}</p></div>}</>)}
@@ -152,7 +168,35 @@ export function Portal({db:d,s,api}){
  {box('Assistance',<><p>{brand.support}</p>{list(own(d.tickets),x=>row(x.title,x.status,x.priority,act('Répondre','answer',<>{timeline(x,zone)}{area('text','Message')}</>,{id:x.id})))}</>,act('Ouvrir un ticket','ask',<>{f('title','Objet')}{f('kind','Type',['Assistance','Réclamation','Signalement'])}{f('priority','Priorité',priorities)}{area('text','Message')}</>))}
  {box('Sponsoring',list(own(d.campaigns),x=>row(x.title,x.reason,x.status,money(x.rate))),act('Soumettre une publicité','submitAd',adFields(f,{},t,true)))}</>
 }
-export function Notices({db:d,s}){return <>{s?.role==='Admin boutique'&&s.expiry&&s.expiry<=add(d.today,d.brand.remind)&&<p className="warning">Abonnement de {s.name} · Échéance le {date(s.expiry)}. Consultez la rubrique « Mon abonnement ».</p>}{d.notes.map(x=><section key={x.id}><h3>{x.title}</h3><p>{x.text}</p></section>)}{d.promos.map(x=><p key={x.id} className="warning">{x.title} · −{x.discount} % sur l’abonnement {x.plan||'de votre boutique'} jusqu’au {date(x.end)}</p>)}</>}
+export function Notices({db:d,s}){
+ const uniq=(list,key)=>{const seen=new Set();return arr(list).filter(x=>{const k=key(x);if(seen.has(k))return false;seen.add(k);return true})}
+ const notes=uniq(d.notes,x=>String(x.title||'')+'~'+String(x.text||''))
+ const promos=uniq(d.promos,x=>String(x.title||'')+'~'+String(x.end||'')+'~'+String(x.discount||''))
+ return <>{s?.role==='Admin boutique'&&s.expiry&&s.expiry<=add(d.today,d.brand.remind)&&<p className="warning">Abonnement de {s.name} · Échéance le {date(s.expiry)}. Consultez la rubrique « Mon abonnement ».</p>}{notes.map(x=><section key={x.id}><h3>{x.title}</h3><p>{x.text}</p></section>)}{promos.map(x=><p key={x.id} className="warning">{x.title} · −{x.discount} % sur l’abonnement {x.plan||'de votre boutique'} jusqu’au {date(x.end)}</p>)}</>}
+
+
+// Frontière d'erreur de l'espace Superadmin : si un sous-composant
+// plante malgré la normalisation, afficher un message clair avec
+// Réessayer (rechargement conservant ?demo=superadmin) plutôt que
+// l'écran d'erreur générique du navigateur/framework.
+export class ConsoleBoundary extends React.Component{
+ constructor(props){super(props);this.state={error:null}}
+ static getDerivedStateFromError(error){return {error}}
+ componentDidCatch(error){this.setState({error})}
+ render(){
+  if(!this.state.error)return this.props.children
+  const demo=this.props.demo
+  return <section><h2>{demo?'Espace Superadmin (simulation) momentanément indisponible':'Espace Superadmin momentanément indisponible'}</h2>
+  <p>Une donnée ancienne ou incomplète a empêché l’affichage de cette rubrique. Vos boutiques et vos essais ne sont pas perdus.</p>
+  <div className="toolbar">
+   <button type="button" onClick={()=>location.reload()}>Réessayer</button>
+   {demo&&this.props.reset&&<button type="button" className="ghost" onClick={()=>{try{this.props.reset()}catch{}location.reload()}}>Réinitialiser les essais</button>}
+   <a className="link" href="/?demo=admin">Choisir un autre compte de simulation</a>
+  </div>
+  {demo&&<p>Réinitialiser ne touche que les données fictives de simulation de ce navigateur, aucun compte réel. Réessayer conserve l’adresse Superadmin.</p>}
+  </section>
+ }
+}
 
 // Création de boutique guidée, téléphone d'abord : type, boutique et
 // Admin, forfait, puis aperçu de l'invitation avant création.

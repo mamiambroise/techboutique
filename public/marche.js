@@ -116,8 +116,10 @@ function results9(){
  const featured=demo?['Caméra','Baskets','Créer sa','Vidéoprojecteur','Polo','4×4','Routeur','Salle Ravinala'].map(n=>list.find(x=>x.name.startsWith(n))).filter(Boolean):list.slice(0,8)
  const seen=recent9()
  const similar=list.filter(x=>seen.some(z=>z.cat===x.cat)&&!seen.includes(x)&&!featured.includes(x)).slice(0,4)
- const more=list.filter(x=>!featured.includes(x)&&!similar.includes(x))
- return heading9(tr9('À découvrir'),btn('fav',icon('Heart')+tr9('Favoris'),'text'))+grid(featured)+section9('D’après vos visites',similar)+section9('Récemment consultés',seen.slice(0,4))+section9('Autres articles',more)
+ // Aucun produit répété d'une section à l'autre du fil client.
+ const recentShown=seen.filter(x=>!featured.includes(x)&&!similar.includes(x)).slice(0,4)
+ const more=list.filter(x=>!featured.includes(x)&&!similar.includes(x)&&!recentShown.includes(x))
+ return heading9(tr9('À découvrir'),btn('fav',icon('Heart')+tr9('Favoris'),'text'))+grid(featured)+section9('D’après vos visites',similar)+section9('Récemment consultés',recentShown)+section9('Autres articles',more)
 }
 function messages9(){
  if(!d.client)return invite()

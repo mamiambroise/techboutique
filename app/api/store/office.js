@@ -15,31 +15,74 @@ const email=u=>u.email.toLowerCase().trim()
 const find=(a,i)=>{let v=a.find(x=>x.id===i);check(v,'Élément introuvable');return v}
 export const root=(d,u)=>u.nativeSuperadmin===true||u.verifiedOwner===true||u.userId===d.owner
 // Plateforme éventuellement partielle (anciennes données locales,
-// écriture interrompue, migration incomplète) : chaque champ absent
-// ou de mauvaise forme est réparé avec sa valeur par défaut, jamais
-// d'exception à l'ouverture de l'espace Superadmin. Les données
+// écriture interrompue, migration incomplète, plateforme ensemencée
+// par une version antérieure) : chaque champ absent ou de mauvaise
+// forme est réparé avec sa valeur par défaut, jamais d'exception à
+// l'ouverture ni au rendu de l'espace Superadmin. Cause du plantage
+// observé avec anciennes données : la Console supposait des entrées
+// complètes (paiement validé sans date de vérification, ticket sans
+// priorité, note sans cibles, personnel sans droits…) et React
+// affichait l'écran d'erreur générique. La normalisation ci-dessous
+// garantit la forme de tout ce que la Console rend ; les données
 // présentes et valides sont conservées telles quelles.
+const str=(v,fallback='')=>typeof v==='string'?v:(typeof v==='number'||typeof v==='boolean')&&Number.isFinite(Number(v))?String(v):fallback
+const num=(v,fallback=0)=>Number.isFinite(Number(v))&&v!==''&&v!=null?Number(v):fallback
+const dateStr=v=>typeof v==='string'&&/^20\d\d-\d\d-\d\d/.test(v)&&!isNaN(Date.parse(v.slice(0,10)))?v.slice(0,10):''
+const strList=v=>Array.isArray(v)?v.map(x=>str(x)).filter(Boolean):[]
 export function setup(d){
  const defaults={config:{name:'TECHBOUTIQUE',currency:'Ar',lang:'Français',zone:'Indian/Antananarivo',remind:7,version:'5.0',channels:['MVola','Orange Money','Airtel Money','Virement','Espèces']},offers:['Starter','Business','Premium'].map((name,i)=>({id:name,name,active:true,staff:[2,10,0][i],products:0,trial:0,monthly:null,yearly:null,features:['Revendeurs','Internet','Rapports']})),team:[],profiles:[],bills:[],payments:[],tickets:[],ads:[],promos:[],notes:[],history:[],audit:[],copies:[],releases:[]}
  if(!d.office||typeof d.office!=='object'||Array.isArray(d.office))d.office=defaults
  const o=d.office
  o.config={...defaults.config,...(o.config&&typeof o.config==='object'&&!Array.isArray(o.config)?o.config:{})}
- if(!['Indian/Antananarivo','UTC','Europe/Paris','Indian/Reunion','Asia/Shanghai'].includes(o.config.zone))o.config.zone='Indian/Antananarivo'
- if(!Array.isArray(o.config.channels)||!o.config.channels.length)o.config.channels=[...defaults.config.channels]
- if(typeof o.config.version!=='string'||!o.config.version||o.config.version==='4.0')o.config.version='5.0'
+ const c=o.config
+ c.name=str(c.name,'TECHBOUTIQUE')||'TECHBOUTIQUE';c.currency=str(c.currency,'Ar')||'Ar'
+ c.lang=str(c.lang,'Français')||'Français';c.logo=str(c.logo);c.support=str(c.support)
+ c.terms=str(c.terms);c.privacy=str(c.privacy);c.notice=str(c.notice);c.instructions=str(c.instructions)
+ c.maintenance=c.maintenance===true
+ c.remind=Math.min(90,Math.max(0,Math.round(num(c.remind,7))))
+ if(!['Indian/Antananarivo','UTC','Europe/Paris','Indian/Reunion','Asia/Shanghai'].includes(c.zone))c.zone='Indian/Antananarivo'
+ c.channels=strList(c.channels);if(!c.channels.length)c.channels=[...defaults.config.channels]
+ if(typeof c.version!=='string'||!c.version||c.version==='4.0')c.version='5.0'
  if(!Array.isArray(o.offers)||!o.offers.length)o.offers=defaults.offers
  o.offers=o.offers.filter(x=>x&&typeof x==='object'&&typeof x.name==='string'&&x.name)
  if(!o.offers.length)o.offers=defaults.offers
  for(const key of ['team','profiles','bills','payments','tickets','ads','promos','notes','history','audit','copies','releases']){
   if(!Array.isArray(o[key]))o[key]=[]
-  o[key]=o[key].filter(x=>x&&typeof x==='object')
+  o[key]=o[key].filter(x=>x&&typeof x==='object'&&!Array.isArray(x))
  }
  for(let p of o.offers){
-  if(!Array.isArray(p.features))p.features=['Revendeurs','Internet','Rapports']
+  p.id=str(p.id,p.name);p.active=p.active!==false
+  p.monthly=p.monthly==null?null:num(p.monthly);p.yearly=p.yearly==null?null:num(p.yearly)
+  p.trial=num(p.trial);p.staff=num(p.staff);p.products=num(p.products);p.storageMB=num(p.storageMB)
+  p.features=strList(p.features);if(!p.features.length)p.features=['Revendeurs','Internet','Rapports']
   if(!p.v5){
    p.features=[...new Set([...p.features,...(p.name==='Premium'?['Dépôts','Importations']:p.name==='Business'?['Importations']:[])])];p.v5=true
   }
  }
+ for(const x of o.team){x.id=str(x.id,x.email);x.email=str(x.email);x.job=str(x.job,'Agent plateforme')
+  x.rights=Array.isArray(x.rights)?x.rights.map(n=>Number(n)).filter(n=>Number.isInteger(n)&&n>=1&&n<=18):[]
+  x.active=x.active!==false;x.until=str(x.until)}
+ for(const x of o.profiles){x.email=str(x.email);x.name=str(x.name);x.phone=str(x.phone);x.lang=str(x.lang,'Français')||'Français'}
+ for(const x of o.bills){for(const k of ['id','sid','shop','issuer','contact','no','plan','period','promo','status'])x[k]=str(x[k])
+  x.date=dateStr(x.date);x.due=dateStr(x.due);x.paid=dateStr(x.paid);x.amount=num(x.amount);x.base=num(x.base,x.amount)}
+ for(const x of o.payments){for(const k of ['id','sid','bill','no','channel','ref','status','by','agent','reason'])x[k]=str(x[k])
+  x.amount=num(x.amount);x.date=dateStr(x.date);x.checked=dateStr(x.checked)||x.date}
+ for(const x of o.tickets){for(const k of ['id','sid','title','kind','status','agent'])x[k]=str(x[k])
+  x.title=x.title||'Ticket sans titre';x.kind=x.kind||'Assistance';x.status=x.status||'Ouvert'
+  if(!['Normale','Haute','Urgente'].includes(x.priority))x.priority='Normale'
+  x.messages=(Array.isArray(x.messages)?x.messages:[]).filter(m=>m&&typeof m==='object')
+   .map(m=>({at:str(m.at),text:str(m.text),side:str(m.side,'Assistance')}))}
+ for(const x of o.ads){for(const k of ['id','sid','title','place','media','status','reason'])x[k]=str(x[k])
+  x.start=dateStr(x.start);x.end=dateStr(x.end);x.rate=num(x.rate);x.views=num(x.views);x.clicks=num(x.clicks);x.active=x.active===true}
+ for(const x of o.promos){x.id=str(x.id);x.title=str(x.title);x.plan=str(x.plan)
+  x.start=dateStr(x.start);x.end=dateStr(x.end);x.discount=num(x.discount);x.active=x.active===true}
+ for(const x of o.notes){x.id=str(x.id);x.title=str(x.title);x.kind=str(x.kind,'Information');x.text=str(x.text)
+  x.start=dateStr(x.start);x.end=dateStr(x.end);x.targets=strList(x.targets);x.active=x.active===true}
+ for(const x of o.history){for(const k of ['id','sid','action','plan','period','by','reason'])x[k]=str(x[k])
+  x.date=dateStr(x.date);x.expiry=dateStr(x.expiry);x.active=x.active===true}
+ for(const x of o.audit){for(const k of ['id','op','email','at','target','reason'])x[k]=str(x[k])}
+ for(const x of o.copies){x.id=str(x.id);x.name=str(x.name,'Sauvegarde');x.at=str(x.at);x.rev=num(x.rev)}
+ for(const x of o.releases){x.id=str(x.id);x.version=str(x.version);x.text=str(x.text);x.date=dateStr(x.date)}
  return o
 }
 export const staff=(d,u)=>setup(d).team.find(x=>x.email===email(u))
@@ -52,9 +95,17 @@ function rights(d,u){
  return [0,14,18,...(Array.isArray(m.rights)?m.rights:[])]
 }
 export const today=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:setup(d).config.zone}).format(new Date())
-export const open=(s,t)=>!s.archived&&s.active&&(!s.expiry||plus(s.expiry,s.grace||0)>=t)
-function entry(d,s,t){return {storageUsed:Object.values(s.biz?.documents||{}).flat().reduce((n,f)=>n+(Number(f?.size)||0),0),id:s.id,name:s.name,town:s.town,plan:s.plan,period:s.period,expiry:s.expiry,active:s.active,expired:!!s.expiry&&s.expiry<t,adminEmail:s.adminEmail||'',assigned:!!s.owner&&s.owner!==d.owner,joined:s.joined,archived:!!s.archived,grace:s.grace||0,trial:s.trial,phone:s.phone,address:s.address,available:open(s,t),shopType:s.shopType||'autre',lastActivity:s.lastActivity||'',demoInvite:s.demoInvite||null}}
-const projectRequest=({id,name,town,plan,period,email,status,date,reason,proof,detail})=>({id,name,town,plan,period,email,status,date,reason,proof,detail})
+export const open=(s,t)=>!s.archived&&s.active&&(!dateStr(s.expiry)||plus(dateStr(s.expiry),num(s.grace))>=t)
+function entry(d,s,t){const expiry=dateStr(s.expiry)
+ const invite=s.demoInvite&&typeof s.demoInvite==='object'?{email:str(s.demoInvite.email),code:str(s.demoInvite.code),expires:dateStr(s.demoInvite.expires)}:null
+ return {storageUsed:Object.values(s.biz?.documents&&typeof s.biz.documents==='object'?s.biz.documents:{}).flat().reduce((n,f)=>n+(Number(f?.size)||0),0),
+ id:str(s.id),name:str(s.name,'Boutique')||'Boutique',town:str(s.town),plan:str(s.plan),period:str(s.period),
+ expiry,active:s.active===true,expired:!!expiry&&expiry<t,adminEmail:str(s.adminEmail),
+ assigned:!!s.owner&&s.owner!==d.owner,joined:dateStr(s.joined),archived:s.archived===true,
+ grace:num(s.grace),trial:s.trial===true,phone:str(s.phone),address:str(s.address),
+ available:open(s,t),shopType:str(s.shopType,'autre')||'autre',lastActivity:dateStr(s.lastActivity),demoInvite:invite}}
+const projectRequest=x=>({id:str(x.id),name:str(x.name),town:str(x.town),plan:str(x.plan),period:str(x.period),
+ email:str(x.email),status:str(x.status,'En attente'),date:dateStr(x.date),reason:str(x.reason),proof:str(x.proof),detail:str(x.detail)})
 export function officeView(d,u){
  const o=setup(d),t=today(d),perms=rights(d,u),can=i=>perms.includes(i),boss=root(d,u)
  const directory=d.shops.map(s=>entry(d,s,t)),fin=can(6)||can(7)
@@ -82,7 +133,7 @@ export const handled=op=>Object.hasOwn(ops,op)||client.includes(op)
 const asset=(a,u,previous)=>{let v=txt(a.media,130);if(v&&v!==previous)need(v===u.upload);return v}
 export function snapshot(d){
  let o=setup(d)
- return {v:4,config:o.config,offers:o.offers,notes:o.notes,promos:o.promos,ads:o.ads,releases:o.releases,shops:d.shops.map(({id,name,town,phone,address,plan,period,active,archived,expiry,grace,trial})=>({id,name,town,phone,address,plan,period,active,archived,expiry,grace,trial}))}
+ return {v:4,config:o.config,offers:o.offers,notes:o.notes,promos:o.promos,ads:o.ads,releases:o.releases,shops:d.shops.map(s=>({id:str(s.id),name:str(s.name),town:str(s.town),phone:str(s.phone),address:str(s.address),plan:str(s.plan),period:str(s.period),active:s.active===true,archived:s.archived===true,expiry:dateStr(s.expiry),grace:num(s.grace),trial:s.trial===true}))}
 }
 export function log(d,u,op,target,reason){
  const o=setup(d);o.audit.unshift({id:id(),op,email:email(u),at:now(),target:txt(target),reason:txt(reason,400)});o.audit.length=Math.min(1200,o.audit.length)

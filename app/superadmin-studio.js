@@ -174,7 +174,7 @@ export function todoQueue(v){
  const items=[]
  for(const x of objs(v.tickets))if(['Ouvert','En cours'].includes(x.status))
   items.push({kind:'ticket',id:x.id,urgency:x.priority==='Urgente'?100:x.priority==='Haute'?80:50,
-   title:'Ticket : '+x.title,detail:name(x.sid)+' · priorité '+x.priority.toLowerCase(),nav:'Assistance'})
+   title:'Ticket : '+String(x.title||'Sans titre'),detail:name(x.sid)+' · priorité '+String(x.priority||'Normale').toLowerCase(),nav:'Assistance'})
  for(const x of objs(v.bills))if(x.status==='À payer'&&x.due<t)
   items.push({kind:'bill',id:x.id,urgency:90,title:'Facture échue '+x.no,
    detail:x.shop+' · échéance dépassée',nav:'Facturation'})
@@ -206,7 +206,7 @@ export function todoQueue(v){
 export function searchPlatform(v,q){
  const needle=String(q||'').trim().toLowerCase()
  if(!needle)return []
- const hit=(...parts)=>parts.filter(Boolean).join(' ').toLowerCase().includes(needle)
+ const hit=(...parts)=>parts.filter(x=>typeof x==='string'||typeof x==='number').join(' ').toLowerCase().includes(needle)
  const out=[]
  for(const x of objs(v.directory)){
   if(hit(x.name,x.town,x.plan,shopTypeLabel(x.shopType)))
@@ -217,7 +217,7 @@ export function searchPlatform(v,q){
  for(const x of objs(v.requests))if(hit(x.name,x.email,x.town))
   out.push({kind:'Demande',title:x.name,detail:x.status+' · '+x.town,nav:'Demandes',query:x.name})
  for(const x of objs(v.tickets))if(hit(x.title,x.kind,x.priority))
-  out.push({kind:'Ticket',title:x.title,detail:x.status+' · priorité '+x.priority.toLowerCase(),nav:'Assistance',query:x.title})
+  out.push({kind:'Ticket',title:x.title,detail:String(x.status||'')+' · priorité '+String(x.priority||'Normale').toLowerCase(),nav:'Assistance',query:x.title})
  for(const x of objs(v.ads))if(hit(x.title,x.place))
   out.push({kind:'Publicité',title:x.title,detail:x.status+' · '+x.place,nav:'Publicités',query:x.title})
  for(const x of objs(v.bills))if(hit(x.no,x.shop))
