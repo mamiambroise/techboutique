@@ -410,12 +410,15 @@ export function dedupeRentals(d){
    // un pid, un total ou une caution différents. On fusionne quand
    // bien/client/dates/statut coïncident ET que la commande est la
    // même ou absente d'un côté ; deux commandes distinctes restent
-   // deux réservations distinctes.
+   // deux réservations distinctes. Index par clé de base : linéaire
+   // même avec des milliers de réservations accumulées (l'ancien
+   // balayage de toute la table à chaque élément était quadratique).
    const base=[norm(r.name),norm(r.person||r.user),r.start,r.end,
     String(r.status||'').startsWith('En attente')?'En attente':r.status,r.qty||1].join('~')
+   const bucket=seen.get(base)||[]
    let cur=null
-   for(const [k,v] of seen)if(k.startsWith(base+'~')&&(!v.order||!r.order||v.order===r.order)){cur=v;break}
-   if(!cur){seen.set(base+'~'+(r.order||''),r);out.push(r)}
+   for(const v of bucket)if(!v.order||!r.order||v.order===r.order){cur=v;break}
+   if(!cur){bucket.push(r);seen.set(base,bucket);out.push(r)}
    else if((r.paid||0)>(cur.paid||0)||(!cur.order&&r.order)){Object.assign(cur,structuredClone(r))}
   }
   b.rentals=out
@@ -577,6 +580,11 @@ function enrichClient(d,payload){
 }
 
 let memory,memoryDirty=false,lastPersistError=null
+// Cache d'ouverture : si les deux clés locales n'ont pas changé
+// depuis la dernière lecture (même onglet, vérification périodique),
+// ne pas re-parser/re-fusionner plusieurs Mo à chaque appel. Un
+// autre onglet qui écrit change les chaînes : le cache est invalidé.
+let cacheCatalogRaw=null,cacheOrdersRaw=null
 export const persistError=()=>lastPersistError
 const STORAGE_FULL='Stockage du téléphone plein : impossible d’enregistrer. Libérez de l’espace ou réinitialisez les essais, puis réessayez. Rien n’a été enregistré.'
 // Architecture de stockage de la simulation, séparée en deux clés :
@@ -609,7 +617,12 @@ function applyOrders(d,payload){
   buyers:payload.buyers,requests:payload.requests,seen:payload.seen})
 }
 function stripCatalog(d){
- const copy=structuredClone(d)
+ // Copie allégée avant clonage : commandes, messages et abonnements
+ // vivent dans la clé dédiée, inutile de les cloner pour les jeter
+ // (plusieurs Mo copiés à chaque écriture avec anciennes données).
+ const light={...d,shops:d.shops.map(s=>({...s,orders:[],
+  biz:s.biz?{...s.biz,subscriptions:[],installs:[],inbox:[],rentals:[]}:s.biz}))}
+ const copy=structuredClone(light)
  let budget=PHOTO_BUDGET
  const seenSeries=new Set()
  const keepPhoto=x=>{
@@ -661,12 +674,18 @@ function orderScore(o){return [o.paid||0,RESTO_RANK[o.resto?.stage]??-1,
  o.resto?.stockTaken?1:0,o.status==='Livrée'?1:0,String(o.changed||''),JSON.stringify(o).length]}
 function mergeOrdersInto(d,other){
  if(!other?.shops)return d
+ // Fusion linéaire par index (Map) : l'ancienne recherche linéaire
+ // par élément rendait l'ouverture quadratique avec des milliers de
+ // commandes/messages accumulés dans le navigateur d'essai.
  for(const shopOther of other.shops){
   const shop=d.shops.find(x=>x.id===shopOther.id);if(!shop)continue
   shop.orders??=[]
+  const byId=new Map()
+  for(const o of shop.orders)if(o?.id&&!byId.has(o.id))byId.set(o.id,o)
   for(const o of shopOther.orders||[]){
-   const cur=shop.orders.find(x=>x.id===o.id)
-   if(!cur)shop.orders.push(structuredClone(o))
+   if(!o||typeof o!=='object')continue
+   const cur=o.id?byId.get(o.id):null
+   if(!cur){const copy=structuredClone(o);shop.orders.push(copy);if(copy.id)byId.set(copy.id,copy)}
    else{const a=orderScore(o),b=orderScore(cur)
     let newer=false
     for(let i=0;i<a.length;i++){if(a[i]!==b[i]){newer=a[i]>b[i];break}}
@@ -674,11 +693,19 @@ function mergeOrdersInto(d,other){
   const b=ensure(shop),bo=shopOther.biz||{}
   for(const field of ['subscriptions','installs','inbox','rentals']){
    b[field]??=[]
+   const keyOf=x=>x.id||x.subId||x.installId
+   const index=new Map()
+   for(const x of b[field]){const k=keyOf(x);if(k&&!index.has(k))index.set(k,x)
+    if(x.subId&&!index.has(x.subId))index.set(x.subId,x)
+    if(x.installId&&!index.has(x.installId))index.set(x.installId,x)}
    for(const item of bo[field]||[]){
-    const keyOf=x=>x.id||x.subId||x.installId
-    const cur=b[field].find(x=>keyOf(x)===keyOf(item)||
-     (item.subId&&x.subId===item.subId)||(item.installId&&x.installId===item.installId))
-    if(!cur)b[field].push(structuredClone(item))
+    if(!item||typeof item!=='object')continue
+    const cur=index.get(keyOf(item))||(item.subId&&index.get(item.subId))||
+     (item.installId&&index.get(item.installId))
+    if(!cur){const copy=structuredClone(item);b[field].push(copy)
+     const k=keyOf(copy);if(k)index.set(k,copy)
+     if(copy.subId)index.set(copy.subId,copy)
+     if(copy.installId)index.set(copy.installId,copy)}
     else if(String(item.end||item.scheduled||'')>String(cur.end||cur.scheduled||'')||
      (field==='rentals'&&((item.paid||0)>(cur.paid||0)||
       ['Confirmée','Annulée'].includes(item.status)&&cur.status==='En attente de confirmation')))
@@ -686,6 +713,9 @@ function mergeOrdersInto(d,other){
  }
  for(const field of ['buyers','requests']){
   if(!Array.isArray(d[field]))d[field]=[]
+  const keys=new Set(),naturals=new Set()
+  for(const x of d[field]){const k=x?.uid||x?.id;if(k)keys.add(k)
+   if(field==='requests'&&x?.email)naturals.add(x.email+'~'+x.name)}
   for(const item of Array.isArray(other[field])?other[field]:[]){
    if(!item||typeof item!=='object')continue
    // Clé naturelle en plus de l'id : une migration rejouée (écriture
@@ -693,9 +723,8 @@ function mergeOrdersInto(d,other){
    // doit jamais dupliquer les demandes de boutique à chaque ouverture.
    const k=item.uid||item.id
    const natural=field==='requests'&&item.email?item.email+'~'+item.name:null
-   if((k&&!d[field].some(x=>(x.uid||x.id)===k))&&
-    (!natural||!d[field].some(x=>x.email&&x.email+'~'+x.name===natural)))
-    d[field].push(structuredClone(item))
+   if(k&&!keys.has(k)&&(!natural||!naturals.has(natural))){
+    d[field].push(structuredClone(item));if(k)keys.add(k);if(natural)naturals.add(natural)}
   }
  }
  if(Array.isArray(other.seen))d.seen=[...new Set([...(Array.isArray(d.seen)?d.seen:[]),...other.seen])].slice(-1000)
@@ -707,7 +736,8 @@ function readStored(){
 }
 function tryWrite(k,value){
  try{localStorage.setItem(k,value)
-  return localStorage.getItem(k)===value}catch{return false}
+  const back=localStorage.getItem(k)
+  return back!=null&&back.length===value.length}catch{return false}
 }
 function freeSpace(){
  try{for(const k of Object.keys(localStorage))
@@ -721,12 +751,13 @@ function freeSpace(){
 // réessayer, puis sacrifier le catalogue régénérable. Retourne false
 // si même la petite clé commandes ne tient pas : l'appelant affiche
 // alors un message visible au lieu de prétendre que c'est enregistré.
-function store(d){
+function store(d,known){
  if(typeof localStorage==='undefined'){memory=d;memoryDirty=false;return true}
- const existing=readStored(),payload=readOrders()
+ const existing=known?known.existing:readStored(),payload=known?known.payload:readOrders()
  const newerCatalog=existing&&(existing.simVersion||0)>(d.simVersion||0)
- if(existing&&!newerCatalog&&(existing.rev||0)>(d.rev||0))mergeOrdersInto(d,existing)
- if(payload)applyOrders(d,payload)
+ if(!known?.merged){
+  if(existing&&!newerCatalog&&(existing.rev||0)>(d.rev||0))mergeOrdersInto(d,existing)
+  if(payload)applyOrders(d,payload)}
  d.rev=Math.max(d.rev||0,existing?.rev||0,payload?.rev||0)+1
  memory=d
  const ordersJson=JSON.stringify(extractOrders(d))
@@ -735,6 +766,7 @@ function store(d){
  if(!ok){try{localStorage.removeItem(key)}catch{};ok=tryWrite(ordersKey,ordersJson)}
  if(!ok){memoryDirty=true;lastPersistError=STORAGE_FULL;return false}
  memoryDirty=false;lastPersistError=null
+ cacheOrdersRaw=ordersJson
  if(!newerCatalog){
   const catalogJson=JSON.stringify(stripCatalog(d))
   if(!tryWrite(key,catalogJson)){freeSpace()
@@ -744,6 +776,7 @@ function store(d){
      if(p.mode)p.mode.photos=[];if(p.techzone)p.techzone.photos=[];if(p.location)p.location.photos=[];if(p.resto)p.resto.photos=[]
      if(p.digital){p.digital.coverImage='';if(p.digital.excerpt)p.digital.excerpt.image=''}}
     tryWrite(key,JSON.stringify(minimal))}}
+  try{cacheCatalogRaw=localStorage.getItem(key)}catch{cacheCatalogRaw=null}
  }
  return true
 }
@@ -872,6 +905,22 @@ export function repairSimData(d){
   }
   shop.products=shop.products.filter(x=>x&&typeof x==='object'&&typeof x.name==='string')
   shop.orders=shop.orders.filter(x=>x&&typeof x==='object')
+  // Commandes dupliquées par les anciennes versions (même id répété
+  // plusieurs fois dans le navigateur d'essai) : garder la version
+  // la plus avancée, une seule fois. Les commandes distinctes et
+  // les produits TEST ne sont jamais supprimés.
+  {const byId=new Map(),out=[]
+   for(const o of shop.orders){
+    if(!o.id){out.push(o);continue}
+    const cur=byId.get(o.id)
+    if(!cur){byId.set(o.id,o);out.push(o)}
+    else{changed=true;const a=orderScore(o),b=orderScore(cur)
+     let newer=false;for(let i=0;i<a.length;i++){if(a[i]!==b[i]){newer=a[i]>b[i];break}}
+     if(newer)Object.assign(cur,structuredClone(o))}}
+   shop.orders=out}
+  // Journal des opérations : borné, les plus récentes d'abord.
+  if(shop.log.length>2000){shop.log=shop.log.slice(0,2000);changed=true}
+  if(shop.audit.length>1000){shop.audit=shop.audit.slice(0,1000);changed=true}
   if(!shop.biz||typeof shop.biz!=='object'||Array.isArray(shop.biz)){delete shop.biz;changed=true}
   const biz=ensure(shop)
   if(!biz.settings||typeof biz.settings!=='object'||Array.isArray(biz.settings)){
@@ -881,18 +930,48 @@ export function repairSimData(d){
   for(const field of ['places','history','quotes','purchases','returns','cases','plans','subscriptions','installs','coupons','jobs','categories','invitations','copies','inbox','rentals','accounts','zones']){
    if(biz[field]!=null&&!Array.isArray(biz[field])){biz[field]=[];changed=true}
   }
+  // Messages dupliqués (même message répété 5 fois vu dans le
+  // navigateur d'essai) : un seul exemplaire par id, ou par contenu
+  // exact quand l'id a été régénéré. Abonnements/installations/
+  // réservations : un seul exemplaire par identifiant.
+  if(Array.isArray(biz.inbox)){
+   const before=biz.inbox.length
+   biz.inbox=dedupe(biz.inbox,x=>x.id||[x.user||x.email||'',x.kind||'',x.msg||'',x.pid||'',x.order||''].join('~'))
+   if(biz.inbox.length!==before)changed=true
+  }
+  for(const field of ['subscriptions','installs','rentals']){
+   if(Array.isArray(biz[field])){
+    const before=biz[field].length
+    biz[field]=dedupe(biz[field],x=>x.id||x.subId||x.installId)
+    if(biz[field].length!==before)changed=true
+   }
+  }
+  if(Array.isArray(biz.history)&&biz.history.length>2000){biz.history=biz.history.slice(0,2000);changed=true}
  }
  // Annonces/promotions ensemencées deux fois par une version
  // antérieure : ne garder qu'un exemplaire exact de chacune.
  if(d.office&&typeof d.office==='object'){
+  // Notifications, factures, paiements, publicités et tickets
+  // dupliqués par un ré-ensemencement ou une fusion d'onglets :
+  // un seul exemplaire par clé naturelle, même si seeded est déjà vrai.
   for(const [field,key] of [['notes',x=>String(x.title||'')+'~'+String(x.text||'')],
-   ['promos',x=>String(x.title||'')+'~'+String(x.end||'')+'~'+String(x.discount||'')]]){
+   ['promos',x=>String(x.title||'')+'~'+String(x.end||'')+'~'+String(x.discount||'')],
+   ['bills',x=>x.no||x.id],['payments',x=>x.ref||x.id],
+   ['ads',x=>x.title?(x.sid||'')+'~'+x.title+'~'+(x.start||'')+'~'+(x.end||''):x.id],
+   ['tickets',x=>x.title?(x.sid||'')+'~'+x.title+'~'+(Array.isArray(x.messages)?x.messages.map(m=>m?.text||'').join('|'):''):x.id],
+   ['team',x=>x.email||x.id],['profiles',x=>x.email||x.id]]){
    if(Array.isArray(d.office[field])){
     const before=d.office[field].length
     d.office[field]=dedupe(d.office[field],key)
     if(d.office[field].length!==before)changed=true
    }
   }
+  // Journal plateforme et historique bornés (plus récents d'abord) :
+  // ils ne doivent pas grossir sans limite dans le navigateur.
+  if(Array.isArray(d.office.audit)&&d.office.audit.length>1200){d.office.audit=d.office.audit.slice(0,1200);changed=true}
+  if(Array.isArray(d.office.history)&&d.office.history.length>1000){d.office.history=d.office.history.slice(0,1000);changed=true}
+  if(Array.isArray(d.office.copies)&&d.office.copies.length>20){d.office.copies=d.office.copies.slice(0,20);changed=true}
+  if(Array.isArray(d.office.releases)&&d.office.releases.length>100){d.office.releases=d.office.releases.slice(0,100);changed=true}
  }
  const seededBefore=!!d.office?.seeded
  seedPlatform(d)
@@ -907,10 +986,19 @@ export function validSimData(d){
   d.shops.every(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&
    Array.isArray(s.products)&&Array.isArray(s.orders)&&Array.isArray(s.members))
 }
-function data(){
+function data(shared=false){
  // Écriture locale impossible (quota) : la session en cours fait foi.
- if(memoryDirty&&validSimData(memory))return structuredClone(memory)
- const existing=readStored()
+ if(memoryDirty&&validSimData(memory))return shared?memory:structuredClone(memory)
+ // Cache : clés locales inchangées depuis la dernière lecture,
+ // la copie mémoire fait foi (pas de re-parse de plusieurs Mo).
+ if(validSimData(memory)&&cacheCatalogRaw!=null){
+  try{
+   if(localStorage.getItem(key)===cacheCatalogRaw&&
+      localStorage.getItem(ordersKey)===cacheOrdersRaw)
+    return shared?memory:structuredClone(memory)
+  }catch{}
+ }
+ const existing=readStored(),payload=readOrders()
  let d,dirty=false
  if(existing&&(existing.simVersion||0)>SIM_VERSION){
   // Catalogue d'une version plus récente (autre onglet à jour) :
@@ -943,17 +1031,20 @@ function data(){
  }
  // Les commandes de la clé dédiée font foi, quoi qu'ait écrit un
  // ancien onglet dans le catalogue.
- applyOrders(d,readOrders())
+ applyOrders(d,payload)
  if(repairSimData(d))dirty=true
  if(validSimData(memory)&&(memory.rev||0)>(d.rev||0)){mergeOrdersInto(d,memory);dirty=true}
  restorePruned(d)
- if(dirty)store(d)
- else memory=d
- return structuredClone(d)
+ if(dirty)store(d,{existing,payload,merged:true})
+ else{memory=d
+  try{cacheCatalogRaw=localStorage.getItem(key);cacheOrdersRaw=localStorage.getItem(ordersKey)}catch{}}
+ // Lecture partagée (vue Superadmin, métadonnées seulement) : pas
+ // de clonage complet des boutiques, la vue projette et plafonne.
+ return shared?d:structuredClone(d)
 }
 export function reset(){
  try{localStorage.removeItem(ordersKey)}catch{}
- freeSpace();memory=null;memoryDirty=false
+ freeSpace();memory=null;memoryDirty=false;cacheCatalogRaw=null;cacheOrdersRaw=null
  mustStore(makeData())
 }
 function settleAll(d){
@@ -966,7 +1057,7 @@ export function admin(a){
  let d=data()
  if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a);attachLocation(d.shops.find(x=>x.id===a.sid),a);attachResto(d.shops.find(x=>x.id===a.sid),a)}settleAll(d);mustStore(d)}
  else if(settleAll(d))store(d)
- return {...view(d,manager),demo:true,storageWarning:lastPersistError}
+ return {...view(d,manager),demo:true,rev:d.rev||0,storageWarning:lastPersistError}
 }
 export function client(auth,action){
  let d=data()
@@ -1187,11 +1278,11 @@ export function asShop(sid){
    if(o.resto.stage==='Terminée'){o.status='Livrée';o.delivery=o.resto.fulfillment==='livraison'?'Livrée':'Retirée';o.stage='Terminée';o.expires=null}
   }
   settleAll(d);mustStore(d)
-  return {...view({...d,shops:[s]},u),demo:true,storageWarning:lastPersistError}
+  return {...view({...d,shops:[s]},u),demo:true,rev:d.rev||0,storageWarning:lastPersistError}
  }
  if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a);attachLocation(s,a);attachResto(s,a)}settleAll(d);mustStore(d)}
  else if(settleAll(d))store(d)
- return {...view({...d,shops:[s]},u),demo:true,storageWarning:lastPersistError}
+ return {...view({...d,shops:[s]},u),demo:true,rev:d.rev||0,storageWarning:lastPersistError}
  }
 }
 
@@ -1204,7 +1295,9 @@ export const percent=(sid,code)=>discount(data(),sid,code)
 export const superadminUser={userId:'demo_platform',email:'superadmin@demo.invalid'}
 export function asSuperadmin(){
  return a=>{
-  const d=data()
+  // Sans action : lecture partagée, aucun clonage des boutiques.
+  // La vue plateforme ne projette que des métadonnées plafonnées.
+  const d=data(!a)
   if(a){
    const u={...superadminUser}
    // Sauvegarde/restauration de démonstration : comme la route
@@ -1231,7 +1324,7 @@ export function asSuperadmin(){
    }
    mustStore(d)
   }
-  return {...view(d,superadminUser),demo:true,superadminDemo:true,
-   storageWarning:lastPersistError}
+  return {...view(d,{...superadminUser,includeCopySnap:true}),demo:true,superadminDemo:true,
+   rev:d.rev||0,storageWarning:lastPersistError}
  }
 }

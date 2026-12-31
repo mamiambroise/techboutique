@@ -106,14 +106,59 @@ function entry(d,s,t){const expiry=dateStr(s.expiry)
  available:open(s,t),shopType:str(s.shopType,'autre')||'autre',lastActivity:dateStr(s.lastActivity),demoInvite:invite}}
 const projectRequest=x=>({id:str(x.id),name:str(x.name),town:str(x.town),plan:str(x.plan),period:str(x.period),
  email:str(x.email),status:str(x.status,'En attente'),date:dateStr(x.date),reason:str(x.reason),proof:str(x.proof),detail:str(x.detail)})
+// Listes de la vue plateforme plafonnées : avec des milliers
+// d'éléments accumulés, rendre toutes les cartes plantait le
+// navigateur (écran blanc). Les éléments à traiter passent d'abord,
+// puis les plus récents ; les totaux exacts voyagent à part pour
+// que le tableau de bord reste juste.
+const VIEW_CAP=300
+function capList(list,priority,cap=VIEW_CAP){
+ if(!Array.isArray(list)||list.length<=cap)return list||[]
+ const first=[],rest=[]
+ for(const x of list)(priority&&priority(x)?first:rest).push(x)
+ return [...first,...rest].slice(0,cap)
+}
 export function officeView(d,u){
  const o=setup(d),t=today(d),perms=rights(d,u),can=i=>perms.includes(i),boss=root(d,u)
  const directory=d.shops.map(s=>entry(d,s,t)),fin=can(6)||can(7)
- let r={user:email(u),root:true,principal:boss,job:boss?'Superadmin':staff(d,u).job,shops:[],perms,today:t,profile:o.profiles.find(p=>p.email===email(u)),plans:o.offers.filter(x=>x.active).map(x=>x.name),
+ const allRequests=(Array.isArray(d.requests)?d.requests:[]).filter(x=>x&&typeof x==='object')
+ // Totaux exacts en une passe, avant plafonnement des listes.
+ const totals={requestsWaiting:0,requestsIncomplete:0,paymentsWaiting:0,
+  ticketsOpen:0,ticketsUrgent:0,adsWaiting:0,billsOverdue:0,billsOverdueAmount:0,
+  unpaidCount:0,unpaidAmount:0,revenueMonth:0,revenueYear:0,revenueTotal:0,
+  listSizes:{requests:allRequests.length,bills:o.bills.length,payments:o.payments.length,
+   tickets:o.tickets.length,ads:o.ads.length,audit:o.audit.length,history:o.history.length,
+   notes:o.notes.length,promos:o.promos.length,copies:o.copies.length,team:o.team.length}}
+ for(const x of allRequests){if(x.status==='En attente')totals.requestsWaiting++
+  else if(x.status==='À compléter')totals.requestsIncomplete++}
+ for(const x of o.payments){if(x.status==='En attente')totals.paymentsWaiting++
+  if(x.status==='Validé'){const amt=num(x.amount);totals.revenueTotal+=amt
+   if(String(x.checked||'').startsWith(t.slice(0,4)))totals.revenueYear+=amt
+   if(String(x.checked||'').startsWith(t.slice(0,7)))totals.revenueMonth+=amt}}
+ for(const x of o.bills)if(x.status==='À payer'){totals.unpaidCount++;totals.unpaidAmount+=num(x.amount)
+  if(x.due&&x.due<t){totals.billsOverdue++;totals.billsOverdueAmount+=num(x.amount)}}
+ for(const x of o.tickets)if(['Ouvert','En cours'].includes(x.status)){totals.ticketsOpen++
+  if(x.priority==='Urgente')totals.ticketsUrgent++}
+ for(const x of o.ads)if(x.status==='En attente')totals.adsWaiting++
+ let r={user:email(u),root:true,principal:boss,job:boss?'Superadmin':staff(d,u).job,shops:[],perms,today:t,totals,profile:o.profiles.find(p=>p.email===email(u)),plans:o.offers.filter(x=>x.active).map(x=>x.name),
  directory:directory.map(x=>can(1)||can(3)?x:{...x,adminEmail:undefined,phone:undefined,address:undefined}),
  config:can(17)||fin?o.config:{name:o.config.name,logo:o.config.logo,lang:o.config.lang,zone:o.config.zone,currency:o.config.currency,remind:o.config.remind,version:o.config.version},
- requests:can(2)?(Array.isArray(d.requests)?d.requests:[]).filter(x=>x&&typeof x==='object').map(projectRequest):[],offers:can(4)||can(5)||fin||can(1)?o.offers:[]}
- for(const [key,allow] of Object.entries({team:can(13),releases:can(17),bills:fin,payments:fin,tickets:can(11),ads:can(8),promos:can(9)||fin,notes:can(10),history:can(5),audit:can(15),copies:can(16)}))r[key]=allow?o[key]:[]
+ requests:can(2)?capList(allRequests,x=>x.status==='En attente'||x.status==='À compléter').map(projectRequest):[],offers:can(4)||can(5)||fin||can(1)?o.offers:[]}
+ const capped={
+  team:capList(o.team,null,200),releases:capList(o.releases,null,100),
+  bills:capList(o.bills,x=>x.status==='À payer'),
+  payments:capList(o.payments,x=>x.status==='En attente'),
+  // Messages de ticket bornés dans la vue : la conversation complète
+  // reste dans les données, l'écran montre les derniers échanges.
+  tickets:capList(o.tickets,x=>['Ouvert','En cours'].includes(x.status))
+   .map(x=>x.messages.length>50?{...x,messages:x.messages.slice(-50),messagesTotal:x.messages.length}:x),
+  ads:capList(o.ads,x=>x.status==='En attente'),
+  promos:capList(o.promos,x=>x.active,200),notes:capList(o.notes,x=>x.active,200),
+  history:capList(o.history),audit:capList(o.audit),
+  // Contenu de sauvegarde jamais dans la vue réelle (poids et
+  // confidentialité) ; la simulation le garde pour le téléchargement.
+  copies:capList(o.copies,null,20).map(x=>u.includeCopySnap?x:{id:x.id,name:x.name,at:x.at,rev:x.rev})}
+ for(const [key,allow] of Object.entries({team:can(13),releases:can(17),bills:fin,payments:fin,tickets:can(11),ads:can(8),promos:can(9)||fin,notes:can(10),history:can(5),audit:can(15),copies:can(16)}))r[key]=allow?capped[key]:[]
  if(can(11))r.agents=o.team.filter(m=>m.active&&Array.isArray(m.rights)&&m.rights.includes(11)).map(x=>x.email)
  return r
 }

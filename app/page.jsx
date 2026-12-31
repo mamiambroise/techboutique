@@ -50,20 +50,26 @@ export default function App(){
  // recharger conserve l'entrée Superadmin.
  const watchdog=setTimeout(()=>setSlow(true),8000)
  const demoFail=e=>{clearTimeout(watchdog);setSlow(true);E('La simulation n’a pas pu s’ouvrir avec les anciennes données de ce navigateur. Réessayez, ou réinitialisez les essais pour repartir sur des données de démonstration propres. ('+e.message+')')}
+ // Ouverture progressive : laisser la page d'attente s'afficher et
+ // le chien de garde s'armer avant le chargement synchrone des
+ // anciennes données locales, au lieu d'un écran blanc figé.
+ const yieldPaint=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)))
  if(params.get('demo')==='superadmin'){
- import('./simulations.js').then(m=>{
+ yieldPaint().then(()=>import('./simulations.js')).then(async m=>{
  restart.current=m.reset
  demo.current=m.asSuperadmin()
+ await yieldPaint()
  const data=demo.current()
  clearTimeout(watchdog);setPage(labels[0]);D(data)
  }).catch(demoFail);return ()=>clearTimeout(watchdog)
  }
  if(params.get('demo')==='admin'){
- import('./simulations.js').then(m=>{
+ yieldPaint().then(()=>import('./simulations.js')).then(async m=>{
  restart.current=m.reset
  const code=params.get('boutique')
  if(!m.logins.some(x=>x[0]===code)){clearTimeout(watchdog);selectDemo(m.logins);return}
  demo.current=m.asShop(code)
+ await yieldPaint()
  const data=demo.current()
  clearTimeout(watchdog);S(code)
  setPage('Produits');D(data)
@@ -79,7 +85,7 @@ export default function App(){
  async function verify(){
  if(document.hidden)return
  try{
- if(db.demo){if(modal||busy||cart.length)return;const fresh=demo.current();const strip=x=>JSON.stringify({...x,rev:0,storageWarning:undefined});if(strip(fresh)!==strip(db))D(fresh);return}
+ if(db.demo){if(modal||busy||cart.length)return;const fresh=demo.current();if(fresh.rev!==db.rev||fresh.storageWarning!==db.storageWarning)D(fresh);return}
  let response=await fetch('/api/store?check=1'+(localStorage.getItem('tb.shop')?'&shop='+encodeURIComponent(localStorage.getItem('tb.shop')):''),{cache:'no-store'}),v=await response.json()
  if(stopped)return
  if(!modal&&!busy&&!cart.length&&response.ok&&!v.locked&&v.user===db.user&&v.rev!==undefined&&db.rev!==v.rev){await run();return}
@@ -119,7 +125,7 @@ export default function App(){
  function edit(p={}){E('');F({op:'product',product:p})}
  function ticket(m){if(m.type==='Vente'&&!m.flag)return form('Vente','',doc(s,m));form('Opération '+m.id.slice(0,8),m.flag&&admin?'resolve':'',<>{row(m.type,date(m.date)+' · '+(m.person||m.agent),money(m.total))}{m.lines?.map((x,i)=><div key={i}>{row(x.name,(x.qty??'?')+' × '+money(x.price),money(x.qty*x.price))}</div>)}{m.flag&&<p className="warning">{m.flag}</p>}{m.flag&&admin&&<>{fld('decision','Décision',m.type==='Incomplet'?[['0','Classer sans vente'],['1','Compléter la vente de câble']]:[['0','Conserver les 48 000 Ar'],['1','Recalculer à 62 500 Ar']])}{m.type==='Incomplet'&&<>{num('qty','Longueur en m','',false)}{num('price','Prix unitaire','',false)}</>}{txt('reason','Justification')}</>}{admin&&m.type==='Vente'&&m.lines.length===1&&m.lines[0].cost==null&&action('Préciser le coût','cost',num('cost','Coût unitaire historique en Ar'),{id:m.id},'ghost')}<p>{m.reason}</p></>,{id:m.id})}
  function recent(a){return list(a,m=>row(m.lines?.map(x=>x.name).join(', ')||m.person||m.type,date(m.date)+' · '+(m.flag||m.pay||m.type),money(m.total),link('Détail',()=>ticket(m))))}
- const search=<div className="search"><Search size={18}/><input placeholder="Rechercher…" value={query} onChange={e=>Q(e.target.value)}/></div>,match=x=>JSON.stringify(x).toLowerCase().includes(query.toLowerCase())
+ const search=<div className="search"><Search size={18}/><input placeholder="Rechercher…" value={query} onChange={e=>Q(e.target.value)}/></div>,match=x=>{const q=query.trim().toLowerCase();if(!q)return true;const hit=v=>(typeof v==='string'||typeof v==='number')&&String(v).toLowerCase().includes(q);return Object.values(x||{}).some(v=>hit(v)||(Array.isArray(v)&&v.slice(0,20).some(y=>hit(y)||hit(y?.name)||hit(y?.title))))}
  const picker=<input className="month" type="month" value={cur} onChange={e=>T(e.target.value)}/>
  function home(){
  let days=Array.from({length:new Date(+cur.slice(0,4),+cur.slice(5),0).getDate()},(_,i)=>sum(ms.filter(x=>+x.date.slice(8)===i+1),m=>m.total))

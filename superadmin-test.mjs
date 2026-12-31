@@ -289,4 +289,83 @@ assert.ok(page.includes('watchdog')&&page.includes('Réinitialiser les essais'),
  'chien de garde ouverture simulation')
 assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impossible')
 
+// --- Gros volume d'anciennes données accumulées et dupliquées ---
+// Reproduit le navigateur d'essai : commandes et messages répétés
+// 5 fois, notifications dupliquées, milliers de demandes, factures,
+// paiements, tickets et journal. L'ouverture Superadmin doit rester
+// rapide, les listes de la vue plafonnées, les totaux exacts et les
+// produits TEST préservés. (Troisième passe : les deux précédentes
+// n'ont pas suffi dans le vrai navigateur, écran blanc persistant.)
+{
+ const big=makeData()
+ const kanto=big.shops.find(sh=>sh.id==='numerique')
+ for(let n=8;n<=11;n++)kanto.products.push({id:'user-test-'+n,name:'Produit TEST '+n,sku:'NUM-0'+n,
+  kind:'Numérique',cat:'Test',price:1000,qty:1,visible:true,options:{},
+  digital:{template:'fichier',contents:[{id:'c'+n,type:'file',title:'F',name:'test.pdf',visibility:'apres',version:1}],
+   delivery:'automatique',access:{preset:'vie'}}})
+ for(const s of big.shops){
+  const base=s.orders[0]||{id:'o',user:'demo_client',email:'mialy@demo.invalid',date:'2026-12-30',
+   lines:[{pid:s.products[0]?.id,name:'Caméra',qty:2,price:100000}],total:200000,paid:200000,status:'Livrée',payments:[]}
+  for(let i=0;i<800;i++){const o=structuredClone(base);o.id='ord-'+s.id+'-'+i;s.orders.push(o)}
+  for(let r=0;r<5;r++)for(let i=0;i<200;i++){const o=structuredClone(base);o.id='dup-'+s.id+'-'+i;s.orders.push(o)}
+  s.biz.inbox=s.biz.inbox||[]
+  for(let i=0;i<800;i++)s.biz.inbox.push({id:'msg-'+s.id+'-'+i,user:'demo_client',email:'mialy@demo.invalid',
+   from:'Boutique',kind:'Proposition',at:new Date().toISOString(),msg:'Bonjour Mialy, voici les deux caméras demandées.',qty:2})
+  for(let r=0;r<5;r++)for(let i=0;i<200;i++)s.biz.inbox.push({id:'msgdup-'+s.id+'-'+i,user:'demo_client',
+   email:'mialy@demo.invalid',from:'Boutique',kind:'Proposition',at:new Date().toISOString(),
+   msg:'Bonjour Mialy, voici les deux caméras demandées.',qty:2})
+ }
+ for(let i=0;i<800;i++)big.requests.push({id:'req-'+i,user:'u'+i,email:'d'+i+'@demo.invalid',
+  name:'Boutique essai '+i,town:'Fianarantsoa',plan:'Starter',period:'Mensuel',
+  status:i%3?'Acceptée':'En attente',date:'2026-12-30',detail:'x'.repeat(150)})
+ for(let i=0;i<2000;i++)big.office.audit.push({id:'aud-'+i,op:'verify',email:'superadmin@demo.invalid',
+  at:new Date().toISOString(),target:'TB-'+i,reason:'essai'})
+ for(let i=0;i<500;i++){
+  big.office.bills.push({id:'bill-'+i,sid:'mode',shop:'Mode boutique',no:'TB-X-'+i,plan:'Starter',
+   period:'Mensuel',amount:15000,base:15000,status:i%2?'Payée':'À payer',date:'2026-12-01',due:'2020-01-08'})
+  big.office.payments.push({id:'pay-'+i,sid:'mode',bill:'bill-'+i,no:'TB-X-'+i,amount:15000,channel:'MVola',
+   ref:'REF-'+i,status:i%2?'Validé':'En attente',date:'2026-12-02',checked:'2026-12-02'})
+  big.office.tickets.push({id:'tick-'+i,sid:'mode',title:'Ticket essai '+i,kind:'Assistance',status:'Ouvert',
+   priority:'Normale',agent:'',messages:Array.from({length:60},(_,j)=>({at:new Date().toISOString(),
+    text:'message '+j,side:'Boutique'}))})
+ }
+ for(let r=0;r<5;r++)for(let i=0;i<100;i++)big.office.notes.push({id:'note-'+i,
+  title:'Votre boutique est en ligne',start:'2026-01-01',end:'2027-12-31',kind:'Information',
+  text:'Bienvenue',targets:[],active:true})
+ const t0=performance.now()
+ repairSimData(big)
+ const bv=view(big,root)
+ const bdash=dashboard(bv),bqueue=todoQueue(bv)
+ const elapsed=performance.now()-t0
+ assert.ok(elapsed<3000,'ouverture Superadmin gros volume trop lente : '+Math.round(elapsed)+' ms')
+ // Déduplication : commandes et messages répétés 5 fois réduits.
+ for(const s of big.shops){
+  const ids=s.orders.map(o=>o.id)
+  assert.equal(new Set(ids).size,ids.length,'commandes dupliquées restantes : '+s.id)
+  const mids=s.biz.inbox.map(m=>m.id)
+  assert.equal(new Set(mids).size,mids.length,'messages dupliqués restants : '+s.id)
+ }
+ assert.ok(big.office.notes.filter(n=>n.title==='Votre boutique est en ligne').length<=1,
+  'notifications dupliquées restantes')
+ assert.ok(big.office.audit.length<=1200,'journal plateforme borné')
+ // Listes de la vue plafonnées, totaux exacts malgré le plafond.
+ for(const key of ['requests','bills','payments','tickets','audit'])
+  assert.ok(bv[key].length<=300,'vue plafonnée : '+key+' = '+bv[key].length)
+ assert.ok(bv.tickets.every(x=>x.messages.length<=50),'messages de ticket bornés dans la vue')
+ assert.equal(bdash.requests,bv.totals.requestsWaiting)
+ assert.ok(bdash.requests>250,'total demandes exact malgré plafond : '+bdash.requests)
+ assert.ok(bdash.ticketsOpen>=500,'total tickets exact : '+bdash.ticketsOpen)
+ assert.ok(bdash.paymentsWaiting>=250,'total paiements exact : '+bdash.paymentsWaiting)
+ assert.ok(bqueue.length>50,'file complète calculée, rendu plafonné côté Console')
+ // Produits TEST préservés, aucun interne dans la vue.
+ for(let n=8;n<=11;n++)assert.ok(kanto.products.some(pr=>pr.sku==='NUM-0'+n),'NUM-0'+n+' préservé')
+ assert.deepEqual(bv.shops,[])
+ assert.ok(!JSON.stringify(bv).includes('Produit TEST'),'produit TEST invisible du Superadmin')
+ // Recherche bornée et rapide.
+ assert.ok(searchPlatform(bv,'ticket').length<=30,'recherche plafonnée')
+ // Sauvegardes : contenu absent de la vue réelle.
+ big.office.copies.push({id:'copy-1',name:'Sauvegarde',at:new Date().toISOString(),rev:1,snap:{v:4,shops:[]}})
+ assert.ok(!('snap' in view(big,root).copies[0]),'contenu de sauvegarde hors vue réelle')
+}
+
 console.log('OK • Superadmin A-Z : vue sans interne, tableau de bord, file À traiter, création guidée, demandes, cycle de vie, forfaits/factures/paiements, publicités, promotions, notifications, tickets, personnel, journal, sauvegardes, recherche, persistance et migration')

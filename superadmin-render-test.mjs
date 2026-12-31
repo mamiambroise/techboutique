@@ -129,6 +129,36 @@ check('Notices annonce dédupliquée',()=>{
  const html=renderToString(<Notices db={db} s={null}/>)
  if(html.split('Votre boutique est en ligne').length!==2)throw Error('annonce encore en double')
 })
+// Gros volume accumulé : le tableau de bord ne doit pas rendre des
+// milliers de cartes (cause mesurée de l'écran blanc navigateur).
+check('gros volume tableau de bord plafonné',()=>{
+ const data=makeData()
+ for(let i=0;i<500;i++){
+  data.requests.push({id:'req-'+i,user:'u'+i,email:'d'+i+'@demo.invalid',name:'Boutique essai '+i,
+   town:'Fianarantsoa',plan:'Starter',period:'Mensuel',status:'En attente',date:'2026-12-30',detail:'x'.repeat(150)})
+  data.office.bills.push({id:'bill-'+i,sid:'mode',shop:'Mode boutique',no:'TB-X-'+i,plan:'Starter',
+   period:'Mensuel',amount:15000,base:15000,status:'À payer',date:'2026-12-01',due:'2020-01-08'})
+  data.office.payments.push({id:'pay-'+i,sid:'mode',bill:'bill-'+i,no:'TB-X-'+i,amount:15000,channel:'MVola',
+   ref:'REF-'+i,status:'En attente',date:'2026-12-02',checked:'2026-12-02'})
+  data.office.tickets.push({id:'tick-'+i,sid:'mode',title:'Ticket essai '+i,kind:'Assistance',status:'Ouvert',
+   priority:'Urgente',agent:'',messages:Array.from({length:60},(_,j)=>({at:new Date().toISOString(),
+    text:'message '+j,side:'Boutique'}))})
+  data.office.audit.push({id:'aud-'+i,op:'verify',email:'superadmin@demo.invalid',
+   at:new Date().toISOString(),target:'TB-'+i,reason:'essai'})
+ }
+ repairSimData(data)
+ const v={...view(data,root),demo:true}
+ const t0=Date.now()
+ const html=renderToString(<Console db={v} active="Tableau de bord" api={api}/>)
+ const elapsed=Date.now()-t0
+ if(elapsed>3000)throw Error('rendu tableau de bord trop lent : '+elapsed+' ms')
+ if(html.length>200000)throw Error('rendu tableau de bord non plafonné : '+html.length+' octets')
+ if(!html.includes('éléments les plus urgents affichés'))throw Error('mention de plafonnement absente')
+ for(const tab of ['Demandes','Assistance','Journal des activités']){
+  const h=renderToString(<Console db={v} active={tab} api={api}/>)
+  if(h.length>300000)throw Error('rendu non plafonné : '+tab+' '+h.length+' octets')
+ }
+})
 console.log(JSON.stringify(results))
 `
 
@@ -149,5 +179,10 @@ const marche=readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
 assert.ok(page.includes('<ConsoleBoundary'),'frontière d’erreur branchée dans page.jsx')
 assert.ok(page.includes('Ouvrir le Superadmin (simulation)'),'repli racine citant le Superadmin')
 assert.ok(marche.includes('recentShown'),'fil client sans produit répété entre sections')
+const consoleSrc=readFileSync(new URL('./app/Console.jsx',import.meta.url),'utf8')
+assert.ok(consoleSrc.includes('queue.slice(0,50)'),'file À traiter plafonnée au rendu')
+assert.ok(consoleSrc.includes('RENDER_CAP'),'tableaux Console plafonnés au rendu')
+assert.ok(page.includes('yieldPaint'),'ouverture progressive avant chargement des anciennes données')
+assert.ok(page.includes('fresh.rev!==db.rev'),'vérification périodique par révision, sans sérialisation géante')
 
 console.log('OK • Superadmin rendu React : '+results.length+' rendus (19 rubriques × anciennes données v9 partielles/corrompues et migrations), produits TEST NUM-008 à NUM-011 préservés, frontière d’erreur claire, annonce dédupliquée')

@@ -138,6 +138,8 @@ export function dashboard(v){
  const unpaid=objs(v.bills).filter(x=>x.status==='À payer')
  const paid=objs(v.payments).filter(x=>x.status==='Validé')
  const sum=a=>a.reduce((n,x)=>n+(Number(x.amount)||0),0)
+ // Totaux exacts fournis par la vue plafonnée, sinon calcul direct.
+ const tot=v.totals&&typeof v.totals==='object'?v.totals:null
  return {
   total:stores.length,
   active:stores.filter(x=>shopStatus(x,t)==='Active'||shopStatus(x,t)==='Essai').length,
@@ -145,18 +147,18 @@ export function dashboard(v){
   archived:stores.filter(x=>x.archived).length,
   grace:stores.filter(x=>shopStatus(x,t)==='Délai de grâce').length,
   expired:stores.filter(x=>shopStatus(x,t)==='Expirée').length,
-  requests:objs(v.requests).filter(x=>x.status==='En attente').length,
-  requestsIncomplete:objs(v.requests).filter(x=>x.status==='À compléter').length,
+  requests:tot?tot.requestsWaiting:objs(v.requests).filter(x=>x.status==='En attente').length,
+  requestsIncomplete:tot?tot.requestsIncomplete:objs(v.requests).filter(x=>x.status==='À compléter').length,
   renewals7:soon,renewals7Count:soon.length,
-  paymentsWaiting:objs(v.payments).filter(x=>x.status==='En attente').length,
-  ticketsOpen:objs(v.tickets).filter(x=>['Ouvert','En cours'].includes(x.status)).length,
-  ticketsUrgent:objs(v.tickets).filter(x=>['Ouvert','En cours'].includes(x.status)&&x.priority==='Urgente').length,
-  adsWaiting:objs(v.ads).filter(x=>x.status==='En attente').length,
-  billsOverdue:overdue.length,billsOverdueAmount:sum(overdue),
-  unpaidCount:unpaid.length,unpaidAmount:sum(unpaid),
-  revenueMonth:sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,7)))),
-  revenueYear:sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,4)))),
-  revenueTotal:sum(paid),
+  paymentsWaiting:tot?tot.paymentsWaiting:objs(v.payments).filter(x=>x.status==='En attente').length,
+  ticketsOpen:tot?tot.ticketsOpen:objs(v.tickets).filter(x=>['Ouvert','En cours'].includes(x.status)).length,
+  ticketsUrgent:tot?tot.ticketsUrgent:objs(v.tickets).filter(x=>['Ouvert','En cours'].includes(x.status)&&x.priority==='Urgente').length,
+  adsWaiting:tot?tot.adsWaiting:objs(v.ads).filter(x=>x.status==='En attente').length,
+  billsOverdue:tot?tot.billsOverdue:overdue.length,billsOverdueAmount:tot?tot.billsOverdueAmount:sum(overdue),
+  unpaidCount:tot?tot.unpaidCount:unpaid.length,unpaidAmount:tot?tot.unpaidAmount:sum(unpaid),
+  revenueMonth:tot?tot.revenueMonth:sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,7)))),
+  revenueYear:tot?tot.revenueYear:sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,4)))),
+  revenueTotal:tot?tot.revenueTotal:sum(paid),
   byType:SHOP_TYPES.map(([code,label])=>[code,label,stores.filter(x=>(x.shopType||'autre')===code).length])
    .filter(([, ,n])=>n>0),
   byPlan:[...new Set(stores.map(x=>x.plan))].map(p=>[p,stores.filter(x=>x.plan===p).length]),
@@ -170,7 +172,7 @@ export function dashboard(v){
 // File unique « À traiter », triée par urgence décroissante.
 // Chaque élément sait vers quelle rubrique il mène.
 export function todoQueue(v){
- const t=dat(v.today)||'2000-01-01',name=id=>objs(v.directory).find(x=>x.id===id)?.name||'Plateforme'
+ const t=dat(v.today)||'2000-01-01',names=new Map(objs(v.directory).map(x=>[x.id,x.name])),name=id=>names.get(id)||'Plateforme'
  const items=[]
  for(const x of objs(v.tickets))if(['Ouvert','En cours'].includes(x.status))
   items.push({kind:'ticket',id:x.id,urgency:x.priority==='Urgente'?100:x.priority==='Haute'?80:50,
@@ -214,14 +216,19 @@ export function searchPlatform(v,q){
   if(x.adminEmail&&hit(x.adminEmail))
    out.push({kind:'Admin boutique',title:x.adminEmail,detail:x.name,nav:'Administrateurs',query:x.name})
  }
+ if(out.length>=30)return out.slice(0,30)
  for(const x of objs(v.requests))if(hit(x.name,x.email,x.town))
   out.push({kind:'Demande',title:x.name,detail:x.status+' · '+x.town,nav:'Demandes',query:x.name})
+ if(out.length>=30)return out.slice(0,30)
  for(const x of objs(v.tickets))if(hit(x.title,x.kind,x.priority))
   out.push({kind:'Ticket',title:x.title,detail:String(x.status||'')+' · priorité '+String(x.priority||'Normale').toLowerCase(),nav:'Assistance',query:x.title})
+ if(out.length>=30)return out.slice(0,30)
  for(const x of objs(v.ads))if(hit(x.title,x.place))
   out.push({kind:'Publicité',title:x.title,detail:x.status+' · '+x.place,nav:'Publicités',query:x.title})
+ if(out.length>=30)return out.slice(0,30)
  for(const x of objs(v.bills))if(hit(x.no,x.shop))
   out.push({kind:'Facture',title:x.no,detail:x.shop+' · '+x.status,nav:'Facturation',query:x.no})
+ if(out.length>=30)return out.slice(0,30)
  for(const x of objs(v.team))if(hit(x.email,x.job))
   out.push({kind:'Personnel plateforme',title:x.email,detail:x.job,nav:'Personnel',query:x.email})
  return out.slice(0,30)
