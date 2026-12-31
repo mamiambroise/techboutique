@@ -338,7 +338,7 @@ import {reset,asShop,client} from './app/simulations.js'
  // Mes fichiers (titre produit, fichier une seule fois), carte Admin.
  const {readFileSync}=await import('node:fs')
  const marche=readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
- assert.ok(marche.includes("return qtyLimit9(p)===1?'<div"),'panier : test quantité parenthésé')
+ assert.ok(marche.includes("return p.location&&rentCart[k]?'<div")&&marche.includes(":qtyLimit9(p)===1?'<div"),'panier : test quantité parenthésé')
  assert.ok(marche.includes("esc(p.name)+(p.mode&&p.variant"),'panier : nom du produit et variante affichés')
  assert.ok(marche.includes('1 exemplaire · produit numérique'),'panier : quantité figée à 1')
  assert.ok(marche.includes('o.lines.filter(l=>!pids.size||pids.has(l.pid))'),'Mes fichiers : titre = produit acheté')

@@ -8,13 +8,14 @@ import {market,buyerAction} from './api/market/model.js'
 import {grantContents,publicDigital,licenceStock,formatFromContents,displayCategory} from './digital-studio.js'
 import {publicMode,modePlaceholder,colorHex,sizeLabel} from './mode-studio.js'
 import {publicTechzone,techPlaceholder,buildActivations,orderNeedsTechzone,renewSubscription} from './techzone-studio.js'
+import {publicLocation,rentPlaceholder,rentQuote,rentAvailability,cancelQuote,addDays as rentAddDays} from './location-studio.js'
 const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
 const customer={userId:'demo_client',email:'mialy@demo.invalid'}
 const key='tb.shops.v9'
 // Version du catalogue/parcours de simulation. À incrémenter quand le
 // catalogue démo change : les anciennes données locales sont migrées
 // (voir migrateData) au lieu de masquer les corrections.
-export const SIM_VERSION=5
+export const SIM_VERSION=6
 const templates=[
  ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
  ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
@@ -49,15 +50,86 @@ export function makeData(){
  add('Atelier de création numérique','Ticket','Ateliers',35000,25,{event:'Atelier interactif',place:'En ligne',date:plus(t,21)},{unit:'billet'})
  }
  if(sid==='location'){
- const rent=(name,cat,rate,price,deposit,qty,more)=>add(name,'Location',cat,price,qty,{resource:cat,rate,deposit,place:town,...more},{unit:rate.toLowerCase()})
- rent('Vidéoprojecteur HD','Vidéoprojecteur','Jour',65000,150000,4,{lumens:3600,resolution:'1920 × 1080',accessories:'Câble HDMI, housse et télécommande'})
- rent('4×4 tout-terrain','Véhicule','Jour',220000,500000,2,{seats:7,driver:'Avec chauffeur',km:'100 km par jour',conditions:'Carburant à la charge du client'})
- rent('Minibus de cérémonie','Véhicule','Jour',300000,600000,1,{seats:15,driver:'Avec chauffeur',km:'150 km'})
- rent('Salle Ravinala','Salle','Événement',750000,250000,1,{capacity:150,furniture:'Tables, chaises et espace traiteur',conditions:'De 8 h à 20 h'})
- rent('Salle de réunion','Salle','Heure',45000,50000,1,{capacity:25,furniture:'Écran et tableau blanc'})
- rent('Arche de mariage','Décoration','Événement',120000,80000,3,{theme:'Ivoire et vert',items:'Arche, fleurs et voilages',setup:'Inclus'})
- rent('Décoration de table','Décoration','Événement',35000,15000,20,{theme:'Doré',items:'Chemin de table, vase et bougies',setup:'En option'})
+ // Tous les prix location sont de démonstration (demoPrice) et étiquetés
+ // simulation côté client : Mpividy n'a pas donné de tarifs réels.
+ const loc=(name,template,cat,price,unit,qty,z)=>{
+  const id=add(name,'Location',cat,price,qty,
+   {resource:{vehicule:'Véhicule',materiel:'Vidéoprojecteur',salle:'Salle',decoration:'Décoration'}[template],
+    rate:unit==='heure'?'Heure':unit==='événement'?'Événement':'Jour',
+    deposit:z.depositWaived?0:z.deposit,place:town,
+    conditions:z.conditions||'Caution et état des lieux à la remise.',
+    ...(template==='vehicule'?{seats:+String(z.specs?.[0]?.[1]||'5').replace(/\D/g,'')||5,driver:'Au choix'}:{}),
+    ...(template==='materiel'?{lumens:3600,resolution:'1920 × 1080'}:{}),
+    ...(template==='salle'?{capacity:+String(z.specs?.[0]?.[1]||'50').replace(/\D/g,'')||50}:{}),
+    ...(template==='decoration'?{theme:'Ivoire et vert',items:'Lot de décoration',setup:'Inclus'}:{})},
+   {unit})
+  const prod=s.products.find(x=>x.id===id)
+  prod.location={template,description:z.description||'',photos:[rentPlaceholder(name)],demoPrice:true,
+   specs:z.specs||[],rateUnit:unit,priceDay:unit==='jour'?price:(z.priceDay||0),
+   priceHour:unit==='heure'?price:(z.priceHour||0),priceEvent:unit==='événement'?price:0,
+   discountDays:z.discountDays||0,discountPct:z.discountPct||0,
+   deposit:z.depositWaived?0:z.deposit,depositWaived:!!z.depositWaived,
+   depositTerms:z.depositTerms||'Caution remboursable à la restitution, après état des lieux.',
+   acomptePct:z.acomptePct??30,deliveryFee:z.deliveryFee||0,
+   deliveryZone:z.deliveryZone||town+' et environs',lateFee:z.lateFee||0,
+   cancelDays:z.cancelDays??3,cancelRefundPct:z.cancelRefundPct??100,
+   qty,blocks:z.blocks||[],leadDays:z.leadDays??1,minDuration:z.minDuration||1,
+   maxDuration:z.maxDuration||30,
+   requirements:{idDoc:true,licence:template==='vehicule',contract:true,etatLieux:true},
+   conditions:z.conditions||''}
+  return id
+ }
+ const citadine=loc('Voiture citadine','vehicule','Véhicules',80000,'jour',2,{deposit:300000,acomptePct:30,lateFee:20000,discountDays:5,discountPct:10,deliveryFee:10000,
+  description:'Citadine économique pour vos déplacements en ville et aux alentours. Prix de démonstration en simulation.',
+  specs:[['Places assises','5'],['Carburant','Essence'],['Boîte de vitesses','Manuelle'],['Climatisation','Oui'],['Chauffeur','Au choix'],['Kilométrage inclus','100 km par jour']],
+  conditions:'Carburant à la charge du client, retour avec le même niveau. Permis de conduire et pièce d’identité requis.'})
+ const minibus=loc('Minibus 15 places','vehicule','Véhicules',250000,'jour',1,{deposit:600000,acomptePct:40,lateFee:50000,deliveryFee:20000,
+  description:'Minibus de cérémonie et de groupe, avec chauffeur. Prix de démonstration en simulation.',
+  specs:[['Places assises','15'],['Carburant','Diesel'],['Boîte de vitesses','Manuelle'],['Climatisation','Oui'],['Chauffeur','Avec chauffeur'],['Kilométrage inclus','150 km par jour']],
+  conditions:'Chauffeur inclus, carburant à la charge du client. Réservation au moins 2 jours avant.',
+  leadDays:2,blocks:[{start:plus(t,14),end:plus(t,16),reason:'Maintenance'}]})
+ const quatre=loc('4×4 tout-terrain','vehicule','Véhicules',220000,'jour',2,{deposit:500000,acomptePct:30,lateFee:40000,discountDays:7,discountPct:15,deliveryFee:20000,
+  description:'4×4 pour les pistes et les longs trajets, avec chauffeur. Prix de démonstration en simulation.',
+  specs:[['Places assises','7'],['Carburant','Diesel'],['Boîte de vitesses','Manuelle'],['Climatisation','Oui'],['Chauffeur','Avec chauffeur'],['Kilométrage inclus','100 km par jour']],
+  conditions:'Carburant à la charge du client. Permis et pièce d’identité requis sans chauffeur.'})
+ const projo=loc('Vidéoprojecteur HD','materiel','Matériel événementiel',65000,'jour',4,{deposit:150000,acomptePct:30,priceHour:15000,lateFee:15000,deliveryFee:5000,
+  description:'Vidéoprojecteur HD pour formations, cultes et soirées. Prix de démonstration en simulation.',
+  specs:[['Puissance / luminosité','3 600 lumens'],['Résolution / qualité','1920 × 1080'],['Accessoires fournis','Câble HDMI, housse et télécommande'],['Alimentation','Secteur 220 V']],
+  conditions:'Écran non inclus, disponible en option via la messagerie.'})
+ const sono=loc('Sono complète','materiel','Son et lumière',120000,'jour',2,{deposit:250000,acomptePct:40,lateFee:30000,deliveryFee:15000,
+  description:'Sono complète pour mariage et événement : enceintes, table de mixage, micros. Prix de démonstration en simulation.',
+  specs:[['Puissance / luminosité','2 × 500 W'],['Résolution / qualité','Son stéréo'],['Accessoires fournis','2 micros sans fil, câbles, pieds'],['Alimentation','Secteur 220 V']],
+  conditions:'Installation et réglage par le technicien recommandés.'})
+ const salle=loc('Salle Ravinala','salle','Salles',750000,'événement',1,{deposit:250000,acomptePct:50,cancelDays:7,lateFee:50000,deliveryFee:0,
+  description:'Salle de réception pour mariage et grande fête. Prix de démonstration en simulation.',
+  specs:[['Capacité (personnes)','150'],['Équipements inclus','Tables, chaises et espace traiteur'],['Horaires d’accès','De 8 h à 20 h'],['Parking','20 véhicules']],
+  conditions:'Nettoyage à la charge du client ou en option. Caution restituée après état des lieux.'})
+ const reunion=loc('Salle de réunion','salle','Salles',45000,'heure',1,{deposit:50000,acomptePct:50,lateFee:10000,minDuration:2,maxDuration:12,
+  description:'Salle de réunion équipée, à l’heure. Prix de démonstration en simulation.',
+  specs:[['Capacité (personnes)','25'],['Équipements inclus','Écran et tableau blanc'],['Horaires d’accès','De 7 h à 19 h'],['Parking','5 véhicules']],
+  conditions:'Minimum 2 heures. Café en option via la messagerie.'})
+ const deco=loc('Pack décoration mariage','decoration','Packs événement',350000,'événement',2,{deposit:100000,acomptePct:40,cancelDays:7,deliveryFee:20000,
+  description:'Pack décoration mariage complet : arche, fleurs, voilages et centres de table. Prix de démonstration en simulation.',
+  specs:[['Composition du lot','Arche, fleurs, voilages, 15 centres de table'],['Thème','Ivoire et vert'],['Montage','Inclus'],['Quantité par lot','Pour 150 invités']],
+  conditions:'Montage et démontage inclus le jour de l’événement.'})
+ const mobilier=loc('Tables et chaises (lot)','decoration','Mobilier événementiel',60000,'jour',10,{deposit:50000,acomptePct:30,lateFee:10000,deliveryFee:15000,
+  description:'Lot de tables et chaises pour vos événements. Prix de démonstration en simulation.',
+  specs:[['Composition du lot','5 tables et 50 chaises'],['Thème','Blanc'],['Montage','En option'],['Quantité par lot','50 places assises']],
+  conditions:'Livraison et reprise selon la zone.'})
  add('Visite de la salle','Réservation','Rendez-vous',0,6,{place:'Salle Ravinala',slot:plus(t,7)+'T10:00',minutes:30,down:0},{unit:'place'})
+ // Réservations de démonstration déjà confirmées : dates indisponibles
+ // visibles au calendrier du client.
+ b.rentals=[
+  {id:'rent-demo-minibus',pid:minibus,name:'Minibus 15 places',order:null,user:'other_demo',person:'Fara Démo',
+   start:plus(t,5),end:plus(t,7),qty:1,status:'Confirmée',total:750000,deposit:600000,acompte:300000,paid:750000,
+   cancelDays:3,cancelRefundPct:100,lateFee:50000,created:t},
+  {id:'rent-demo-salle',pid:salle,name:'Salle Ravinala',order:null,user:'other_demo',person:'Fara Démo',
+   start:plus(t,12),end:plus(t,12),qty:1,status:'Confirmée',total:750000,deposit:250000,acompte:375000,paid:750000,
+   cancelDays:7,cancelRefundPct:100,lateFee:50000,created:t},
+  {id:'rent-demo-projo',pid:projo,name:'Vidéoprojecteur HD',order:null,user:'other_demo',person:'Fara Démo',
+   start:plus(t,3),end:plus(t,4),qty:4,status:'Confirmée',total:520000,deposit:600000,acompte:156000,paid:520000,
+   cancelDays:3,cancelRefundPct:100,lateFee:15000,created:t}
+ ]
  }
  if(sid==='mode'){
  const modeAdd=(name,template,audience,cat,material,price,sizes,colors,stockFn,desc)=>{
@@ -190,6 +262,49 @@ function attachTechzone(s,a){
  const prod=a.id?s.products.find(x=>x.id===a.id):s.products.find(x=>x.name===a.name)
  if(prod)prod.techzone=structuredClone(a.techzone)
 }
+function attachLocation(s,a){
+ if(!a?.location)return
+ const prod=a.id?s.products.find(x=>x.id===a.id):s.products.find(x=>x.name===a.name)
+ if(prod)prod.location=structuredClone(a.location)
+}
+// Réservations Mada Location (simulation) : créées dès la commande,
+// « En attente de confirmation » tant que le paiement intégral n'est
+// pas confirmé par la boutique (un acompte ou une preuve ne bloque
+// pas définitivement les dates), « Confirmée » après paiement
+// intégral. Idempotent.
+function settleLocation(d){
+ for(const s of d.shops){
+  const b=ensure(s);b.rentals??=[]
+  for(const o of s.orders){
+   const lines=(o.lines||[]).filter(l=>s.products.find(p=>p.id===l.pid)?.location)
+   if(!lines.length)continue
+   const paidFull=o.total===0||o.paid>=o.total
+   for(const l of lines){
+    const prod=s.products.find(p=>p.id===l.pid),z=prod.location
+    const id='rent-'+o.id+'-'+l.pid
+    let r=b.rentals.find(x=>x.id===id)
+    const booking=(o.bookings||[]).find(x=>x.pid===l.pid)
+    if(!r){
+     r={id,pid:l.pid,name:prod.name,order:o.id,user:o.user,person:o.user===customer.userId?'Mialy Démo':'Fara Démo',
+      start:booking?.start||today(d),end:booking?.end||booking?.start||today(d),
+      qty:l.qty,status:'En attente de confirmation',
+      total:Math.round(l.qty*l.price),deposit:z.depositWaived?0:(z.deposit||0)*l.qty,
+      acompte:Math.round(Math.round(l.qty*l.price)*(z.acomptePct??30)/100),
+      paid:0,cancelDays:z.cancelDays??3,cancelRefundPct:z.cancelRefundPct??100,
+      lateFee:z.lateFee||0,requirements:structuredClone(z.requirements||{}),
+      depositTerms:z.depositTerms||'',created:today(d)}
+     b.rentals.unshift(r)
+    }
+    r.paid=lines.length===1?o.paid:Math.min(r.total,Math.round(o.paid*(r.total/Math.max(1,o.total))))
+    if(o.refunded||o.status==='Annulée'){if(r.status!=='Annulée')r.status='Annulée'}
+    else if(r.status!=='Annulée')r.status=paidFull?'Confirmée':'En attente de confirmation'
+   }
+  }
+ }
+}
+function rentalBookings(s,pid,exceptId){
+ return (ensure(s).rentals||[]).filter(r=>r.pid===pid&&r.id!==exceptId)
+}
 // Activation TECHZONE (simulation) : abonnement actif et installation à
 // planifier uniquement après paiement intégral confirmé. Un acompte
 // partiel ou une simple preuve client ne créent rien. Idempotent.
@@ -217,7 +332,7 @@ function settleTechzone(d){
    b.installs.unshift({id:crypto.randomUUID(),date:today(d),agent:'',sale:null,
     name:'Mialy Démo',pid:cable?.id||inst.pid,included:inst.via?10:0,
     scheduled:today(d),note:'Installation '+(inst.free?'gratuite (pack) ':'')+'à planifier : créneau choisi par le client (simulation).',
-    status:'Étude',order:o.id,installId:inst.id})
+    status:'À planifier',order:o.id,installId:inst.id})
   }
   o.techzoneSettled=true
   b.inbox??=[]
@@ -264,6 +379,7 @@ function enrichClient(d,payload){
   }
   if(prod?.mode){item.mode=publicMode(prod);item.stock=prod.qty;item.name=prod.series||item.name}
   if(prod?.techzone)item.techzone=publicTechzone(prod,s)
+  if(prod?.location)item.location=publicLocation(prod,s)
  }
  for(const o of payload.orders){
   const s=d.shops.find(x=>x.id===o.sid),real=s?.orders.find(x=>x.id===o.id)
@@ -273,6 +389,11 @@ function enrichClient(d,payload){
    if(real.techzoneSubs?.length)o.techzoneSubs=structuredClone(real.techzoneSubs)
    if(real.techzoneInstalls?.length)o.techzoneInstalls=structuredClone(real.techzoneInstalls)
    o.techzonePending=orderNeedsTechzone(real,s.products)&&!real.techzoneSettled
+  }
+  if(real){
+   const rentals=(ensure(s).rentals||[]).filter(r=>r.order===real.id)
+   if(rentals.length)o.locationRentals=structuredClone(rentals)
+   o.locationPending=rentals.some(r=>r.status==='En attente de confirmation')
   }
  }
  return payload
@@ -294,7 +415,7 @@ function extractOrders(d){
  const shops={}
  for(const s of d.shops){const b=ensure(s)
   shops[s.id]={orders:s.orders||[],subscriptions:b.subscriptions||[],
-   installs:b.installs||[],inbox:b.inbox||[]}}
+   installs:b.installs||[],inbox:b.inbox||[],rentals:b.rentals||[]}}
  return {v:1,rev:d.rev||0,simVersion:d.simVersion||SIM_VERSION,shops,
   buyers:d.buyers||[],requests:d.requests||[],seen:d.seen||[]}
 }
@@ -307,7 +428,7 @@ function applyOrders(d,payload){
  if(!payload)return d
  return mergeOrdersInto(d,{shops:Object.entries(payload.shops).map(([id,v])=>({
   id,orders:v.orders||[],biz:{subscriptions:v.subscriptions||[],
-  installs:v.installs||[],inbox:v.inbox||[]}})),
+  installs:v.installs||[],inbox:v.inbox||[],rentals:v.rentals||[]}})),
   buyers:payload.buyers,requests:payload.requests,seen:payload.seen})
 }
 function stripCatalog(d){
@@ -321,9 +442,9 @@ function stripCatalog(d){
   budget-=x.length;return true}
  for(const s of copy.shops){
   s.orders=[]
-  const b=ensure(s);b.subscriptions=[];b.installs=[];b.inbox=[]
+  const b=ensure(s);b.subscriptions=[];b.installs=[];b.inbox=[];b.rentals=[]
   for(const p of s.products){
-   for(const z of [p.mode,p.techzone])if(z?.photos){
+   for(const z of [p.mode,p.techzone,p.location])if(z?.photos){
     const k=s.id+'~'+(p.series||p.name)
     if(p.mode&&seenSeries.has(k))z.photos=[]
     else{z.photos=z.photos.filter(keepPhoto);if(p.mode)seenSeries.add(k)}}
@@ -344,6 +465,7 @@ function restorePruned(d){
     p.mode.photos=bySeries.has(p.series)?[...bySeries.get(p.series)]
      :[modePlaceholder(p.series||p.name,colorHex(p.mode.colors?.[0]))]
    if(p.techzone&&!p.techzone.photos?.length)p.techzone.photos=[techPlaceholder(p.name)]
+   if(p.location&&!p.location.photos?.length)p.location.photos=[rentPlaceholder(p.name)]
   }
  }
  return d
@@ -365,14 +487,16 @@ function mergeOrdersInto(d,other){
     if(a[0]>b[0]||(a[0]===b[0]&&(a[1]>b[1]||(a[1]===b[1]&&a[2]>b[2]))))
      Object.assign(cur,structuredClone(o))}}
   const b=ensure(shop),bo=shopOther.biz||{}
-  for(const field of ['subscriptions','installs','inbox']){
+  for(const field of ['subscriptions','installs','inbox','rentals']){
    b[field]??=[]
    for(const item of bo[field]||[]){
     const keyOf=x=>x.id||x.subId||x.installId
     const cur=b[field].find(x=>keyOf(x)===keyOf(item)||
      (item.subId&&x.subId===item.subId)||(item.installId&&x.installId===item.installId))
     if(!cur)b[field].push(structuredClone(item))
-    else if(String(item.end||item.scheduled||'')>String(cur.end||cur.scheduled||''))
+    else if(String(item.end||item.scheduled||'')>String(cur.end||cur.scheduled||'')||
+     (field==='rentals'&&((item.paid||0)>(cur.paid||0)||
+      ['Confirmée','Annulée'].includes(item.status)&&cur.status==='En attente de confirmation')))
      Object.assign(cur,structuredClone(item))}}
  }
  for(const field of ['buyers','requests']){
@@ -396,7 +520,7 @@ function tryWrite(k,value){
 function freeSpace(){
  try{for(const k of Object.keys(localStorage))
   if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.')||
-     k.startsWith('tb.techDraft.')||k.startsWith('tb.pending.')||
+     k.startsWith('tb.techDraft.')||k.startsWith('tb.rentDraft.')||k.startsWith('tb.pending.')||
      k==='tb.demoBag9'||(k.startsWith('tb.shops.')&&k!==key))
    localStorage.removeItem(k)}catch{}
 }
@@ -425,7 +549,7 @@ function store(d){
    if(!tryWrite(key,catalogJson)){
     const minimal=stripCatalog(d)
     for(const s of minimal.shops)for(const p of s.products){
-     if(p.mode)p.mode.photos=[];if(p.techzone)p.techzone.photos=[]
+     if(p.mode)p.mode.photos=[];if(p.techzone)p.techzone.photos=[];if(p.location)p.location.photos=[]
      if(p.digital){p.digital.coverImage='';if(p.digital.excerpt)p.digital.excerpt.image=''}}
     tryWrite(key,JSON.stringify(minimal))}}
  }
@@ -439,7 +563,7 @@ function mustStore(d){if(!store(d))throw Error(STORAGE_FULL)}
 // hors catalogue démo). Commandes et panier d'essai repartent à neuf.
 const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales','Sac','T-shirt','Costume','Emballage cadeau',
  'Créer sa première boutique','Tableau de suivi','Photographie sur mobile','Licence Studio','Bibliothèque de modèles','Atelier de création','Guide pour entreprendre',
- 'Vidéoprojecteur','4×4','Minibus','Salle','Arche de mariage','Décoration de table','Visite de la salle',
+ 'Vidéoprojecteur','4×4','Minibus','Salle','Arche de mariage','Décoration de table','Visite de la salle','Voiture citadine','Sono complète','Pack décoration mariage','Tables et chaises',
  'Capteur KuWFi','Routeur Tenda','Câble réseau','Caméra','Point d’accès','Switch réseau','Internet illimité','Installation réseau','Kit Internet','Pack Connectivité','Recharge de','Diagnostic réseau',
  // Ancien catalogue TECHZONE vu dans un navigateur ayant des données
  // d'une itération intermédiaire (même version, jamais migrées) :
@@ -468,9 +592,9 @@ export function migrateData(old){
    const match=shopFresh.products.find(x=>x.name===prod.name)||
     (prod.sku&&shopFresh.products.find(x=>x.sku===prod.sku&&!prod.digital))
    if(match)idMap.set(prod.id,match.id)
-   const created=!!(prod.digital||prod.mode||prod.techzone)
+   const created=!!(prod.digital||prod.mode||prod.techzone||prod.location)
    const seedSku=SEED_SKU.test(prod.sku||'')&&!prod.digital
-   const userSku=/^(TZ|REF)-/.test(prod.sku||'')
+   const userSku=/^(TZ|REF|RENT)-/.test(prod.sku||'')
    const oldSeed=OLD_SEED_PREFIXES.some(pre=>prod.name===pre||prod.name.startsWith(pre+' ')||prod.name.startsWith(pre+' ·'))
    // Ancien catalogue démo écarté même avec objet techzone/mode,
    // sauf produit créé par l'utilisateur (SKU TZ-/REF-) : celui-ci
@@ -503,7 +627,7 @@ export function migrateData(old){
   })
   for(const o of seedOrders)if(!shopFresh.orders.some(x=>x.id===o.id))shopFresh.orders.push(o)
   const b=ensure(shopFresh),bo=shopOld.biz||{}
-  for(const field of ['subscriptions','installs','inbox']){
+  for(const field of ['subscriptions','installs','inbox','rentals']){
    if(Array.isArray(bo[field])&&bo[field].length)
     b[field]=structuredClone(bo[field]).map(x=>x.pid?{...x,pid:remap(x.pid)}:x)
   }
@@ -559,21 +683,49 @@ export function reset(){
  mustStore(makeData())
 }
 function settleAll(d){
- const before=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled]),ensure(s).subscriptions?.length,ensure(s).installs?.length]))
- settleDigital(d);settleTechzone(d)
- const after=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled]),ensure(s).subscriptions?.length,ensure(s).installs?.length]))
+ const before=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled,o.paid,o.status]),ensure(s).subscriptions?.length,ensure(s).installs?.length,(ensure(s).rentals||[]).map(r=>[r.id,r.status,r.end])]))
+ settleDigital(d);settleTechzone(d);settleLocation(d)
+ const after=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled,o.paid,o.status]),ensure(s).subscriptions?.length,ensure(s).installs?.length,(ensure(s).rentals||[]).map(r=>[r.id,r.status,r.end])]))
  return before!==after
 }
 export function admin(a){
  let d=data()
- if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a)}settleAll(d);mustStore(d)}
+ if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a);attachLocation(d.shops.find(x=>x.id===a.sid),a)}settleAll(d);mustStore(d)}
  else if(settleAll(d))store(d)
  return {...view(d,manager),demo:true,storageWarning:lastPersistError}
 }
 export function client(auth,action){
  let d=data()
  if(action){
- if((action.op==='demoRenew'||action.op==='demoInstallSlot')&&auth){
+ if((action.op==='demoCancelRental'||action.op==='demoExtendRental')&&auth){
+ settleAll(d)
+ const s=d.shops.find(x=>x.id===action.sid),o=s?.orders.find(x=>x.id===action.id&&x.user===customer.userId)
+ if(!o||o.refunded)throw Error('Commande introuvable')
+ const b=ensure(s),r=(b.rentals||[]).find(x=>x.id===action.rentalId&&x.order===o.id)
+ if(!r||r.status==='Annulée')throw Error('Réservation introuvable')
+ if(action.op==='demoCancelRental'){
+  const q=cancelQuote({...r,paid:o.paid},today(d))
+  r.status='Annulée';r.cancelledAt=today(d);r.refund=q.refund;r.refundPct=q.refundPct
+  const mine=(b.rentals||[]).filter(x=>x.order===o.id)
+  if(mine.every(x=>x.status==='Annulée')){
+   o.status='Annulée';o.reason='Réservation annulée en simulation'+(q.refund?' · remboursement simulé de '+q.refund.toLocaleString('fr-FR')+' Ar ('+q.refundPct+' %)':' · aucun remboursement selon les conditions')
+   o.hold={}
+  }
+ }else{
+  const prod=s.products.find(x=>x.id===r.pid)
+  if(!prod?.location)throw Error('Bien à louer introuvable')
+  const newEnd=rentAddDays(r.end,1)
+  const avail=rentAvailability(prod.location,rentalBookings(s,r.pid,r.id),
+   {start:newEnd,end:newEnd,qty:r.qty})
+  if(!avail.ok)throw Error('Prolongation impossible : le lendemain est déjà réservé ou bloqué.')
+  const extra=(prod.location.rateUnit==='heure'?prod.location.priceHour:prod.location.priceDay||prod.price)*r.qty
+  r.end=newEnd;r.total+=extra;r.extended=(r.extended||0)+1;r.paid=(r.paid||0)+extra
+  o.total+=extra;o.subtotal=(o.subtotal||o.total)+extra;o.paid=(o.paid||0)+extra
+  o.payments.push({id:crypto.randomUUID(),amount:extra,method:'Simulation — prolongation',
+   status:'Validé',date:new Date(Date.now()+10800000).toISOString().slice(0,10),reference:'SIM-PROLONGATION',proof:null,note:'Prolongation location simulée, aucun transfert réel.'})
+  const booking=(o.bookings||[]).find(x=>x.pid===r.pid);if(booking)booking.end=newEnd
+ }
+ }else if((action.op==='demoRenew'||action.op==='demoInstallSlot')&&auth){
  // Simulation uniquement : renouvellement et choix de créneau d'installation.
  settleAll(d)
  const s=d.shops.find(x=>x.id===action.sid),o=s?.orders.find(x=>x.id===action.id&&x.user===customer.userId)
@@ -584,14 +736,14 @@ export function client(auth,action){
   if(i<0)throw Error('Abonnement introuvable')
   o.techzoneSubs[i]=renewSubscription(o.techzoneSubs[i],today(d))
   const rec=(b.subscriptions||[]).find(x=>x.subId===action.subId)
-  if(rec){rec.start=o.techzoneSubs[i].start;rec.end=o.techzoneSubs[i].end;rec.status=o.techzoneSubs[i].status==='Actif'?'Actif':rec.status}
+  if(rec){rec.history=structuredClone(o.techzoneSubs[i].history||[]);rec.start=o.techzoneSubs[i].start;rec.end=o.techzoneSubs[i].end;rec.status=o.techzoneSubs[i].status==='Actif'?'Actif':rec.status}
  }else{
   const inst=(o.techzoneInstalls||[]).find(x=>x.id===action.installId)
   if(!inst)throw Error('Installation introuvable')
   if(!/^20\d\d-\d\d-\d\dT\d\d:\d\d$/.test(action.slot||''))throw Error('Créneau invalide')
   inst.slot=action.slot;inst.status='Planifiée (simulation)'
   const rec=(b.installs||[]).find(x=>x.installId===action.installId)
-  if(rec){rec.scheduled=action.slot.slice(0,10);rec.note='Créneau choisi par le client : '+action.slot.replace('T',' à ')+' (simulation).'}
+  if(rec){rec.scheduled=action.slot.slice(0,10);rec.status='Planifiée';rec.note='Créneau choisi par le client : '+action.slot.replace('T',' à ')+' (simulation).'}
  }
  }else if((action.op==='demoPartial'||action.op==='demoPay')&&auth){
  // Simulation uniquement : on joue déclaration client + vérification boutique,
@@ -599,6 +751,16 @@ export function client(auth,action){
  const s=d.shops.find(x=>x.id===action.sid),o=s.orders.find(x=>x.id===action.id&&x.user===customer.userId)
  if(!o||o.status!=='En attente'||o.total<=o.paid)throw Error('Commande non payable')
  const b=ensure(s)
+ if(action.op==='demoPay'){
+  // Double réservation impossible : avant de confirmer par le paiement
+  // intégral, les dates doivent encore être libres pour l'exemplaire.
+  settleLocation(d)
+  for(const r of (b.rentals||[]).filter(x=>x.order===o.id&&x.status!=='Annulée')){
+   const prod=s.products.find(x=>x.id===r.pid)
+   if(prod?.location&&!rentAvailability(prod.location,rentalBookings(s,r.pid,r.id),r).ok)
+    throw Error('Dates déjà réservées pour '+r.name+' : choisissez d’autres dates ou contactez la boutique.')
+  }
+ }
  // Compte pris dans l'instantané de la commande (o.accounts) : la
  // déclaration de preuve refuse tout compte absent de cet instantané
  // (« Accès refusé pour cette boutique »). Repli boutique ajouté à
@@ -618,6 +780,37 @@ export function client(auth,action){
   buyerAction(d,customer,{op:'proof',sid:s.id,id:o.id,ref:'SIM'+crypto.randomUUID(),amount,date:today(d)+'T10:00',method:account.id,token:crypto.randomUUID()})
   verify(o.payments.at(-1).id,amount)
  }
+ }else if(action.op==='order'&&auth&&Array.isArray(action.rentals)&&action.rentals.length){
+ // Commande location (simulation) : dates choisies au calendrier,
+ // devis exact (dégressif, livraison, caution séparée) et contrôle
+ // anti-double-réservation avant création.
+ const before=new Set(d.shops.flatMap(x=>x.orders.map(o=>o.id)))
+ const quotes=new Map()
+ for(const sel of action.rentals){
+  const s=d.shops.find(x=>x.id===sel.sid),prod=s?.products.find(x=>x.id===sel.pid)
+  if(!prod?.location)throw Error('Bien à louer introuvable')
+  const avail=rentAvailability(prod.location,rentalBookings(s,sel.pid),sel)
+  if(!avail.ok)throw Error('Dates indisponibles pour '+prod.name+' : '+(avail.reason||'choisissez d’autres dates'))
+  quotes.set(sel.sid+'~'+sel.pid,{sel,quote:rentQuote(prod.location,sel)})
+ }
+ buyerAction(d,customer,{...action,rentals:undefined,checkout:(action.checkout||[]).map(c=>({...c,expected:undefined})),token:crypto.randomUUID()})
+ for(const s of d.shops)for(const o of s.orders){
+  if(before.has(o.id)||o.user!==customer.userId)continue
+  let delta=0
+  for(const l of o.lines){
+   const found=quotes.get(s.id+'~'+l.pid);if(!found)continue
+   const {sel,quote}=found
+   const lineTotal=quote.subtotal-quote.discount
+   delta+=lineTotal-Math.round(l.qty*l.price)+quote.deliveryFee
+   o.shipping=(o.shipping||0)+quote.deliveryFee
+   l.price=Math.round(lineTotal/l.qty);l.periods=quote.duration
+   l.name=l.name.replace(/·.*$/,'· '+quote.duration+' × 1 '+quote.unit)
+   o.bookings=(o.bookings||[]).filter(x=>x.pid!==l.pid)
+   o.bookings.push({name:s.products.find(x=>x.id===l.pid).name,start:sel.start,end:sel.end,
+    deposit:quote.deposit,qty:l.qty,pid:l.pid,acompte:quote.acompte})
+  }
+  if(delta){o.subtotal=(o.subtotal||o.total)+delta;o.total+=delta}
+ }
  }else buyerAction(d,auth?customer:null,{...action,token:crypto.randomUUID()})
  settleAll(d)
  mustStore(d)
@@ -632,7 +825,7 @@ export function asShop(sid){
  if(!templates.some(x=>x[0]===sid))throw Error('Compte inconnu')
  return a=>{
  const d=data(),s=d.shops.find(x=>x.id===sid),u={...manager,email:sid+'@demo.invalid',storeScope:sid}
- if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a)}settleAll(d);mustStore(d)}
+ if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a);attachLocation(s,a)}settleAll(d);mustStore(d)}
  else if(settleAll(d))store(d)
  return {...view({...d,shops:[s]},u),demo:true,storageWarning:lastPersistError}
  }

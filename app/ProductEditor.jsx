@@ -5,6 +5,7 @@ import {kinds,fields,defaults,units,track,attributes,parseOptions} from './api/s
 import DigitalStudio from './DigitalStudio.jsx'
 import ModeStudio from './ModeStudio.jsx'
 import TechStudio from './TechStudio.jsx'
+import LocationStudio from './LocationStudio.jsx'
 const pics={Physique:Package,Numérique:FileDown,Service:Wrench,Pack:Boxes,Abonnement:Wifi,Variantes:Shirt,Location:Car,Personnalisable:Palette,'Sur commande':Clock,Recharge:Smartphone,Réservation:CalendarDays,Ticket}
 const steps=['Produit','Détails','Prix et stock','Publication']
 const money=n=>Number(n).toLocaleString('fr-FR')+' Ar'
@@ -45,6 +46,7 @@ export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,e
  const [studio,setStudio]=useState(!!demo&&!p.id&&initialKind==='Numérique')
  const [modeStudio,setModeStudio]=useState(!!demo&&s.id==='mode'&&(!p.id||p.mode))
  const [techStudio,setTechStudio]=useState(!!demo&&s.id==='techzone'&&(!p.id||p.techzone))
+ const [rentStudio,setRentStudio]=useState(!!demo&&s.id==='location'&&(!p.id||p.location))
  const [v,set]=useState(()=>({name:'',cat:'',unit:modeUnit[initialKind]||'pièce',sku:createSku(s),qty:0,price:'',kind:initialKind,...p,...(p.unknown?{qty:''}:{}),options:{...defaults(initialKind),...(p.id&&p.kind==='Numérique'?{quota:'Stock de licences'}:{}),...p.options},parts:p.parts||[]}))
  const [rows,setRows]=useState([]),[sizes,sizesTo]=useState(''),[colors,colorsTo]=useState('')
  const k=v.kind,o=v.options,matrix=k==='Variantes'&&!p.id,watched=track(v)
@@ -108,6 +110,7 @@ export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,e
  onSave(payload)
  }catch(e){setWarn(e.message)}
  }
+ if(demo&&rentStudio)return <LocationStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setRentStudio(false):undefined}/>
  if(demo&&techStudio)return <TechStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setTechStudio(false):undefined}/>
  if(demo&&modeStudio)return <ModeStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setModeStudio(false):undefined}/>
  if(demo&&(studio||p.kind==='Numérique'))return <DigitalStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setStudio(false):undefined}/>

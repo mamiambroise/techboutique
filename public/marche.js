@@ -196,13 +196,13 @@ function demoData(client){return SimShop.client(client)}
 function hydrate(x){
  d=x;ready=true
  const list=d.catalog.map(key)
- cart={};periods={};fav=[]
+ cart={};periods={};fav=[];rentCart={}
  const restore=o=>{
  if(!o)return
  for(let k of list)if(Number.isInteger(o.cart?.[k])&&o.cart[k]>0&&o.cart[k]<=999){cart[k]=o.cart[k];if(Number.isInteger(o.periods?.[k])&&o.periods[k]>=1&&o.periods[k]<=365)periods[k]=o.periods[k]}
  if(Array.isArray(o.fav))fav=[...new Set([...fav,...o.fav.filter(k=>list.includes(k))])]
  }
- if(demo){const bag=read('demoBag9',{});if(bag&&bag.v===2)restore(bag)}
+ if(demo){const bag=read('demoBag9',{});if(bag&&bag.v===2){restore(bag);if(bag.rentCart)for(const k of list)if(bag.rentCart[k])rentCart[k]=bag.rentCart[k]}}
  else if(!d.client)restore(read('guest',{}))
  if(d.client)restore({fav:d.profile.favorites})
  if(!demo&&!apk)try{
@@ -216,7 +216,7 @@ function hydrate(x){
  persist()
 }
 function persist(){
- if(demo)save('demoBag9',{v:2,cart,fav,periods})
+ if(demo)save('demoBag9',{v:2,cart,fav,periods,rentCart})
  else if(!d.client)save('guest',{cart,fav,periods})
  else try{sessionStorage.setItem('bag.'+d.email,JSON.stringify({cart,periods}))}catch{}
 }
@@ -272,6 +272,7 @@ function artFor(p){
  if(!saving&&p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage)){const tone=coverTone9(p);return '<img loading="lazy" alt="Couverture de '+esc(p.name)+'" class="artwork fit8 cover9" style="background:'+tone+'" src="'+esc(p.digital.coverImage)+'">'}
  if(p.mode?.photos?.[0]&&/^data:image\//.test(p.mode.photos[0]))return '<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.mode.photos[0])+'">'
  if(p.techzone?.photos?.[0]&&/^data:image\//.test(p.techzone.photos[0]))return '<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.techzone.photos[0])+'">'
+ if(p.location?.photos?.[0]&&/^data:image\//.test(p.location.photos[0]))return '<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.location.photos[0])+'">'
  if(visual9(p))return visual9(p)
  if(!saving&&p.photos?.length)return '<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(p.photos[0])+'">'
  const n=p.name.toLowerCase(),i=/vidéoprojecteur/.test(n)?'Projector':/minibus|4×4/.test(n)?'Car':/salle/.test(n)?'Building2':/arche|décoration/.test(n)?'Flower2':/baskets/.test(n)?'Footprints':/polo|t-shirt|costume/.test(n)?'Shirt':p.kind==='Numérique'?'FileDown':p.kind==='Ticket'?'Ticket':p.kind==='Recharge'?'Smartphone':/caméra|camera/.test(n)?'Camera':/routeur|router/.test(n)?'Router':/écouteur|casque/.test(n)?'Headphones':/portable|ordinateur/.test(n)?'Laptop':/forfait|internet/.test(n)?'Wifi':/installation/.test(n)?'Wrench':/kit/.test(n)?'Boxes':/téléphone/.test(n)?'Smartphone':'Package'
@@ -279,7 +280,7 @@ function artFor(p){
  return '<div class="artwork" style="--tone:'+tone+'">'+icon(i)+'</div>'
 }
 const favBtn=p=>btn('heart',icon('Heart'),'fav '+(fav.includes(key(p))?'on':''),key(p),fav.includes(key(p))?'Retirer des favoris':'Ajouter aux favoris')
-function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+(p.techzone?.demoPrice?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Prix de démonstration</span></div>':'')+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
+function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+((p.techzone?.demoPrice||p.location?.demoPrice)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Prix de démonstration</span></div>':'')+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
 const countShown9=a=>{const seen=new Set();let n=0;for(const p of a){if(p.mode){const k=p.sid+'~'+p.series;if(seen.has(k))continue;seen.add(k)}n++}return n}
 const product=k=>d.catalog.find(x=>key(x)===k)
 function features(p){
@@ -327,6 +328,110 @@ function excerptReader9(){
  body+btn('closeExcerpt','Fermer l’extrait','primary')+'</div></div>'
 }
 let modeSel={series:'',size:'',color:''}
+let rentSel={},rentCart={}
+const rentToday9=()=>new Date(Date.now()+10800000).toISOString().slice(0,10)
+const rentAdd9=(x,n)=>new Date(Date.parse(x+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
+const rentDays9=(a,b)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000)
+function rentQuote9(p,sel){
+ const z=p.location,q=Math.max(1,sel.qty||1)
+ let duration=1,unit=z.rateUnit,base=0
+ if(unit==='heure'){duration=Math.max(1,sel.hours||2);base=z.priceHour*duration}
+ else if(unit==='événement'){duration=1;base=z.priceEvent||z.priceDay}
+ else{duration=Math.max(1,rentDays9(sel.start,sel.end)+1)
+  if(sel.hours>0&&z.priceHour>0&&duration===1){unit='heure';duration=Math.max(1,sel.hours);base=z.priceHour*duration}
+  else base=z.priceDay*duration}
+ const subtotal=base*q
+ const discount=(unit==='jour'&&z.discountDays>0&&duration>=z.discountDays&&z.discountPct>0)?Math.round(subtotal*Math.min(90,z.discountPct)/100):0
+ const deliveryFee=sel.delivery?z.deliveryFee:0
+ const total=subtotal-discount+deliveryFee
+ const deposit=z.depositWaived?0:z.deposit*q
+ const acompte=Math.round(total*(z.acomptePct??30)/100)
+ return {duration,unit,qty:q,subtotal,discount,deliveryFee,total,deposit,acompte,reste:total-acompte}
+}
+function rentTaken9(p,start,end){
+ let n=0
+ for(const b of p.location.bookings||[])if(b.start<=end&&start<=b.end)n+=b.qty||1
+ return n
+}
+const rentBlocked9=(p,start,end)=>(p.location.blocks||[]).some(b=>b.start<=end&&start<=b.end)
+function rentAvail9(p,sel){
+ if(!sel.start||!sel.end||sel.end<sel.start)return {ok:false,reason:'Choisissez des dates valides.'}
+ if(sel.start<rentAdd9(rentToday9(),p.location.leadDays||0))return {ok:false,reason:'Réservation au moins '+(p.location.leadDays||0)+' jour(s) à l’avance.'}
+ if(rentBlocked9(p,sel.start,sel.end))return {ok:false,reason:'Période bloquée par la boutique (maintenance ou indisponible).'}
+ const free=Math.max(0,p.location.qty-rentTaken9(p,sel.start,sel.end))
+ return {ok:free>=(sel.qty||1),free,reason:free>0?'':'Tous les exemplaires sont déjà réservés sur ces dates.'}
+}
+function rentSelFor9(p){
+ const k=key(p)
+ if(!rentSel[k]){
+  const start=rentAdd9(rentToday9(),Math.max(1,p.location.leadDays||1))
+  rentSel[k]={start,end:p.location.rateUnit==='événement'?start:rentAdd9(start,1),hours:p.location.rateUnit==='heure'?4:0,qty:1,delivery:false}
+ }
+ return rentSel[k]
+}
+function locationDetail9(p){
+ if(!p.location)return ''
+ const z=p.location,sel=rentSelFor9(p),quote=rentQuote9(p,sel),avail=rentAvail9(p,sel)
+ const prop=(k,v)=>v?'<div class="between prop"><small>'+esc(k)+'</small><b>'+esc(v)+'</b></div>':''
+ const req=[z.requirements?.idDoc?'Pièce d’identité requise':'',z.requirements?.licence?'Permis de conduire requis':'',z.requirements?.contract?'Contrat de location à signer':'',z.requirements?.etatLieux?'État des lieux au départ et au retour':''].filter(Boolean)
+ let cal='<div class="chips" aria-label="Calendrier de disponibilité (28 prochains jours)">'
+ for(let i=0;i<28;i++){
+  const day=rentAdd9(rentToday9(),i)
+  const out=rentBlocked9(p,day,day)||rentTaken9(p,day,day)>=z.qty
+  const inSel=day>=sel.start&&day<=sel.end
+  cal+='<span class="chip modeChip9 '+(inSel?'on':'')+(out?' modeOut9':'')+'" '+(out?'aria-label="'+dateFr9(day)+' indisponible"':'')+'>'+day.slice(8)+'/'+day.slice(5,7)+(out?' · complet':'')+'</span>'
+ }
+ cal+='</div>'
+ return '<div class="box stack rentBox9"><h2>Location — choisissez vos dates</h2>'+
+ (z.description?'<p>'+esc(z.description)+'</p>':'')+
+ (z.demoPrice?'<p><small>Prix de démonstration (simulation) : ce prix n’est pas un tarif réel Mada Location.</small></p>':'')+
+ (z.specs||[]).map(([k,v])=>prop(k,v)).join('')+
+ prop('Tarif',(z.priceDay?currency(z.priceDay)+' / jour':'')+(z.priceDay&&z.priceHour?' · ':'')+(z.priceHour?currency(z.priceHour)+' / heure':'')+(z.priceEvent?currency(z.priceEvent)+' / événement':'')+(z.discountDays&&z.discountPct?' · -'+z.discountPct+' % dès '+z.discountDays+' jours':''))+
+ prop('Caution',z.depositWaived?'Sans caution':currency(z.deposit)+' remboursable par exemplaire, séparée du prix')+
+ (z.depositTerms&&!z.depositWaived?'<p><small>'+esc(z.depositTerms)+'</small></p>':'')+
+ prop('Acompte de réservation',(z.acomptePct??30)+' % à payer pour demander la réservation')+
+ prop('Annulation','Jusqu’à '+z.cancelDays+' jour(s) avant : remboursement '+z.cancelRefundPct+' % de l’acompte')+
+ (z.lateFee?prop('Retard',currency(z.lateFee)+' par jour/heure de retard'):'')+
+ (req.length?'<p><small>'+esc(req.join(' · '))+'</small></p>':'')+
+ (z.conditions?'<p><small>'+esc(z.conditions)+'</small></p>':'')+
+ '<h3>Disponibilité</h3>'+cal+
+ '<div class="duo"><label>Début<input type="date" data-rent="start" value="'+esc(sel.start)+'"></label>'+
+ '<label>Fin<input type="date" data-rent="end" value="'+esc(sel.end)+'"></label>'+
+ (z.priceHour?'<label>Heures (location horaire le même jour, 0 = journée)<input type="number" min="0" max="24" data-rent="hours" value="'+sel.hours+'"></label>':'')+
+ '<label>Exemplaires<input type="number" min="1" max="'+z.qty+'" data-rent="qty" value="'+sel.qty+'"></label></div>'+
+ (z.deliveryFee?'<label class="check8"><input type="checkbox" data-rent="delivery" '+(sel.delivery?'checked':'')+'>Livraison / installation ('+currency(z.deliveryFee)+' · '+esc(z.deliveryZone)+')</label>':'')+
+ '<div class="between"><span>Durée</span><b>'+quote.duration+' '+esc(quote.unit)+(quote.duration>1?'s':'')+' × '+quote.qty+' exemplaire(s)</b></div>'+
+ (quote.discount?'<div class="between"><span>Remise dégressive</span><b>-'+currency(quote.discount)+'</b></div>':'')+
+ (quote.deliveryFee?'<div class="between"><span>Livraison / installation</span><b>'+currency(quote.deliveryFee)+'</b></div>':'')+
+ '<div class="between"><span>Total location</span><b class="big">'+currency(quote.total)+'</b></div>'+
+ '<div class="between"><span>Acompte à payer maintenant ('+(z.acomptePct??30)+' %)</span><b>'+currency(quote.acompte)+'</b></div>'+
+ '<div class="between"><span>Reste à régler</span><b>'+currency(quote.reste)+'</b></div>'+
+ (quote.deposit?'<div class="between"><span>Caution à la remise (séparée, remboursable)</span><b>'+currency(quote.deposit)+'</b></div>':'')+
+ (avail.ok?'<p><small>Dates disponibles. L’acompte met la réservation en attente ; elle n’est confirmée et les dates bloquées qu’après paiement intégral vérifié par la boutique. Une preuve de paiement ne confirme pas la réservation.</small></p>'
+  :'<p class="warning">'+esc(avail.reason)+'</p>')+
+ (avail.ok&&p.inStock?btn('rentAdd',icon('ShoppingCart')+' Réserver ces dates','primary',key(p)):'')+
+ '</div>'
+}
+function rentals9(){
+ if(!d.client)return invite()
+ const items=[]
+ for(const o of d.orders)for(const r of o.locationRentals||[])items.push({o,r})
+ if(!items.length)return emptyBox('Car','Mes locations','Vos réservations de véhicules, matériel, salles et décoration apparaîtront ici.',demo?btn('shop','Découvrir Mada Location','primary','location'):browse())
+ return items.sort((a,b)=>a.r.start.localeCompare(b.r.start)).map(({o,r})=>{
+  const due=o.total-(o.paid||0)
+  return '<section class="box stack"><small>'+esc(o.shop)+' · Commande N° '+code(o.id)+'</small>'+
+  '<div class="success9">'+icon('CircleCheck')+esc(r.status)+'</div><h2>'+esc(r.name)+'</h2>'+
+  '<p>Du <b>'+dateFr9(r.start)+'</b> au <b>'+dateFr9(r.end)+'</b> · '+r.qty+' exemplaire(s)'+(r.extended?' · prolongée '+r.extended+' fois':'')+'</p>'+
+  '<p>Total '+currency(r.total)+' · acompte prévu '+currency(r.acompte)+(due>0?' · reste à régler sur la commande '+currency(due):' · payé intégralement')+'</p>'+
+  (r.deposit?'<p>Caution séparée à la remise : <b>'+currency(r.deposit)+'</b> (remboursable après état des lieux)</p>':'<p>Sans caution.</p>')+
+  (r.status==='En attente de confirmation'?'<p><small>En attente de confirmation : les dates ne sont bloquées définitivement qu’après paiement intégral vérifié par la boutique. Un acompte partiel ou une preuve ne confirme pas la réservation.</small></p>':'')+
+  (r.status==='Confirmée'?'<p><small>Réservation confirmée, dates bloquées. Pensez à la caution et aux pièces demandées à la remise'+(r.requirements?.licence?', permis de conduire inclus':'')+'.</small></p>':'')+
+  (r.status==='Annulée'?'<p><small>Annulée'+(r.refund?' · remboursement simulé '+currency(r.refund)+' ('+r.refundPct+' %)':' · aucun remboursement selon les conditions')+'</small></p>':'')+
+  (demo&&r.status!=='Annulée'?'<div class="row flow">'+btn('demoExtendRental','Prolonger d’un jour (simulation)','alt',o.id+'~'+r.id)+btn('demoCancelRental','Annuler la réservation (simulation)','danger',o.id+'~'+r.id)+'</div>':'')+
+  btn('orders','Voir la commande','text')+'</section>'
+ }).join('')
+}
+
 const modeComplete9=p=>!!(p.mode&&modeSel.series===p.series&&modeSel.size&&modeSel.color)
 function modeDetail9(p){
  if(!p.mode)return ''
@@ -419,7 +524,7 @@ function subscriptions9(){
   (demo?btn('demoRenew','Renouveler en simulation (+'+sub.days+' jours)','primary',o.id+'~'+sub.id)+'<small>Simulation uniquement — aucun transfert réel, aucune coupure réelle.</small>':btn('chat','Renouveler avec la boutique','alt',o.sid))+
   '</section>').join('')
  out+=installs.map(({o,inst})=>'<section class="box stack"><small>'+esc(o.shop)+' · Commande N° '+code(o.id)+'</small>'+
-  '<h2>Installation à planifier</h2><p>'+esc(inst.name)+(inst.via?' · incluse dans '+esc(inst.via):'')+(inst.free?' · <b>gratuite</b>':'')+'</p>'+
+  '<h2>'+(inst.slot?'Installation planifiée':'Installation à planifier')+'</h2><p>'+esc(inst.name)+(inst.via?' · incluse dans '+esc(inst.via):'')+(inst.free?' · <b>gratuite</b>':'')+'</p>'+
   (inst.slot?'<p>Créneau choisi : <b>'+dateFr9(inst.slot)+' à '+esc(inst.slot.slice(11))+'</b> · '+esc(inst.status)+'</p>':'<p>Choisissez un créneau :</p>')+
   (demo?'<div class="chips">'+slotChoices().map(slot=>btn('demoInstallSlot',dateFr9(slot)+' · '+slot.slice(11),'chip '+(inst.slot===slot?'on':''),o.id+'~'+inst.id+'~'+slot)).join('')+'</div><small>Simulation uniquement — aucun technicien n’est réellement envoyé.</small>':btn('chat','Planifier avec la boutique','alt',o.sid))+
   '</section>').join('')
@@ -430,9 +535,9 @@ function detail(){
  const p=product(selected)
  if(!p)return emptyBox('Package','Article indisponible','',browse())
  const coverFrame=p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage)?'<div class="card coverCard9" style="background:'+coverTone9(p)+'">':'<div class="card">'
- return '<div class="box stack">'+coverFrame+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:[...(p.mode?.photos||[]).slice(1),...(p.techzone?.photos||[]).slice(1)]).map(x=>'<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8" src="'+esc(x)+'">').join('')+(saving||p.mode?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.mode&&!modeComplete9(p)?'':p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+modeDetail9(p)+digitalDetail9(p)+techDetail9(p)+(p.mode&&!modeComplete9(p)?'<p><small>Choisissez d’abord couleur et '+(p.mode.template==='chaussures'?'pointure':'taille')+' ci-dessus pour ajouter au panier.</small></p>':p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
+ return '<div class="box stack">'+coverFrame+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:[...(p.mode?.photos||[]).slice(1),...(p.techzone?.photos||[]).slice(1),...(p.location?.photos||[]).slice(1)]).map(x=>'<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8" src="'+esc(x)+'">').join('')+(saving||p.mode?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.mode&&!modeComplete9(p)?'':p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+modeDetail9(p)+digitalDetail9(p)+techDetail9(p)+locationDetail9(p)+(p.location?'':p.mode&&!modeComplete9(p)?'<p><small>Choisissez d’abord couleur et '+(p.mode.template==='chaussures'?'pointure':'taille')+' ci-dessus pour ajouter au panier.</small></p>':p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
 }
-const lines=()=>Object.entries(cart).filter(([k])=>product(k)).map(([k,qty])=>{let p=product(k);qty=Math.min(qty,qtyLimit9(p));let n=p.kind==='Location'?(periods[k]||1):1;return {pid:p.id,sid:p.sid,qty,periods:n,price:n*(p.bulkQty&&p.bulkPrice!=null&&qty>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price)}})
+const lines=()=>Object.entries(cart).filter(([k])=>product(k)).map(([k,qty])=>{let p=product(k);qty=Math.min(qty,qtyLimit9(p));let n=p.kind==='Location'?(rentCart[k]?rentQuote9(p,rentCart[k]).duration:(periods[k]||1)):1;return {pid:p.id,sid:p.sid,qty,periods:n,price:n*(p.bulkQty&&p.bulkPrice!=null&&qty>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price)}})
 const total=ls=>ls.reduce((t,l)=>t+l.qty*l.price,0)
 const field=(name,label,value='',max=50,req=false)=>'<label>'+label+'<input name="'+name+'" value="'+esc(value)+'" maxlength="'+max+'" '+(req?'required':'')+'></label>'
 const submit=t=>'<button class="primary" type="submit">'+t+'</button>'
@@ -462,6 +567,9 @@ function groups(){
  if(!included.some(l=>!['Numérique','Recharge','Ticket','Abonnement','Service'].includes(product(s.id+'~'+l.pid).kind))){a.zone='';a.address=''}
  const ship=s.zones?.find(x=>x.id===a.zone),amount=total(included),rebate=Math.round(amount*(a.percent||0)/100)
  let expected=amount-rebate+(ship?.amount||0)
+ const rentIncluded=included.filter(l=>product(s.id+'~'+l.pid)?.location&&rentCart[s.id+'~'+l.pid])
+ if(rentIncluded.length)expected=expected-rentIncluded.reduce((v,l)=>v+l.qty*l.price,0)
+  +rentIncluded.reduce((v,l)=>v+rentQuote9(product(s.id+'~'+l.pid),rentCart[s.id+'~'+l.pid]).total,0)
  const digitalIncluded=included.some(l=>{const q=product(s.id+'~'+l.pid);return q?.kind==='Numérique'||!!q?.techzone})
  const mobile=(s.accounts||[]).find(x=>['MVola','Orange Money','Airtel Money'].includes(x.mode))
  if(!s.accounts?.some(x=>x.id===a.method)||(digitalIncluded&&mobile&&!a.methodChosen))a.method=(digitalIncluded&&mobile?mobile.id:s.accounts?.[0]?.id)||''
@@ -476,8 +584,9 @@ function basket(){
  return '<section class="box stack"><h2>'+esc(s.name)+'</h2>'+items.map(l=>{
  let k=l.sid+'~'+l.pid,p=product(k)
  return '<div class="line stack"><div class="between"><label class="check8"><input type="checkbox" data-cart="'+esc(k)+'" '+(except.has(k)?'':'checked')+'>'+esc(p.name)+(p.mode&&p.variant?'<small>'+esc(p.variant)+'</small>':'')+'</label>'+btn('remove',icon('Trash2'),'round danger',k,'Retirer du panier')+'</div>'+
- (p.kind==='Location'?'<div class="between"><small>Périodes de 1 '+esc(p.unit)+'</small><div class="row">'+btn('short',icon('Minus'),'round',k,'Réduire la durée')+l.periods+btn('long',icon('Plus'),'round',k,'Allonger la durée')+'</div></div><small>Nombre de biens</small>':'')+
- (()=>{const solo=included.length===1&&!ship&&!rebate;return qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small>'+(solo?'':'<b>'+priceLabel(l.price)+'</b>')+'</div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+(solo?'<small>'+priceLabel(l.price)+' / '+esc(p.unit||'unité')+'</small>':'<b>'+priceLabel(l.qty*l.price)+'</b>')+'</div></div>'})()
+ (p.location&&rentCart[k]?(()=>{const q=rentQuote9(p,rentCart[k]);return '<small>Du '+dateFr9(rentCart[k].start)+' au '+dateFr9(rentCart[k].end)+' · '+q.duration+' '+esc(q.unit)+(q.duration>1?'s':'')+(q.discount?' · remise -'+currency(q.discount):'')+(q.deliveryFee?' · livraison '+currency(q.deliveryFee):'')+'</small><small>Acompte '+currency(q.acompte)+' · reste '+currency(q.reste)+(q.deposit?' · caution séparée '+currency(q.deposit):' · sans caution')+'</small>'})()
+  :p.kind==='Location'?'<div class="between"><small>Périodes de 1 '+esc(p.unit)+'</small><div class="row">'+btn('short',icon('Minus'),'round',k,'Réduire la durée')+l.periods+btn('long',icon('Plus'),'round',k,'Allonger la durée')+'</div></div><small>Nombre de biens</small>':'')+
+ (()=>{const solo=included.length===1&&!ship&&!rebate;return p.location&&rentCart[k]?'<div class="between flow"><small>'+l.qty+' exemplaire(s)</small><b>'+currency(rentQuote9(p,rentCart[k]).total)+'</b></div></div>':qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small>'+(solo?'':'<b>'+priceLabel(l.price)+'</b>')+'</div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+(solo?'<small>'+priceLabel(l.price)+' / '+esc(p.unit||'unité')+'</small>':'<b>'+priceLabel(l.qty*l.price)+'</b>')+'</div></div>'})()
  }).join('')+(!included.length?'<small>Aucun article sélectionné</small>':
  (included.some(x=>product(sid+'~'+x.pid).kind==='Location')?'<label>Début de location'+input(sid,'start',a.start,'date')+'</label>':'')+
  (included.some(l=>!['Numérique','Recharge','Ticket','Abonnement','Service'].includes(product(sid+'~'+l.pid).kind))?'<label>Retrait ou livraison'+select(sid,'zone',[['','Retrait ou remise directe · 0 Ar'],...(s.zones||[]).map(x=>[x.id,x.label+' · '+currency(x.amount)])],a.zone)+'</label>':'<small>Sans livraison physique : activation après paiement intégral confirmé</small>')+
@@ -519,7 +628,7 @@ function orderSteps9(x){
 }
 function orders(){
  if(!d.client)return invite()
- return '<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'primary')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'+(d.orders.length?[...d.orders].sort((a,b)=>(b.changed||b.date).localeCompare(a.changed||a.date)).map(x=>{
+ return '<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'primary')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'+(d.orders.length?[...d.orders].sort((a,b)=>(b.changed||b.date).localeCompare(a.changed||a.date)).map(x=>{
  let due=x.total-(x.paid||0)
  return '<section class="box stack invoice" data-order="'+esc(x.id)+'"><div class="between"><h3>'+esc(x.shop)+'</h3><span class="tag">'+esc(x.payment)+'</span></div><small>'+esc(x.date)+' · N° '+code(x.id)+(x.batch?' · Groupe '+code(x.batch):'')+'</small><p>'+esc([x.status==='En attente'?x.stage||x.status:x.status,x.delivery,x.zone].filter(Boolean).join(' · '))+'</p>'+
  x.lines.map(l=>'<div><div class="between"><span>'+l.qty+' × '+esc(l.name)+'</span><b>'+currency(l.qty*l.price)+'</b></div>'+(l.download?link('/api/market?sid='+encodeURIComponent(x.sid)+'&order='+encodeURIComponent(x.id)+'&download='+encodeURIComponent(l.pid),'Télécharger mon achat','alt'):'')+'</div>').join('')+
@@ -534,6 +643,8 @@ function orders(){
  ((x.files?.length||x.digitalGrants?.length)?btn('library',icon('FileDown')+' Voir mes fichiers','primary'):'')+
  (x.digitalPending?'<p>Contenu numérique : accès après paiement intégral confirmé. Un acompte partiel ne donne pas encore accès.</p>':'')+
  (x.techzonePending?'<p>Abonnement / installation : activation après paiement intégral confirmé par la boutique. Un acompte partiel ne les active pas encore.</p>':'')+
+ (x.locationPending?'<p>Réservation location en attente de confirmation : les dates ne sont bloquées définitivement qu’après paiement intégral vérifié par la boutique.</p>':'')+
+ ((x.locationRentals?.length)?(x.locationRentals||[]).map(r=>'<p><b>'+esc(r.name)+' · '+esc(r.status)+'</b> · du '+dateFr9(r.start)+' au '+dateFr9(r.end)+(r.deposit?' · caution '+currency(r.deposit):'')+'</p>').join('')+btn('rentals',icon('Car')+' Voir mes locations','primary'):'')+
  ((x.techzoneSubs?.length||x.techzoneInstalls?.length)?(x.techzoneSubs||[]).map(sub=>'<p><b>'+esc(sub.name)+' · '+esc(sub.status)+'</b> · jusqu’au '+dateFr9(sub.end)+'</p>').join('')+(x.techzoneInstalls||[]).map(inst=>'<p>Installation : '+(inst.slot?'créneau '+dateFr9(inst.slot)+' à '+esc(inst.slot.slice(11)):'à planifier')+'</p>').join('')+btn('subs',icon('Wifi')+' Voir mes abonnements','primary'):'')+
  (demo&&due>0&&x.status==='En attente'?'<small>Simulation uniquement — aucun transfert réel :</small>'+btn('demoPartial','Simuler un acompte partiel','alt',x.id)+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
  proofForm(x)+
@@ -545,7 +656,7 @@ function orders(){
 function account(){
  const p=d.profile
  let out=d.client?'<div class="box stack"><div class="row">'+icon('UserRound')+'<h2>'+esc(p.name||'Mon profil')+'</h2></div><small>'+esc(demo?'Mialy · Compte fictif':d.email)+'</small>'+(demo?'<p>Les essais restent sur cet appareil. Utilisez uniquement des données fictives.</p>':'<form class="stack" id="profile">'+field('name','Nom',p.name)+field('phone','Téléphone',p.phone,30)+field('address','Adresse',p.address,110)+submit('Enregistrer mon profil')+'</form>')+'</div>':invite()
- out+='<div class="box stack">'+(d.client?btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'primary')+btn('subs',icon('Wifi')+' Mes abonnements','alt'):'')+btn('fav',icon('Heart')+' '+tr9('Favoris'),'alt')+btn('alerts',icon('Bell')+' Notifications','alt')+btn('comparison','Comparatif ('+compare9.length+')','alt')+btn('night',read('dark9',false)?'Mode clair':'Mode sombre','text')+btn('lite',saving?'Afficher les images':'Économiser les données','text')+btn('lang',mg?'Navigation en français':'Fikarohana amin’ny teny malagasy','text')+'</div>'
+ out+='<div class="box stack">'+(d.client?btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'primary')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt'):'')+btn('fav',icon('Heart')+' '+tr9('Favoris'),'alt')+btn('alerts',icon('Bell')+' Notifications','alt')+btn('comparison','Comparatif ('+compare9.length+')','alt')+btn('night',read('dark9',false)?'Mode clair':'Mode sombre','text')+btn('lite',saving?'Afficher les images':'Économiser les données','text')+btn('lang',mg?'Navigation en français':'Fikarohana amin’ny teny malagasy','text')+'</div>'
  if(d.client)out+='<div class="box stack"><h2>Messages et fidélité</h2>'+d.directory.map(s=>btn('chat',esc(s.name)+' · '+s.points+' pts · '+(d.messages||[]).filter(x=>x.sid===s.id).length+' messages','alt',s.id)).join('')+'</div>'
  if(!d.office)out+='<div class="box stack">'+btn('request',icon('Store')+' Devenir boutique','alt')+btn('shops','Boutiques et revendeurs '+icon('ChevronRight'),'text')+'</div>'
  if(!demo){
@@ -566,10 +677,10 @@ function render(){
  document.body.classList.toggle('dark9',read('dark9',false))
  document.body.classList.toggle('lite9',saving)
  $('header').innerHTML=btn('reset',icon('Store')+'<span>TECH<span>BOUTIQUE</span></span>','brand')+'<div class="row">'+btn('alerts',icon('Bell'),'notify9','','Notifications')+btn('account',icon('UserRound')+esc(d.client?(demo?'Mialy':'Mon compte'):d.office?'Gestion':'Visiteur'),'pill')+'</div>'
- $('nav').innerHTML=tabs.map(([k,i,n])=>btn(k,icon(i)+tr9(n)+(k==='inbox'&&d.directory.some(s=>unread9(s.id))?'<b>•</b>':'')+(k==='cart'&&lines().length?'<b>'+lines().reduce((s,x)=>s+x.qty,0)+'</b>':''),(tab===k||tab==='chat'&&k==='inbox'||(tab==='library'||tab==='subs')&&k==='orders')?'on':'')).join('')
+ $('nav').innerHTML=tabs.map(([k,i,n])=>btn(k,icon(i)+tr9(n)+(k==='inbox'&&d.directory.some(s=>unread9(s.id))?'<b>•</b>':'')+(k==='cart'&&lines().length?'<b>'+lines().reduce((s,x)=>s+x.qty,0)+'</b>':''),(tab===k||tab==='chat'&&k==='inbox'||(tab==='library'||tab==='subs'||tab==='rentals')&&k==='orders')?'on':'')).join('')
  const banner=(d.storageWarning?'<div class="demo" role="alert"><strong>'+esc(d.storageWarning)+'</strong></div>':'')+(demo?'<div class="demo between"><strong>Simulation</strong>'+link('/?demo=admin&boutique='+encodeURIComponent(shop||product(selected)?.sid||''),'Vue boutique','text')+btn('exit','Quitter')+'</div>':offline&&tab!=='home'?'<div class="demo">Connexion indisponible</div>':'')
- let page={chat:thread9,home:home9,inbox:messages9,alerts:alerts9,library:library9,subs:subscriptions9,comparison:()=>compare9.length?grid(compare9.map(product).filter(Boolean)):emptyBox('Boxes','Aucun article sélectionné','Touchez Comparer sur une fiche article.',browse()),detail,cart:basket,account,orders,shops,request:requestShop,fav:()=>{const a=d.catalog.filter(p=>fav.includes(key(p)));return a.length?grid(a):emptyBox('Heart','Aucun favori','Touchez le cœur sur une fiche pour la retrouver ici.',browse())}}
- let title=tabs.find(x=>x[0]===tab)?.[2]||({alerts:'Notifications',comparison:'Comparatif',library:tr9('Mes fichiers'),subs:'Mes abonnements',fav:tr9('Favoris'),chat:'Messagerie',detail:'Fiche article',request:'Devenir boutique',shops:'Boutiques'})[tab]
+ let page={chat:thread9,home:home9,inbox:messages9,alerts:alerts9,library:library9,subs:subscriptions9,rentals:rentals9,comparison:()=>compare9.length?grid(compare9.map(product).filter(Boolean)):emptyBox('Boxes','Aucun article sélectionné','Touchez Comparer sur une fiche article.',browse()),detail,cart:basket,account,orders,shops,request:requestShop,fav:()=>{const a=d.catalog.filter(p=>fav.includes(key(p)));return a.length?grid(a):emptyBox('Heart','Aucun favori','Touchez le cœur sur une fiche pour la retrouver ici.',browse())}}
+ let title=tabs.find(x=>x[0]===tab)?.[2]||({alerts:'Notifications',comparison:'Comparatif',library:tr9('Mes fichiers'),subs:'Mes abonnements',rentals:'Mes locations',fav:tr9('Favoris'),chat:'Messagerie',detail:'Fiche article',request:'Devenir boutique',shops:'Boutiques'})[tab]
  $('main').innerHTML=banner+excerptReader9()+(tab==='home'?'':'<h1 class="title row">'+btn('back',icon('ArrowLeft'),'round','','Retour')+title+'</h1>')+'<div class="'+(['home','fav'].includes(tab)?'':'narrow')+'">'+page[tab]()+'</div>'
 }
 async function action(op,data){
@@ -596,12 +707,12 @@ async function action(op,data){
 }
 function backShop(){
  if(tab==='home'){if(shop||search||category){shop=search=category='';go('home');return true}return false}
- go(tab==='detail'&&prior!=='detail'?prior:tab==='library'||tab==='subs'?'orders':tab==='chat'?'inbox':tab==='request'?'account':'home');return true
+ go(tab==='detail'&&prior!=='detail'?prior:tab==='library'||tab==='subs'||tab==='rentals'?'orders':tab==='chat'?'inbox':tab==='request'?'account':'home');return true
 }
 window.backShop=backShop
 async function handle(a,v,form){
  if(a==='reset'||a==='home'||a==='shop'||a==='cat'){visualHits9=null;sort9=city9=''}
- if(a==='inbox'||a==='library'||a==='subs'||a==='alerts'||a==='comparison'||a==='fav')return go(a)
+ if(a==='inbox'||a==='library'||a==='subs'||a==='rentals'||a==='alerts'||a==='comparison'||a==='fav')return go(a)
  if(a==='shop'){sort9=city9=''}
  if(a==='detail')remember9('recent',[v,...list9('recent').filter(k=>k!==v)].slice(0,12))
  if(a==='lang'||a==='lite'||a==='night'){
@@ -646,6 +757,22 @@ async function handle(a,v,form){
  if(a==='demoPartial'&&demo){
  const x=d.orders.find(o=>o.id===v)
  await action('demoPartial',{id:v,sid:x.sid});render();toast('Acompte partiel simulé · accès pas encore ouvert');return
+ }
+ if(a==='rentAdd'){
+  const p=product(v);if(!p?.location)return
+  const sel=rentSelFor9(p),avail=rentAvail9(p,sel)
+  if(!avail.ok)throw Error(avail.reason)
+  cart[v]=sel.qty;rentCart[v]={...sel};except.delete(v);persist();go('cart')
+  toast('Dates ajoutées au panier · réservation à confirmer');return
+ }
+ if((a==='demoCancelRental'||a==='demoExtendRental')&&demo){
+  const [oid,rentalId]=v.split('~'),x=d.orders.find(o=>o.id===oid)
+  if(a==='demoCancelRental'){
+   const b=document.querySelector('button[data-act="demoCancelRental"][data-v="'+CSS.escape(v)+'"]')
+   if(b&&b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Confirmer l’annulation';return}
+  }
+  await action(a,{id:oid,sid:x.sid,rentalId});render()
+  toast(a==='demoCancelRental'?'Réservation annulée en simulation':'Location prolongée d’un jour en simulation');return
  }
  if(a==='demoRenew'&&demo){
   const [oid,subId]=v.split('~'),x=d.orders.find(o=>o.id===oid)
@@ -707,7 +834,7 @@ async function handle(a,v,form){
  if(a==='demo'||a==='demoLogin'||a==='demoGuest'){sort9=city9='';visualHits9=null;compare9=[];startDemo(a!=='demoGuest');return}
  if(a==='exit'){compare9=[];sort9=city9='';draft={};except.clear();contact='';
  if(!apk&&params.has('demo')){location.replace('/marche.html');return}
- d=empty();ready=false;tab='home';shop=category=search='';cart={};periods={};fav=[];$('main').innerHTML='<p>Ouverture du marché…</p>';return live()
+ d=empty();ready=false;tab='home';shop=category=search='';cart={};periods={};fav=[];rentCart={};$('main').innerHTML='<p>Ouverture du marché…</p>';return live()
  }
 
  if(a==='reload'){if(!demo)await live();else{hydrate(demoData(d.client));render()};return}
@@ -741,6 +868,7 @@ async function handle(a,v,form){
  if(a==='profile')data.favorites=fav
  if(a==='order'){
  data.lines=chosen()
+ data.rentals=data.lines.filter(l=>product(l.sid+'~'+l.pid)?.location&&rentCart[l.sid+'~'+l.pid]).map(l=>({sid:l.sid,pid:l.pid,...rentCart[l.sid+'~'+l.pid]}))
  if(!data.note.trim()||!data.lines.length)throw Error('Vérifiez les coordonnées et les articles.')
  data.checkout=groups().filter(x=>x.included.length).map(({s,a,expected,ship})=>{
  if(expected&&!a.method)throw Error('Sélectionnez le paiement pour '+s.name)
@@ -761,7 +889,7 @@ async function handle(a,v,form){
  }
  await action(a,data)
  if(a==='message')thread=''
- if(a==='order'){for(let l of data.lines){let k=l.sid+'~'+l.pid;delete cart[k];delete periods[k]}draft={};except.clear();contact='';persist();go('orders');toast(demo?'Commande fictive créée':'Commande envoyée')}
+ if(a==='order'){for(let l of data.lines){let k=l.sid+'~'+l.pid;delete cart[k];delete periods[k];delete rentCart[k]}draft={};except.clear();contact='';persist();go('orders');toast(demo?'Commande fictive créée':'Commande envoyée')}
  else{render();toast(demo?'Simulation enregistrée':'Enregistré')}
  }
 }
@@ -783,6 +911,15 @@ document.addEventListener('change',e=>{
  if(k!==undefined){let q=Math.min(999,Math.max(1,Math.floor(+t.value||1)));if(k){cart[k]=q;persist();render()}else{units=q;t.value=q}return}
  if(t.dataset.cart){if(t.checked)except.delete(t.dataset.cart);else except.add(t.dataset.cart);render();return}
  if(t.name==='method'&&t.form?.dataset.op==='proof'){const x=d.orders.find(o=>o.id===t.form.elements.namedItem('id').value),m=x.accounts.find(z=>z.id===t.value);t.form.querySelector('.settle8').textContent=m.holder+' · '+m.number}
+ if(t.dataset.rent){
+  const p=product(selected);if(!p?.location)return
+  const sel=rentSelFor9(p),k=t.dataset.rent
+  if(k==='delivery')sel.delivery=t.checked
+  else if(k==='hours'||k==='qty')sel[k]=Math.max(k==='qty'?1:0,Math.floor(+t.value||0))
+  else sel[k]=t.value
+  if(sel.end<sel.start)sel.end=sel.start
+  render();return
+ }
  if(t.dataset.shop&&t.tagName==='SELECT'){draft[t.dataset.shop][t.dataset.key]=t.value;if(t.dataset.key==='method')draft[t.dataset.shop].methodChosen=true;render()}
 })
 document.addEventListener('input',e=>{
@@ -808,9 +945,9 @@ setInterval(async()=>{
  for(const o of d.orders)if(!mergedOrders.some(x=>x.id===o.id))mergedOrders.push(o)
  const mergedMessages=[...(fresh.messages||[])]
  for(const m of d.messages||[])if(!mergedMessages.some(x=>x.id===m.id))mergedMessages.push(m)
- if(JSON.stringify([d.orders,d.messages])!==JSON.stringify([mergedOrders,mergedMessages])){if(!$('form input:focus')&&!$('details[open]')){d.orders=mergedOrders;d.messages=mergedMessages;if(['orders','chat','inbox','alerts','library'].includes(tab))render()}}
+ if(JSON.stringify([d.orders,d.messages])!==JSON.stringify([mergedOrders,mergedMessages])){if(!$('form input:focus')&&!$('details[open]')){d.orders=mergedOrders;d.messages=mergedMessages;if(['orders','chat','inbox','alerts','library','subs','rentals'].includes(tab))render()}}
  }catch{}
 },9000)
-if(params.has('demo')){startDemo(params.get('demo')!=='visitor');if(['library','subs','inbox','orders'].includes(params.get('page')))go(params.get('page'))}
+if(params.has('demo')){startDemo(params.get('demo')!=='visitor');if(['library','subs','rentals','inbox','orders'].includes(params.get('page')))go(params.get('page'))}
 else if(apk){live()}
 else live()

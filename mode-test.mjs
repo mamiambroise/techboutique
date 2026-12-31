@@ -208,7 +208,7 @@ import {reset,asShop,client,migrateData,SIM_VERSION} from './app/simulations.js'
  assert.equal(migrateData(migrated),migrated)
  // Garde-fous source : panier versionné, frise paiement coché, total unique.
  const marche=fs.readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
- assert.ok(marche.includes("bag.v===2")&&marche.includes("{v:2,cart,fav,periods}"),'ancien panier écarté')
+ assert.ok(marche.includes("bag.v===2")&&marche.includes("{v:2,cart,fav,periods,rentCart}"),'ancien panier écarté')
  assert.ok(marche.includes("x.payment==='Payé'")&&marche.includes('cur=2'),'paiement confirmé coché')
  assert.ok(marche.includes('Total à régler</b>')&&marche.includes('ne sont pas comptés'),'un seul total clair')
  const sim=fs.readFileSync(new URL('./app/simulations.js',import.meta.url),'utf8')
