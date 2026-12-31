@@ -353,7 +353,7 @@ const shopOf=view=>view.shops.find(s=>s.id==='techzone')
 // 11. Garde-fous source des redondances corrigées.
 {
  const marche=fs.readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
- assert.ok(marche.includes("(p.techzone?.demoPrice||p.location?.demoPrice)?'<div class=\"excerptBadgeRow9\">"),
+ assert.ok(marche.includes("(p.techzone?.demoPrice||p.location?.demoPrice||p.resto?.demoPrice)?'<div class=\"excerptBadgeRow9\">"),
   'étiquette prix de démonstration sur les cartes client')
  assert.ok(marche.includes('Période actuelle')&&marche.includes('Renouvellement : du'),
   'période actuelle + renouvellement affichés')
@@ -362,7 +362,7 @@ const shopOf=view=>view.shops.find(s=>s.id==='techzone')
  assert.ok(marche.includes('Paiement à confirmer'),'frise honnête avant paiement')
  assert.ok(marche.includes('<summary>Composants du pack'),'fiche pack allégée')
  const page=fs.readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
- assert.ok(page.includes('(x.techzone?.demoPrice||x.location?.demoPrice)&&<small>Prix de démonstration'),
+ assert.ok(page.includes('(x.techzone?.demoPrice||x.location?.demoPrice||x.resto?.demoPrice)&&<small>Prix de démonstration'),
   'étiquette prix de démonstration sur les cartes Admin')
  const studio=fs.readFileSync(new URL('./app/TechStudio.jsx',import.meta.url),'utf8')
  assert.ok(studio.includes("'À voir'"),'étape non affichée pas marquée Fait')

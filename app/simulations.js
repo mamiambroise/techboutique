@@ -9,18 +9,20 @@ import {grantContents,publicDigital,licenceStock,formatFromContents,displayCateg
 import {publicMode,modePlaceholder,colorHex,sizeLabel} from './mode-studio.js'
 import {publicTechzone,techPlaceholder,buildActivations,orderNeedsTechzone,renewSubscription} from './techzone-studio.js'
 import {publicLocation,rentPlaceholder,rentQuote,rentAvailability,unavailableDays,cancelQuote,addDays as rentAddDays} from './location-studio.js'
+import {publicResto,restoPlaceholder,restoLinePrice,restoStageAfter,defaultSides,defaultExtras,defaultPortions} from './resto-studio.js'
 const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
 const customer={userId:'demo_client',email:'mialy@demo.invalid'}
 const key='tb.shops.v9'
 // Version du catalogue/parcours de simulation. À incrémenter quand le
 // catalogue démo change : les anciennes données locales sont migrées
 // (voir migrateData) au lieu de masquer les corrections.
-export const SIM_VERSION=7
+export const SIM_VERSION=8
 const templates=[
  ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
  ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
  ['mode','Mode boutique','Antsirabe','Vêtements, chaussures et accessoires mode : choisissez taille, pointure et couleur.'],
- ['techzone','TECHZONE','Fianarantsoa','Matériel, connexion Internet, installations et assistance.']
+ ['techzone','TECHZONE','Fianarantsoa','Matériel, connexion Internet, installations et assistance.'],
+ ['resto','Saveurs Mada','Fianarantsoa','Cuisine malgache maison : plats, menus, jus naturels, livraison ou retrait.']
 ]
 export function makeData(){
  const d={simVersion:SIM_VERSION,rev:0,owner:'demo_platform',shops:[],requests:[],seen:[],ads:[],buyers:[{uid:customer.userId,profile:{name:'Mialy'}}]}
@@ -204,6 +206,73 @@ export function makeData(){
  add('Recharge de 10 Go','Recharge','Internet',5000,0,{operator:'TECHZONE',credit:'10 Go',target:'Numéro de compte'},{unit:'forfait'})
  for(let devices of [3,5])b.plans.push({id:'plan'+devices,name:devices===3?'Écono':'Premium',devices,period:'30',volume:'Illimité',amount:devices===3?49000:65000})
  }
+ if(sid==='resto'){
+ // Tous les prix restauration sont de démonstration (demoPrice) et
+ // étiquetés simulation côté client : Mpividy n'a pas donné de tarifs.
+ const dish=(name,template,cat,price,portions,z={})=>{
+  const id=add(name,template==='menu'?'Pack':'Physique',cat,price,portions,
+   template==='menu'?{offer:'Menu complet'}:{brand:'Saveurs Mada',state:'Fait maison'},
+   {unit:template==='menu'?'menu':'portion',...(z.parts?{parts:z.parts}:{})})
+  const prod=s.products.find(x=>x.id===id)
+  prod.resto={template,description:z.description||'',photos:[restoPlaceholder(name)],demoPrice:true,
+   ingredients:z.ingredients||'',allergens:z.allergens||'',spice:z.spice||'Moyen',
+   sides:z.sides??(template==='plat'||template==='snack'?defaultSides():[]),
+   sideRequired:z.sideRequired??template==='plat',
+   extras:z.extras??(template==='plat'||template==='snack'?defaultExtras():[]),
+   cooking:!!z.cooking,portions:z.portions??[],
+   components:z.components||[],price,promoPrice:z.promoPrice??null,
+   portionsToday:portions,unavailableToday:!!z.unavailableToday,
+   dishOfDay:!!z.dishOfDay,service:z.service||'Déjeuner et dîner',
+   prepMinutes:z.prepMinutes||20,
+   deliveryZones:'Centre-ville 3 000 Ar · Périphérie 6 000 Ar',
+   pickup:true,advanceOrder:true}
+  return id
+ }
+ const salade=dish('Salade de crudités','plat','Plats malgaches',6000,25,{spice:'Sans piment',sideRequired:false,sides:[],extras:defaultExtras().slice(0,2),
+  description:'Crudités fraîches du marché, vinaigrette citron. Prix de démonstration en simulation.',
+  ingredients:'Carotte, concombre, tomate, oignon, citron',allergens:'Aucun allergène majeur'})
+ const romazava=dish('Romazava','plat','Plats malgaches',18000,30,{spice:'Moyen',dishOfDay:true,portions:defaultPortions(18000),
+  description:'Le plat national : bœuf mijoté aux brèdes mafana, bouillon parfumé au gingembre. Prix de démonstration en simulation.',
+  ingredients:'Bœuf, brèdes mafana, tomate, oignon, gingembre',allergens:'Aucun allergène majeur'})
+ dish('Ravitoto','plat','Plats malgaches',16000,25,{spice:'Doux',
+  description:'Feuilles de manioc pilées mijotées au porc, servies avec du riz. Prix de démonstration en simulation.',
+  ingredients:'Feuilles de manioc, porc, lait de coco, ail',allergens:'Aucun allergène majeur'})
+ dish("Vary amin'anana",'plat','Plats malgaches',12000,40,{spice:'Doux',service:'Déjeuner',
+  description:'Riz mou aux brèdes et petits légumes, le petit-déjeuner et déjeuner des Hautes Terres. Prix de démonstration en simulation.',
+  ingredients:'Riz, brèdes, carotte, haricot vert, viande hachée',allergens:'Aucun allergène majeur'})
+ dish('Brochettes de zébu','snack','Snacks et grillades',10000,50,{spice:'Fort',cooking:true,sideRequired:false,
+  description:'Brochettes de zébu grillées au feu de bois, marinade maison. Prix de démonstration en simulation.',
+  ingredients:'Zébu, oignon, poivron, épices',allergens:'Aucun allergène majeur'})
+ dish('Poulet rôti','plat','Grillades',22000,15,{spice:'Doux',cooking:true,portions:defaultPortions(22000),
+  description:'Poulet fermier rôti aux herbes, peau dorée. Prix de démonstration en simulation.',
+  ingredients:'Poulet fermier, ail, thym, citron',allergens:'Aucun allergène majeur'})
+ dish('Poisson grillé','plat','Grillades',20000,0,{spice:'Moyen',cooking:true,unavailableToday:true,
+  description:'Poisson du jour grillé entier. Rupture du jour en simulation. Prix de démonstration.',
+  ingredients:'Poisson, citron, gingembre, herbes',allergens:'Poisson'})
+ dish('Soupe chinoise','plat','Soupes',14000,20,{spice:'Doux',sideRequired:false,sides:[],
+  description:'Soupe de nouilles au poulet et légumes, bouillon maison. Prix de démonstration en simulation.',
+  ingredients:'Nouilles, poulet, chou, carotte, œuf',allergens:'Gluten, œuf'})
+ const jus=dish('Jus naturel du jour','boisson','Jus et boissons',5000,60,{spice:'Sans piment',sideRequired:false,
+  portions:[{id:'petit',label:'Petit verre',price:4000},{id:'normal',label:'Grand verre',price:5000}],
+  extras:[{id:'sucre',label:'Sucre en plus',price:0},{id:'gingembre',label:'Gingembre frais',price:500}],
+  description:'Jus de fruits frais pressés du matin, selon le marché. Prix de démonstration en simulation.',
+  ingredients:'Fruits frais du jour, eau, sucre sur demande',allergens:'Aucun allergène majeur'})
+ const mofo=dish('Mofo gasy','dessert','Douceurs malgaches',3000,80,{spice:'Sans piment',
+  description:'Petits gâteaux de riz moelleux, cuits à la poêle en fonte. Prix de démonstration en simulation.',
+  ingredients:'Farine de riz, sucre, lait de coco',allergens:'Aucun allergène majeur'})
+ const menuParts=[{pid:salade,qty:1},{pid:romazava,qty:1},{pid:jus,qty:1},{pid:mofo,qty:1}]
+ const menuNames={ [salade]:'Salade de crudités',[romazava]:'Romazava',[jus]:'Jus naturel du jour',[mofo]:'Mofo gasy'}
+ const menuPrices={ [salade]:6000,[romazava]:18000,[jus]:5000,[mofo]:3000}
+ dish('Menu du jour complet','menu','Menus du jour',26000,20,{dishOfDay:true,prepMinutes:30,
+  parts:menuParts,
+  components:menuParts.map((c,i)=>({pid:c.pid,name:menuNames[c.pid],price:menuPrices[c.pid],qty:1,
+   role:['Entrée','Plat','Boisson','Dessert'][i]})),
+  description:'Entrée + plat du jour + jus naturel + mofo gasy. Prix de démonstration en simulation.',
+  ingredients:'Voir les composants du menu',allergens:'Selon les composants'})
+ dish('Thé de bienvenue','boisson','Boissons chaudes',0,100,{spice:'Sans piment',sideRequired:false,extras:[],
+  description:'Thé chaud offert avec tout repas sur place. Produit gratuit d’appel en simulation.',
+  ingredients:'Thé, eau, sucre sur demande',allergens:'Aucun allergène majeur'})
+ }
  const freebies={numerique:['Guide pour entreprendre','Numérique',{format:'PDF',send:'Envoi par e-mail'}],mode:['Emballage cadeau','Service',{mode:'Sur place',minutes:5}],techzone:['Diagnostic réseau','Service',{mode:'À distance',minutes:15}]}
  if(freebies[sid]){const [name,k,o]=freebies[sid];add(name,k,'Gratuit',0,0,o,{cost:0,freeLimit:1})}
  if(sid==='techzone'){const diag=s.products.find(x=>x.name==='Diagnostic réseau');if(diag)diag.techzone={template:'service',description:'Diagnostic réseau gratuit à distance (simulation).',photos:[techPlaceholder(diag.name)],demoPrice:false,delivery:{zones:'',delay:'',pickup:false},lowStock:0,mode:'À distance',minutes:15,place:'À distance',install:false}}
@@ -266,6 +335,44 @@ function attachLocation(s,a){
  if(!a?.location)return
  const prod=a.id?s.products.find(x=>x.id===a.id):s.products.find(x=>x.name===a.name)
  if(prod)prod.location=structuredClone(a.location)
+}
+function attachResto(s,a){
+ if(!a?.resto)return
+ const prod=a.id?s.products.find(x=>x.id===a.id):s.products.find(x=>x.name===a.name)
+ if(prod)prod.resto=structuredClone(a.resto)
+}
+// Cuisine Saveurs Mada (simulation) : la préparation ne démarre
+// qu'après paiement intégral confirmé. Un acompte partiel ou une
+// simple preuve client laissent la commande en attente, sans
+// préparation. Idempotent.
+function settleResto(d){
+ for(const s of d.shops)for(const o of s.orders){
+  const hasResto=o.resto||(o.lines||[]).some(l=>s.products.find(p=>p.id===l.pid)?.resto)
+  if(!hasResto)continue
+  o.resto??={stage:'En attente de paiement',fulfillment:o.zone&&o.zone!=='Retrait ou remise directe'?'livraison':'retrait',
+   wantedTime:'',prepMinutes:20,note:'',lines:(o.lines||[]).map(l=>({pid:l.pid,name:l.name,qty:l.qty,options:'',note:'',unitPrice:l.price,total:l.qty*l.price}))}
+  if(o.refunded||o.status==='Annulée'){o.resto.stage='Annulée';continue}
+  const paidFull=o.total===0||o.paid>=o.total
+  if(paidFull&&o.resto.stage==='En attente de paiement'){
+   o.resto.stage='En préparation';o.stage='Préparation';o.delivery='Non préparée'
+  }
+  if(!paidFull&&o.resto.stage==='En préparation'&&!o.resto.advanced){
+   o.resto.stage='En attente de paiement'
+  }
+  // Commande terminée : portions décrémentées une seule fois
+  // (le moteur ne le fait qu'à la remise classique), réservation libérée.
+  if(o.resto.stage==='Terminée'&&!o.resto.stockTaken){
+   o.resto.stockTaken=true;o.hold={}
+   for(const l of o.resto.lines||[]){
+    const prod=s.products.find(p=>p.id===l.pid);if(!prod)continue
+    prod.qty=Math.max(0,(prod.qty||0)-l.qty)
+    for(const c of prod.parts||[]){
+     const child=s.products.find(p=>p.id===c.pid)
+     if(child)child.qty=Math.max(0,(child.qty||0)-c.qty*l.qty)
+    }
+   }
+  }
+ }
 }
 // Réservations Mada Location (simulation) : créées dès la commande,
 // « En attente de confirmation » tant que le paiement intégral n'est
@@ -330,6 +437,14 @@ function settleLocation(d){
     // au réellement payé, durée recalculée depuis les dates.
     if(r.refund!=null)r.refund=Math.min(r.refund,r.paid||0)
     if(r.start&&r.end)r.duration=Math.max(1,Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1)
+    // Libellé de ligne recalculé après prolongation/annulation :
+    // « 4 × 1 jour » et prix aligné sur le total de la réservation,
+    // jamais l'ancien « 3 × 1 jour » d'avant prolongation.
+    if(r.duration&&l.name.includes('·')){
+     const unit=prod.location?.rateUnit||prod.unit||'jour'
+     l.name=l.name.replace(/·.*$/,'· '+r.duration+' × 1 '+unit)
+     if(lines.length===1&&r.total)l.price=Math.round(r.total/Math.max(1,l.qty))
+    }
     if(o.refunded||o.status==='Annulée'){if(r.status!=='Annulée')r.status='Annulée'}
     else if(r.status!=='Annulée')
      // Une réservation déjà confirmée le reste même si une prolongation
@@ -416,6 +531,8 @@ function enrichClient(d,payload){
   }
   if(prod?.mode){item.mode=publicMode(prod);item.stock=prod.qty;item.name=prod.series||item.name}
   if(prod?.techzone)item.techzone=publicTechzone(prod,s)
+  if(prod?.resto){item.resto=publicResto(prod,s)
+   item.inStock=!item.resto.unavailableToday&&item.resto.remaining>0}
   if(prod?.location){item.location=publicLocation(prod,s)
    const freeDays=60-unavailableDays(prod.location,item.location.bookings,today(d),60).length
    item.locationFreeDays=freeDays
@@ -434,6 +551,8 @@ function enrichClient(d,payload){
    const rentals=(ensure(s).rentals||[]).filter(r=>r.order===real.id)
    if(rentals.length)o.locationRentals=structuredClone(rentals)
    o.locationPending=rentals.some(r=>r.status==='En attente de confirmation')
+   if(real.resto){o.resto=structuredClone(real.resto)
+    o.restoPending=real.resto.stage==='En attente de paiement'}
   }
  }
  return payload
@@ -484,7 +603,7 @@ function stripCatalog(d){
   s.orders=[]
   const b=ensure(s);b.subscriptions=[];b.installs=[];b.inbox=[];b.rentals=[]
   for(const p of s.products){
-   for(const z of [p.mode,p.techzone,p.location])if(z?.photos){
+   for(const z of [p.mode,p.techzone,p.location,p.resto])if(z?.photos){
     const k=s.id+'~'+(p.series||p.name)
     if(p.mode&&seenSeries.has(k))z.photos=[]
     else{z.photos=z.photos.filter(keepPhoto);if(p.mode)seenSeries.add(k)}}
@@ -506,6 +625,7 @@ function restorePruned(d){
      :[modePlaceholder(p.series||p.name,colorHex(p.mode.colors?.[0]))]
    if(p.techzone&&!p.techzone.photos?.length)p.techzone.photos=[techPlaceholder(p.name)]
    if(p.location&&!p.location.photos?.length)p.location.photos=[rentPlaceholder(p.name)]
+   if(p.resto&&!p.resto.photos?.length)p.resto.photos=[restoPlaceholder(p.name)]
   }
  }
  return d
@@ -560,7 +680,7 @@ function tryWrite(k,value){
 function freeSpace(){
  try{for(const k of Object.keys(localStorage))
   if(k.startsWith('tb.studioDraft.')||k.startsWith('tb.modeDraft.')||
-     k.startsWith('tb.techDraft.')||k.startsWith('tb.rentDraft.')||k.startsWith('tb.pending.')||
+     k.startsWith('tb.techDraft.')||k.startsWith('tb.rentDraft.')||k.startsWith('tb.restoDraft.')||k.startsWith('tb.pending.')||
      k==='tb.demoBag9'||(k.startsWith('tb.shops.')&&k!==key))
    localStorage.removeItem(k)}catch{}
 }
@@ -589,7 +709,7 @@ function store(d){
    if(!tryWrite(key,catalogJson)){
     const minimal=stripCatalog(d)
     for(const s of minimal.shops)for(const p of s.products){
-     if(p.mode)p.mode.photos=[];if(p.techzone)p.techzone.photos=[];if(p.location)p.location.photos=[]
+     if(p.mode)p.mode.photos=[];if(p.techzone)p.techzone.photos=[];if(p.location)p.location.photos=[];if(p.resto)p.resto.photos=[]
      if(p.digital){p.digital.coverImage='';if(p.digital.excerpt)p.digital.excerpt.image=''}}
     tryWrite(key,JSON.stringify(minimal))}}
  }
@@ -610,13 +730,14 @@ const OLD_SEED_PREFIXES=['Polo','Baskets Tana','Robe','Chemise','Jean','Sandales
  'Illimité Essentiel','Illimité Plus','Antenne','Dépannage','Remise en service','Box Wifi','Box 4G','Forfait illimité',
  // Itération TECHZONE suivante, jamais validée par Mpividy :
  // « Starlink » n'a jamais été son offre, ni ces anciens articles.
- 'Starlink','Antenne extérieure','Installation à domicile','Caméra IP','Point d’accès extérieur','Switch 8 ports']
+ 'Starlink','Antenne extérieure','Installation à domicile','Caméra IP','Point d’accès extérieur','Switch 8 ports',
+ 'Romazava','Ravitoto',"Vary amin'anana",'Brochettes de zébu','Poulet rôti','Poisson grillé','Soupe chinoise','Jus naturel du jour','Mofo gasy','Salade de crudités','Menu du jour complet','Thé de bienvenue']
 // SKU du catalogue démo : préfixe boutique + 3 chiffres (TEC-001…).
 // Les produits créés par l'utilisateur ont d'autres références :
 // REF-#### (éditeur générique), TZ-#### (Studio TECHZONE),
 // MOD-#### (Studio Mode). Seul le Studio numérique partage NUM-###
 // avec le démo : on s'appuie alors sur le nom, pas sur le SKU.
-const SEED_SKU=/^(NUM|LOC|MOD|TEC)-\d{3}$/
+const SEED_SKU=/^(NUM|LOC|MOD|TEC|RES)-\d{3}$/
 export function migrateData(old){
  if(!old?.shops?.length)return makeData()
  if((old.simVersion||0)>=SIM_VERSION)return old
@@ -632,9 +753,9 @@ export function migrateData(old){
    const match=shopFresh.products.find(x=>x.name===prod.name)||
     (prod.sku&&shopFresh.products.find(x=>x.sku===prod.sku&&!prod.digital))
    if(match)idMap.set(prod.id,match.id)
-   const created=!!(prod.digital||prod.mode||prod.techzone||prod.location)
+   const created=!!(prod.digital||prod.mode||prod.techzone||prod.location||prod.resto)
    const seedSku=SEED_SKU.test(prod.sku||'')&&!prod.digital
-   const userSku=/^(TZ|REF|RENT)-/.test(prod.sku||'')
+   const userSku=/^(TZ|REF|RENT|RESTO)-/.test(prod.sku||'')
    const oldSeed=OLD_SEED_PREFIXES.some(pre=>prod.name===pre||prod.name.startsWith(pre+' ')||prod.name.startsWith(pre+' ·'))
    // Ancien catalogue démo écarté même avec objet techzone/mode,
    // sauf produit créé par l'utilisateur (SKU TZ-/REF-) : celui-ci
@@ -679,7 +800,7 @@ export function migrateData(old){
 // locale corrompue ou incompatible repart sur un catalogue démo propre
 // plutôt que de bloquer l'ouverture du marché ou de la gestion.
 export function validSimData(d){
- return !!d&&Array.isArray(d.shops)&&d.shops.length===4&&Array.isArray(d.buyers)&&
+ return !!d&&Array.isArray(d.shops)&&d.shops.length>=4&&d.shops.length<=6&&Array.isArray(d.buyers)&&
   d.shops.every(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&
    Array.isArray(s.products)&&Array.isArray(s.orders)&&Array.isArray(s.members))
 }
@@ -723,14 +844,14 @@ export function reset(){
  mustStore(makeData())
 }
 function settleAll(d){
- const before=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled,o.paid,o.status]),ensure(s).subscriptions?.length,ensure(s).installs?.length,(ensure(s).rentals||[]).map(r=>[r.id,r.status,r.end])]))
- settleDigital(d);settleTechzone(d);settleLocation(d)
- const after=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled,o.paid,o.status]),ensure(s).subscriptions?.length,ensure(s).installs?.length,(ensure(s).rentals||[]).map(r=>[r.id,r.status,r.end])]))
+ const before=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled,o.paid,o.status,o.resto?.stage]),ensure(s).subscriptions?.length,ensure(s).installs?.length,(ensure(s).rentals||[]).map(r=>[r.id,r.status,r.end])]))
+ settleDigital(d);settleTechzone(d);settleLocation(d);settleResto(d)
+ const after=JSON.stringify(d.shops.map(s=>[s.orders.map(o=>[o.digitalSettled,o.techzoneSettled,o.paid,o.status,o.resto?.stage]),ensure(s).subscriptions?.length,ensure(s).installs?.length,(ensure(s).rentals||[]).map(r=>[r.id,r.status,r.end])]))
  return before!==after
 }
 export function admin(a){
  let d=data()
- if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a);attachLocation(d.shops.find(x=>x.id===a.sid),a)}settleAll(d);mustStore(d)}
+ if(a){apply(d,manager,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(d.shops.find(x=>x.id===a.sid),a);attachMode(d.shops.find(x=>x.id===a.sid),a);attachTechzone(d.shops.find(x=>x.id===a.sid),a);attachLocation(d.shops.find(x=>x.id===a.sid),a);attachResto(d.shops.find(x=>x.id===a.sid),a)}settleAll(d);mustStore(d)}
  else if(settleAll(d))store(d)
  return {...view(d,manager),demo:true,storageWarning:lastPersistError}
 }
@@ -834,6 +955,64 @@ export function client(auth,action){
   buyerAction(d,customer,{op:'proof',sid:s.id,id:o.id,ref:'SIM'+crypto.randomUUID(),amount,date:today(d)+'T10:00',method:account.id,token:crypto.randomUUID()})
   verify(o.payments.at(-1).id,amount)
  }
+ }else if(action.op==='demoRestoAdvance'&&auth){
+ // Simulation uniquement : la cuisine avance d'une étape, seulement
+ // si le paiement intégral est confirmé (préparation déjà lancée).
+ settleAll(d)
+ const s=d.shops.find(x=>x.id===action.sid),o=s?.orders.find(x=>x.id===action.id&&x.user===customer.userId)
+ if(!o?.resto||o.refunded)throw Error('Commande restauration introuvable')
+ if(o.resto.stage==='En attente de paiement')
+  throw Error('Préparation non lancée : paiement intégral confirmé requis. Un acompte partiel ne lance pas la cuisine.')
+ if(o.resto.stage==='Terminée')throw Error('Commande déjà terminée')
+ o.resto.stage=restoStageAfter(o.resto.stage,o.resto.fulfillment)
+ o.resto.advanced=true
+ if(o.resto.stage==='Prête'){o.delivery='Prête';o.stage='Préparation'}
+ if(o.resto.stage==='En livraison'){o.delivery='Expédiée';o.stage='Livraison'}
+ if(o.resto.stage==='À retirer'){o.delivery='Prête';o.stage='Livraison'}
+ if(o.resto.stage==='Terminée'){o.status='Livrée';o.delivery=o.resto.fulfillment==='livraison'?'Livrée':'Retirée';o.stage='Terminée';o.expires=null}
+ }else if(action.op==='order'&&auth&&Array.isArray(action.resto)&&action.resto.length){
+ // Commande restauration (simulation) : options du plat (portion,
+ // accompagnement obligatoire, cuisson, suppléments), notes cuisine,
+ // livraison ou retrait et heure souhaitée. Le prix exact est
+ // recalculé ici ; les portions sont réservées par le stock.
+ const before=new Set(d.shops.flatMap(x=>x.orders.map(o=>o.id)))
+ const priced=new Map()
+ for(const sel of action.resto){
+  const s=d.shops.find(x=>x.id===sel.sid),prod=s?.products.find(x=>x.id===sel.pid)
+  if(!prod?.resto)throw Error('Plat introuvable')
+  const pub=publicResto(prod,s)
+  if(pub.unavailableToday)throw Error(prod.name+' : rupture du jour, plat indisponible aujourd’hui.')
+  if(prod.resto.sideRequired&&!sel.side)
+   throw Error('Choisissez un accompagnement pour '+prod.name+'.')
+  if(sel.qty>pub.remaining)
+   throw Error('Portions insuffisantes pour '+prod.name+' : plus que '+pub.remaining+' portion(s) aujourd’hui.')
+  priced.set(sel.sid+'~'+sel.pid,{sel,line:restoLinePrice(prod.resto,sel)})
+ }
+ buyerAction(d,customer,{...action,resto:undefined,rentals:undefined,
+  checkout:(action.checkout||[]).map(c=>({...c,expected:undefined})),token:crypto.randomUUID()})
+ for(const s of d.shops)for(const o of s.orders){
+  if(before.has(o.id)||o.user!==customer.userId)continue
+  let delta=0;const restoLines=[]
+  for(const l of o.lines){
+   const found=priced.get(s.id+'~'+l.pid);if(!found)continue
+   const {sel,line}=found,prod=s.products.find(x=>x.id===l.pid)
+   delta+=line.total-Math.round(l.qty*l.price)
+   l.price=line.unit
+   if(line.label)l.name=prod.name+' · '+line.label
+   restoLines.push({pid:l.pid,name:prod.name,qty:l.qty,options:line.label,
+    note:String(sel.note||'').slice(0,160),unitPrice:line.unit,total:line.total,
+    portion:sel.portion||'',side:sel.side||'',cooking:sel.cooking||'',extras:[...(sel.extras||[])]})
+  }
+  if(delta){o.subtotal=(o.subtotal||o.total)+delta;o.total+=delta}
+  if(restoLines.length){
+   const sel0=action.resto.find(x=>x.sid===s.id)||{}
+   o.resto={stage:'En attente de paiement',
+    fulfillment:sel0.fulfillment==='livraison'?'livraison':'retrait',
+    wantedTime:String(sel0.wantedTime||'').slice(0,20),
+    prepMinutes:Math.max(...restoLines.map(l=>s.products.find(x=>x.id===l.pid)?.resto?.prepMinutes||20)),
+    note:String(sel0.note||'').slice(0,200),lines:restoLines}
+  }
+ }
  }else if(action.op==='order'&&auth&&Array.isArray(action.rentals)&&action.rentals.length){
  // Commande location (simulation) : dates choisies au calendrier,
  // devis exact (dégressif, livraison, caution séparée) et contrôle
@@ -879,7 +1058,23 @@ export function asShop(sid){
  if(!templates.some(x=>x[0]===sid))throw Error('Compte inconnu')
  return a=>{
  const d=data(),s=d.shops.find(x=>x.id===sid),u={...manager,email:sid+'@demo.invalid',storeScope:sid}
- if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a);attachLocation(s,a)}settleAll(d);mustStore(d)}
+ if(a?.op==='demoRestoAdvance'){
+  settleAll(d)
+  const o=s.orders.find(x=>x.id===a.id)
+  if(!o?.resto||o.refunded)throw Error('Commande restauration introuvable')
+  if(o.resto.stage==='En attente de paiement')
+   throw Error('Préparation non lancée : paiement intégral confirmé requis.')
+  if(o.resto.stage!=='Terminée'){
+   o.resto.stage=restoStageAfter(o.resto.stage,o.resto.fulfillment);o.resto.advanced=true
+   if(o.resto.stage==='Prête'){o.delivery='Prête';o.stage='Préparation'}
+   if(o.resto.stage==='En livraison'){o.delivery='Expédiée';o.stage='Livraison'}
+   if(o.resto.stage==='À retirer'){o.delivery='Prête';o.stage='Livraison'}
+   if(o.resto.stage==='Terminée'){o.status='Livrée';o.delivery=o.resto.fulfillment==='livraison'?'Livrée':'Retirée';o.stage='Terminée';o.expires=null}
+  }
+  settleAll(d);mustStore(d)
+  return {...view({...d,shops:[s]},u),demo:true,storageWarning:lastPersistError}
+ }
+ if(a){if(a.sid!==sid||a.op==='order')throw Error('Boutique non autorisée');apply(d,u,{...a,token:crypto.randomUUID()});if(a.op==='product'){attachDigital(s,a);attachMode(s,a);attachTechzone(s,a);attachLocation(s,a);attachResto(s,a)}settleAll(d);mustStore(d)}
  else if(settleAll(d))store(d)
  return {...view({...d,shops:[s]},u),demo:true,storageWarning:lastPersistError}
  }

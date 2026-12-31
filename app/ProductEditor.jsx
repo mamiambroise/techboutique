@@ -1,11 +1,12 @@
 'use client'
 import React,{useState,useRef} from 'react'
-import {Package,FileDown,Wrench,Boxes,Wifi,Shirt,Car,Palette,Clock,Smartphone,CalendarDays,Ticket,Plus,X,Check,Trash2,Store} from 'lucide-react'
+import {Package,FileDown,Wrench,Boxes,Wifi,Shirt,Car,Palette,Clock,Smartphone,CalendarDays,Ticket,Plus,X,Check,Trash2,Store,UtensilsCrossed} from 'lucide-react'
 import {kinds,fields,defaults,units,track,attributes,parseOptions} from './api/store/catalogue.js'
 import DigitalStudio from './DigitalStudio.jsx'
 import ModeStudio from './ModeStudio.jsx'
 import TechStudio from './TechStudio.jsx'
 import LocationStudio from './LocationStudio.jsx'
+import RestoStudio from './RestoStudio.jsx'
 const pics={Physique:Package,Numérique:FileDown,Service:Wrench,Pack:Boxes,Abonnement:Wifi,Variantes:Shirt,Location:Car,Personnalisable:Palette,'Sur commande':Clock,Recharge:Smartphone,Réservation:CalendarDays,Ticket}
 const steps=['Produit','Détails','Prix et stock','Publication']
 const money=n=>Number(n).toLocaleString('fr-FR')+' Ar'
@@ -18,9 +19,9 @@ export function DemoBar({s}){
 }
 export function DemoLogin({options,reset}){
  const [ask,set]=useState(false)
- const icons=[FileDown,Car,Shirt,Wifi]
+ const icons=[FileDown,Car,Shirt,Wifi,UtensilsCrossed]
  return <main className="demoLogin"><h1>TECHBOUTIQUE</h1><h2>Choisir un compte de simulation</h2><p>Chaque administrateur gère uniquement sa boutique fictive sur ce navigateur.</p><div className="switches">{options.map(([id,name],i)=>{const Icon=icons[i];return <a href={'/?demo=admin&boutique='+id} key={id}><Icon/><span>{name}<small>Admin boutique</small></span></a>})}</div>
- <p><a href="/marche?demo=1">Essayer le compte client Mialy</a></p><button className="ghost" onClick={()=>{if(ask){reset();set(false)}else set(true)}}>{ask?'Confirmer la remise à zéro des quatre simulations':'Réinitialiser les essais'}</button>{ask&&<button onClick={()=>set(false)}>Annuler</button>}</main>
+ <p><a href="/marche?demo=1">Essayer le compte client Mialy</a></p><button className="ghost" onClick={()=>{if(ask){reset();set(false)}else set(true)}}>{ask?'Confirmer la remise à zéro des simulations':'Réinitialiser les essais'}</button>{ask&&<button onClick={()=>set(false)}>Annuler</button>}</main>
 }
 export function Specifics({p,s}){
  return <div className="pDetails">{attributes(p).map(([k,v])=><div key={k}><span>{k}</span><b>{v}</b></div>)}{p.parts?.map(x=>{let q=s.products.find(z=>z.id===x.pid);return <div key={x.pid}><span>{q?.name}</span><b>{x.qty} {q?.unit}</b></div>})}</div>
@@ -47,6 +48,7 @@ export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,e
  const [modeStudio,setModeStudio]=useState(!!demo&&s.id==='mode'&&(!p.id||p.mode))
  const [techStudio,setTechStudio]=useState(!!demo&&s.id==='techzone'&&(!p.id||p.techzone))
  const [rentStudio,setRentStudio]=useState(!!demo&&s.id==='location'&&(!p.id||p.location))
+ const [restoStudio,setRestoStudio]=useState(!!demo&&s.id==='resto'&&(!p.id||p.resto))
  const [v,set]=useState(()=>({name:'',cat:'',unit:modeUnit[initialKind]||'pièce',sku:createSku(s),qty:0,price:'',kind:initialKind,...p,...(p.unknown?{qty:''}:{}),options:{...defaults(initialKind),...(p.id&&p.kind==='Numérique'?{quota:'Stock de licences'}:{}),...p.options},parts:p.parts||[]}))
  const [rows,setRows]=useState([]),[sizes,sizesTo]=useState(''),[colors,colorsTo]=useState('')
  const k=v.kind,o=v.options,matrix=k==='Variantes'&&!p.id,watched=track(v)
@@ -110,6 +112,7 @@ export default function ProductEditor({shop:s,product:p,demo,onSave,close,busy,e
  onSave(payload)
  }catch(e){setWarn(e.message)}
  }
+ if(demo&&restoStudio)return <RestoStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setRestoStudio(false):undefined}/>
  if(demo&&rentStudio)return <LocationStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setRentStudio(false):undefined}/>
  if(demo&&techStudio)return <TechStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setTechStudio(false):undefined}/>
  if(demo&&modeStudio)return <ModeStudio shop={s} product={p} onSave={onSave} close={close} busy={busy} error={error} onOtherTypes={!p.id?()=>setModeStudio(false):undefined}/>

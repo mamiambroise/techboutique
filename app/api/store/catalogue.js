@@ -7,7 +7,7 @@ const at=f('place','Lieu ou zone desservie')
 const delay=f('delay','Délai en jours','number')
 const down=f('down','Acompte indicatif (%)','percent',true)
 export const kinds={
- 'Physique':['Produit physique','Matériel, pièces et consommables',[f('brand','Marque','text',true),f('model','Modèle','text',true),f('state','État',['Neuf','Occasion','Reconditionné'])]],
+ 'Physique':['Produit physique','Matériel, pièces et consommables',[f('brand','Marque','text',true),f('model','Modèle','text',true),f('state','État',['Neuf','Occasion','Reconditionné','Fait maison'])]],
  'Numérique':['Produit numérique','Fichier, formation, licence ou accès',[f('format','Format ou support',['PDF','Word','Excel','PowerPoint','Vidéo','Audio','Images','Archive ZIP','Logiciel','Clé de licence','Formation en ligne','Autre']),f('send','Remise après paiement',['Lien envoyé au client','Envoi par e-mail','Code individuel','Activation par la boutique','Accès immédiat dès la commande gratuite']),f('usage','Droit d’utilisation',['Personnel','Commercial','Équipe']),f('quota','Disponibilité',['Illimitée','Stock de licences'])]],
  'Service':['Service','Prestation ponctuelle ou installation',[f('mode','Intervention',['Sur place','À domicile','À distance','En atelier']),f('minutes','Durée prévue (min)','number'),{...at,optional:true}]],
  'Pack':['Pack de produits','Articles et prestations réunis',[f('offer','Avantage inclus','text',true)]],
@@ -20,7 +20,7 @@ export const kinds={
  'Réservation':['Réservation','Créneau, atelier et rendez-vous',[at,f('slot','Date et heure locale','datetime-local'),f('minutes','Durée (min)','number'),down]],
  'Ticket':['Billet ou ticket','Entrée, événement ou accès',[f('event','Événement ou accès'),at,f('ticket','Catégorie du billet',['Standard','VIP','Enfant','Groupe','Autre']),f('date','Date de l’événement','date',true)]]
 }
-export const units=['pièce','m','kg','unité','mois','jour','heure','séance','licence','place','billet','pack','forfait','lot','paire','événement','week-end','semaine','an']
+export const units=['pièce','m','kg','unité','mois','jour','heure','séance','licence','place','billet','pack','forfait','lot','paire','événement','week-end','semaine','an','portion','menu']
 export const track=p=>['Physique','Variantes','Location','Ticket','Réservation'].includes(p.kind)||p.kind==='Numérique'&&p.options?.quota!=='Illimitée'
 export function fields(kind,o={}){
  let fs=kinds[kind]?.[2]||[]

@@ -88,10 +88,10 @@ function home9(){
  const towns=[...new Set(d.directory.map(s=>s.town).filter(Boolean))]
  let out='<div class="search">'+icon('Search')+'<input type="search" aria-label="Rechercher" id="q" value="'+esc(search)+'" placeholder="'+tr9('Rechercher un produit')+'">'+'<label class="camera9" title="Rechercher par ressemblance visuelle">'+icon('Camera')+'<input id="byPic9" type="file" accept="image/*" aria-label="Recherche par photo"></label>'+btn('voice',icon('Mic'),'','', 'Recherche vocale')+'</div>'
  if(!visualHits9&&!shop&&!category&&!search&&!city9&&!sort9){
- if(kit||!d.catalog.length)out+='<section class="banner9 '+(kit?'':'welcome9')+'"><small>'+(demo?'TECHZONE · DÉMO':'TECHBOUTIQUE · MADAGASCAR')+'</small><h1>'+(kit?kit.name:'Le marché des boutiques')+'</h1><b>'+(kit?currency(kit.price):'Explorez nos quatre boutiques de démonstration')+'</b>'+(kit?btn('detail','Voir le pack','light',key(kit)):btn('demo','Essayer le marché','light'))+'</section>'
+ if(kit||!d.catalog.length)out+='<section class="banner9 '+(kit?'':'welcome9')+'"><small>'+(demo?'TECHZONE · DÉMO':'TECHBOUTIQUE · MADAGASCAR')+'</small><h1>'+(kit?kit.name:'Le marché des boutiques')+'</h1><b>'+(kit?currency(kit.price):'Explorez nos boutiques de démonstration')+'</b>'+(kit?btn('detail','Voir le pack','light',key(kit)):btn('demo','Essayer le marché','light'))+'</section>'
  if(!d.catalog.length)return out+heading9('Espace visiteur')+'<div class="box stack"><p>Les boutiques préparent leurs offres. Les achats d’essai restent sur votre appareil.</p>'+login()+btn('request',tr9('Devenir boutique'),'alt')+link('/?gestion=1','Accès boutique','text')+'</div>'
  out+=d.ads.map(x=>'<div class="ad box"><small>Sponsorisé</small>'+(x.media?(/mp4$/.test(x.media)?'<video controls preload="none"':'<img alt="" loading="lazy"')+' src="/api/market?media='+encodeURIComponent(x.media)+'">'+(/mp4$/.test(x.media)?'</video>':''):'')+btn('shop',esc(x.title),'text',x.sid)+'</div>').join('')
- if(demo)out+='<div class="quick9">'+[['techzone','Laptop','Tech'],['mode','Shirt','Mode'],['location','Car','Location'],['numerique','FileDown','Numérique']].map(([k,i,n])=>btn('shop',icon(i)+n,'',k)).join('')+'</div>'
+ if(demo)out+='<div class="quick9">'+[['techzone','Laptop','Tech'],['mode','Shirt','Mode'],['location','Car','Location'],['numerique','FileDown','Numérique'],['resto','Utensils','Resto']].map(([k,i,n])=>btn('shop',icon(i)+n,'',k)).join('')+'</div>'
  }
  out+='<div class="between flow tools9">'+btn('shops',icon('Store')+tr9('Boutiques'),'text')+'<div class="row"><select aria-label="Ville" id="city9"><option value="">Toute ville</option>'+towns.map(t=>'<option '+(t===city9?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><select aria-label="Tri" id="sort9">'+['','Prix croissant','Prix décroissant','Nouveautés','En stock','Promotions','Boutiques suivies'].map(x=>'<option value="'+x+'" '+(sort9===x?'selected':'')+'>'+(x||'Trier')+'</option>').join('')+'</select></div></div>'
  out+='<div class="chips">'+['',...(shown.some(p=>!p.price)?['Gratuit']:[]),...categories].map(x=>btn('cat',esc(tr9(x||'Tout')),'chip '+(category===x?'on':''),x)).join('')+'</div>'
@@ -196,13 +196,13 @@ function demoData(client){return SimShop.client(client)}
 function hydrate(x){
  d=x;ready=true
  const list=d.catalog.map(key)
- cart={};periods={};fav=[];rentCart={}
+ cart={};periods={};fav=[];rentCart={};restoCart={}
  const restore=o=>{
  if(!o)return
  for(let k of list)if(Number.isInteger(o.cart?.[k])&&o.cart[k]>0&&o.cart[k]<=999){cart[k]=o.cart[k];if(Number.isInteger(o.periods?.[k])&&o.periods[k]>=1&&o.periods[k]<=365)periods[k]=o.periods[k]}
  if(Array.isArray(o.fav))fav=[...new Set([...fav,...o.fav.filter(k=>list.includes(k))])]
  }
- if(demo){const bag=read('demoBag9',{});if(bag&&bag.v===2){restore(bag);if(bag.rentCart)for(const k of list)if(bag.rentCart[k])rentCart[k]=bag.rentCart[k]}}
+ if(demo){const bag=read('demoBag9',{});if(bag&&bag.v===2){restore(bag);if(bag.rentCart)for(const k of list)if(bag.rentCart[k])rentCart[k]=bag.rentCart[k];if(bag.restoCart)for(const k of list)if(bag.restoCart[k])restoCart[k]=bag.restoCart[k]}}
  else if(!d.client)restore(read('guest',{}))
  if(d.client)restore({fav:d.profile.favorites})
  if(!demo&&!apk)try{
@@ -216,7 +216,7 @@ function hydrate(x){
  persist()
 }
 function persist(){
- if(demo)save('demoBag9',{v:2,cart,fav,periods,rentCart})
+ if(demo)save('demoBag9',{v:2,cart,fav,periods,rentCart,restoCart})
  else if(!d.client)save('guest',{cart,fav,periods})
  else try{sessionStorage.setItem('bag.'+d.email,JSON.stringify({cart,periods}))}catch{}
 }
@@ -273,6 +273,7 @@ function artFor(p){
  if(p.mode?.photos?.[0]&&/^data:image\//.test(p.mode.photos[0]))return '<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.mode.photos[0])+'">'
  if(p.techzone?.photos?.[0]&&/^data:image\//.test(p.techzone.photos[0]))return '<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.techzone.photos[0])+'">'
  if(p.location?.photos?.[0]&&/^data:image\//.test(p.location.photos[0]))return '<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.location.photos[0])+'">'
+ if(p.resto?.photos?.[0]&&/^data:image\//.test(p.resto.photos[0]))return '<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8 cover9" src="'+esc(p.resto.photos[0])+'">'
  if(visual9(p))return visual9(p)
  if(!saving&&p.photos?.length)return '<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(p.photos[0])+'">'
  const n=p.name.toLowerCase(),i=/vidéoprojecteur/.test(n)?'Projector':/minibus|4×4/.test(n)?'Car':/salle/.test(n)?'Building2':/arche|décoration/.test(n)?'Flower2':/baskets/.test(n)?'Footprints':/polo|t-shirt|costume/.test(n)?'Shirt':p.kind==='Numérique'?'FileDown':p.kind==='Ticket'?'Ticket':p.kind==='Recharge'?'Smartphone':/caméra|camera/.test(n)?'Camera':/routeur|router/.test(n)?'Router':/écouteur|casque/.test(n)?'Headphones':/portable|ordinateur/.test(n)?'Laptop':/forfait|internet/.test(n)?'Wifi':/installation/.test(n)?'Wrench':/kit/.test(n)?'Boxes':/téléphone/.test(n)?'Smartphone':'Package'
@@ -280,11 +281,11 @@ function artFor(p){
  return '<div class="artwork" style="--tone:'+tone+'">'+icon(i)+'</div>'
 }
 const favBtn=p=>btn('heart',icon('Heart'),'fav '+(fav.includes(key(p))?'on':''),key(p),fav.includes(key(p))?'Retirer des favoris':'Ajouter aux favoris')
-function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+((p.techzone?.demoPrice||p.location?.demoPrice)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Prix de démonstration</span></div>':'')+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):p.location?'<small>Complet sur les 60 prochains jours</small>':'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
+function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+((p.techzone?.demoPrice||p.location?.demoPrice||p.resto?.demoPrice)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Prix de démonstration</span></div>':'')+((p.resto?.dishOfDay)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Plat du jour</span></div>':'')+((p.resto&&!p.inStock)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Rupture du jour</span></div>':'')+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):p.location?'<small>Complet sur les 60 prochains jours</small>':p.resto?'<small>Rupture du jour</small>':'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
 const countShown9=a=>{const seen=new Set();let n=0;for(const p of a){if(p.mode){const k=p.sid+'~'+p.series;if(seen.has(k))continue;seen.add(k)}n++}return n}
 const product=k=>d.catalog.find(x=>key(x)===k)
 function features(p){
- if(p.location)return ''
+ if(p.location||p.resto)return ''
  const group=!p.mode&&p.series&&p.kind==='Variantes'?d.catalog.filter(x=>x.kind===p.kind&&x.sid===p.sid&&x.series===p.series):[]
  return (group.length>1?'<div class="chips">'+group.map(x=>btn('variant',esc(x.variant||x.name),'chip '+(key(x)===key(p)?'on':''),key(x))).join('')+'</div>':'')+
  (p.attributes||[]).map(([name,val])=>'<div class="between prop"><small>'+esc(name)+'</small><b>'+esc(val)+'</b></div>').join('')+
@@ -330,6 +331,7 @@ function excerptReader9(){
 }
 let modeSel={series:'',size:'',color:''}
 let rentSel={},rentCart={}
+let restoSel={},restoCart={}
 const rentToday9=()=>new Date(Date.now()+10800000).toISOString().slice(0,10)
 const dateFr9=x=>x?String(x).slice(0,10).split('-').reverse().join('/'):'—'
 // Saisie française JJ/MM/AAAA (les champs date natifs s'affichent en
@@ -425,7 +427,7 @@ function rentals9(){
  if(!d.client)return invite()
  const items=[]
  for(const o of d.orders)for(const r of o.locationRentals||[])items.push({o,r})
- const bar='<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'alt')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','primary')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'
+ const bar='<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'alt')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','primary')+btn('restoOrders',icon('Utensils')+' Mes commandes resto','alt')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'
  if(!items.length)return bar+emptyBox('Car','Mes locations','Vos réservations de véhicules, matériel, salles et décoration apparaîtront ici.',demo?btn('shop','Découvrir Mada Location','primary','location'):browse())
  return bar+items.sort((a,b)=>a.r.start.localeCompare(b.r.start)).map(({o,r})=>{
   const due=o.total-(o.paid||0)
@@ -541,11 +543,107 @@ function subscriptions9(){
  return out
 }
 
+// --- Saveurs Mada : fiche plat, options, suivi cuisine (simulation) ---
+function restoSelFor9(p){
+ const k=key(p)
+ if(!restoSel[k])restoSel[k]={portion:(p.resto.portions||[]).find(x=>x.id==='normal')?.id||p.resto.portions?.[0]?.id||'',
+  side:'',cooking:'',extras:[],note:'',fulfillment:'retrait',wantedTime:''}
+ return restoSel[k]
+}
+function restoUnit9(p,sel){
+ const z=p.resto
+ const portion=(z.portions||[]).find(x=>x.id===sel.portion)
+ const side=(z.sides||[]).find(x=>x.id===sel.side)
+ const extras=(sel.extras||[]).map(id=>(z.extras||[]).find(e=>e.id===id)).filter(Boolean)
+ return (portion?portion.price:p.price)+(side?side.price:0)+extras.reduce((n,e)=>n+e.price,0)
+}
+function restoLabel9(p,sel){
+ const z=p.resto
+ const portion=(z.portions||[]).find(x=>x.id===sel.portion)
+ const side=(z.sides||[]).find(x=>x.id===sel.side)
+ const extras=(sel.extras||[]).map(id=>(z.extras||[]).find(e=>e.id===id)).filter(Boolean)
+ return [portion&&z.portions.length>1?'Portion '+portion.label.toLowerCase():'',
+  side?side.label:'',sel.cooking?'Cuisson : '+sel.cooking:'',
+  ...extras.map(e=>'+ '+e.label)].filter(Boolean).join(' · ')
+}
+function restoDetail9(p){
+ if(!p.resto)return ''
+ const z=p.resto,sel=restoSelFor9(p),unit=restoUnit9(p,sel)
+ const prop=(k,v)=>v?'<div class="between prop"><small>'+esc(k)+'</small><b>'+esc(v)+'</b></div>':''
+ const chip=(act,v,label,on)=>'<button type="button" class="chip modeChip9 '+(on?'on':'')+'" data-act="'+act+'" data-v="'+esc(v)+'">'+esc(label)+'</button>'
+ let out='<div class="box stack restoBox9"><h2>'+(z.template==='menu'?'Menu complet — composez votre repas':'Votre plat, vos options')+'</h2>'
+ if(z.dishOfDay)out+='<p><span class="tag excerptTag9">Plat du jour</span></p>'
+ if(z.description)out+='<p>'+esc(z.description)+'</p>'
+ if(z.demoPrice)out+='<p><small>Prix de démonstration (simulation) : ce prix n’est pas un tarif réel Saveurs Mada.</small></p>'
+ out+=prop('Ingrédients',z.ingredients)+prop('Allergènes',z.allergens)+prop('Piment',z.spice)
+ out+=prop('Service',z.service+' · préparation environ '+z.prepMinutes+' min')
+ out+=prop('Disponibilité',z.unavailableToday?'Rupture du jour — revenez demain':z.remaining+' portion(s) restante(s) aujourd’hui')
+ if(z.template==='menu'&&z.components?.length){
+  out+='<h3>Composition du menu</h3>'+z.components.map(c=>prop(c.role+' · '+c.name,currency(c.price))).join('')
+  out+=prop('Somme des composants',currency(z.menuSum))
+  if(z.menuSum>p.price)out+='<p><b>Vous économisez '+currency(z.menuSum-p.price)+'</b> avec le menu.</p>'
+ }
+ if(z.portions?.length>1)out+='<div><b>Portion</b><div class="chips">'+
+  z.portions.map(x=>chip('restoPortion',x.id,x.label+' · '+currency(x.price),sel.portion===x.id)).join('')+'</div></div>'
+ if(z.sides?.length)out+='<div><b>Accompagnement'+(z.sideRequired?' (obligatoire)':'')+'</b><div class="chips">'+
+  z.sides.map(x=>chip('restoSide',x.id,x.label+(x.price?' +'+currency(x.price):''),sel.side===x.id)).join('')+'</div></div>'
+ if(z.cooking)out+='<div><b>Cuisson</b><div class="chips">'+
+  ['Saignant','À point','Bien cuit'].map(x=>chip('restoCooking',x,x,sel.cooking===x)).join('')+'</div></div>'
+ if(z.extras?.length)out+='<div><b>Suppléments</b><div class="chips">'+
+  z.extras.map(x=>chip('restoExtra',x.id,x.label+(x.price?' +'+currency(x.price):' offert'),(sel.extras||[]).includes(x.id))).join('')+'</div></div>'
+ out+='<label>Note pour la cuisine (sans piment, allergies…)<input type="text" maxlength="160" data-resto="note" value="'+esc(sel.note||'')+'" placeholder="Ex. sans piment, allergie aux arachides"></label>'
+ out+='<div><b>Livraison ou retrait</b><div class="chips">'+
+  chip('restoFulfill','retrait','Retrait au restaurant',sel.fulfillment==='retrait')+
+  chip('restoFulfill','livraison','Livraison ('+esc(z.deliveryZones)+')',sel.fulfillment==='livraison')+'</div></div>'
+ if(z.advanceOrder)out+='<label>Heure souhaitée (commande à l’avance, facultatif)<input type="text" inputmode="numeric" maxlength="5" placeholder="Ex. 12:30" data-resto="wantedTime" value="'+esc(sel.wantedTime||'')+'"></label>'
+ out+='<div class="between flow"><b>Quantité</b>'+qtyInput(units)+'</div>'
+ out+='<div class="between"><span>Sous-total</span><b class="big">'+priceLabel(unit*units)+'</b></div>'
+ if(restoLabel9(p,sel))out+='<p><small>'+esc(restoLabel9(p,sel))+'</small></p>'
+ if(z.unavailableToday)out+='<p class="warning">Rupture du jour : ce plat n’est plus commandable aujourd’hui.</p>'
+ else if(z.sideRequired&&!sel.side)out+='<p><small>Choisissez d’abord un accompagnement pour ajouter au panier.</small></p>'
+ else out+=btn('restoAdd',icon('ShoppingCart')+' Ajouter au panier','primary',key(p))
+ out+='<p><small>La préparation ne démarre qu’après paiement intégral confirmé par la boutique. Un acompte partiel ou une preuve de paiement ne lancent pas la cuisine.</small></p>'
+ return out+'</div>'
+}
+const restoSteps9=['Commande reçue','En préparation','Prête','En livraison / À retirer','Terminée']
+function restoProgress9(o){
+ const stage=o.resto?.stage||'En attente de paiement'
+ if(stage==='Annulée')return '<p><small>Commande annulée</small></p>'
+ let cur=1
+ if(stage==='En préparation')cur=2
+ if(stage==='Prête')cur=3
+ if(stage==='En livraison'||stage==='À retirer')cur=4
+ if(stage==='Terminée')cur=5
+ return '<ol class="orderSteps9" aria-label="Suivi cuisine">'+restoSteps9.map((t,i)=>
+  '<li class="'+(i<cur?'done':i===cur?'current':'')+'"><span>'+(i<cur?'✓':i+1)+'</span>'+
+  (i===1&&cur===1?'Préparation après paiement confirmé':t)+'</li>').join('')+'</ol>'
+}
+function restoOrders9(){
+ if(!d.client)return invite()
+ const items=d.orders.filter(o=>o.resto)
+ const bar='<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'alt')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt')+btn('restoOrders',icon('Utensils')+' Mes commandes resto','primary')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'
+ if(!items.length)return bar+emptyBox('Utensils','Mes commandes resto','Vos commandes Saveurs Mada apparaîtront ici, avec le suivi de préparation.',demo?btn('shop','Découvrir Saveurs Mada','primary','resto'):browse())
+ return bar+[...items].sort((a,b)=>(b.changed||b.date).localeCompare(a.changed||a.date)).map(o=>{
+  const due=o.total-(o.paid||0)
+  return '<section class="box stack"><small>'+esc(o.shop)+' · Commande N° '+code(o.id)+' · '+dateFr9(o.date)+'</small>'+
+  '<div class="success9">'+icon('CircleCheck')+esc(o.resto.stage)+'</div>'+
+  o.resto.lines.map(l=>'<p><b>'+l.qty+' × '+esc(l.name)+'</b>'+(l.options?' · '+esc(l.options):'')+(l.note?' · note : '+esc(l.note):'')+' · '+currency(l.total)+'</p>').join('')+
+  '<p>'+(o.resto.fulfillment==='livraison'?'Livraison':'Retrait au restaurant')+(o.resto.wantedTime?' · heure souhaitée '+esc(o.resto.wantedTime):'')+' · préparation environ '+o.resto.prepMinutes+' min</p>'+
+  '<p>Total '+currency(o.total)+(due>0?' · reste à régler '+currency(due):' · payé intégralement')+'</p>'+
+  restoProgress9(o)+
+  (o.resto.stage==='En attente de paiement'?'<p><small>En attente de paiement : la cuisine ne prépare pas encore. Un acompte partiel ou une preuve ne lancent pas la préparation ; seul le paiement intégral confirmé la démarre.</small></p>':'')+
+  (demo&&due>0&&o.status==='En attente'?btn('demoPartial','Simuler un acompte partiel','alt',o.id)+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',o.id):'')+
+  (demo&&!['En attente de paiement','Terminée','Annulée'].includes(o.resto.stage)?btn('demoRestoAdvance','Avancer la préparation (simulation)','alt',o.id):'')+
+  btn('restoReorder',icon('RefreshCw')+' Recommander la même chose','primary',o.id)+
+  btn('orders','Voir la commande','text')+'</section>'
+ }).join('')
+}
+
 function detail(){
  const p=product(selected)
  if(!p)return emptyBox('Package','Article indisponible','',browse())
  const coverFrame=p.digital?.coverImage&&/^data:image\//.test(p.digital.coverImage)?'<div class="card coverCard9" style="background:'+coverTone9(p)+'">':'<div class="card">'
- return '<div class="box stack">'+coverFrame+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:[...(p.mode?.photos||[]).slice(1),...(p.techzone?.photos||[]).slice(1),...(p.location?.photos||[]).slice(1)]).map(x=>'<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8" src="'+esc(x)+'">').join('')+(saving||p.mode?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.mode&&!modeComplete9(p)?'':p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+modeDetail9(p)+digitalDetail9(p)+techDetail9(p)+locationDetail9(p)+(p.location?'':p.mode&&!modeComplete9(p)?'<p><small>Choisissez d’abord couleur et '+(p.mode.template==='chaussures'?'pointure':'taille')+' ci-dessus pour ajouter au panier.</small></p>':p.inStock?controls(p):'<p>Indisponible</p>')+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
+ return '<div class="box stack">'+coverFrame+artFor(p)+favBtn(p)+'</div><div><small>'+[p.cat,p.kind].filter(Boolean).map(esc).join(' · ')+'</small><h1>'+esc(p.name)+'</h1></div><b class="big">'+priceLabel(p.price)+(p.unit?' / '+esc(p.unit):'')+'</b>'+(saving?[]:[...(p.mode?.photos||[]).slice(1),...(p.techzone?.photos||[]).slice(1),...(p.location?.photos||[]).slice(1),...(p.resto?.photos||[]).slice(1)]).map(x=>'<img loading="lazy" alt="Photo de '+esc(p.name)+'" class="artwork fit8" src="'+esc(x)+'">').join('')+(saving||p.mode?[]:p.photos||[]).slice(1).map(x=>'<img loading="lazy" alt="" class="artwork fit8" src="/api/market?media='+encodeURIComponent(x)+'">').join('')+features(p)+'<p>'+[p.series,p.mode&&!modeComplete9(p)?'':p.variant,p.warranty?'Garantie '+p.warranty:'',p.bulkQty&&p.bulkPrice!=null?'Dès '+p.bulkQty+' unités, '+currency(Math.min(p.price,p.bulkPrice))+' par unité':''].filter(Boolean).map(esc).join(' · ')+'</p>'+btn('shop',icon('Store')+esc(p.shop)+icon('ChevronRight'),'alt',p.sid)+modeDetail9(p)+digitalDetail9(p)+techDetail9(p)+locationDetail9(p)+restoDetail9(p)+(p.location||p.resto?'':p.mode&&!modeComplete9(p)?'<p><small>Choisissez d’abord couleur et '+(p.mode.template==='chaussures'?'pointure':'taille')+' ci-dessus pour ajouter au panier.</small></p>':p.inStock?controls(p):(p.resto?'<p>Rupture du jour</p>':'<p>Indisponible</p>'))+productButtons9(p)+btn('cart','Voir le panier','text')+btn('chat','Contacter le vendeur ou demander un devis','alt',p.sid)+(p.reviews||[]).map(x=>'<small>Achat vérifié · '+x.stars+'/5 · '+esc(x.comment)+'</small>').join('')+'</div>'
 }
 const lines=()=>Object.entries(cart).filter(([k])=>product(k)).map(([k,qty])=>{let p=product(k);qty=Math.min(qty,qtyLimit9(p));let n=p.kind==='Location'?(rentCart[k]?rentQuote9(p,rentCart[k]).duration:(periods[k]||1)):1;return {pid:p.id,sid:p.sid,qty,periods:n,price:n*(p.bulkQty&&p.bulkPrice!=null&&qty>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price)}})
 const total=ls=>ls.reduce((t,l)=>t+l.qty*l.price,0)
@@ -580,6 +678,9 @@ function groups(){
  const rentIncluded=included.filter(l=>product(s.id+'~'+l.pid)?.location&&rentCart[s.id+'~'+l.pid])
  if(rentIncluded.length)expected=expected-rentIncluded.reduce((v,l)=>v+l.qty*l.price,0)
   +rentIncluded.reduce((v,l)=>v+rentQuote9(product(s.id+'~'+l.pid),rentCart[s.id+'~'+l.pid]).total,0)
+ const restoIncluded=included.filter(l=>product(s.id+'~'+l.pid)?.resto&&restoCart[s.id+'~'+l.pid])
+ if(restoIncluded.length)expected=expected-restoIncluded.reduce((v,l)=>v+l.qty*l.price,0)
+  +restoIncluded.reduce((v,l)=>v+l.qty*restoUnit9(product(s.id+'~'+l.pid),restoCart[s.id+'~'+l.pid]),0)
  const digitalIncluded=included.some(l=>{const q=product(s.id+'~'+l.pid);return q?.kind==='Numérique'||!!q?.techzone})
  const mobile=(s.accounts||[]).find(x=>['MVola','Orange Money','Airtel Money'].includes(x.mode))
  if(!s.accounts?.some(x=>x.id===a.method)||(digitalIncluded&&mobile&&!a.methodChosen))a.method=(digitalIncluded&&mobile?mobile.id:s.accounts?.[0]?.id)||''
@@ -595,8 +696,9 @@ function basket(){
  let k=l.sid+'~'+l.pid,p=product(k)
  return '<div class="line stack"><div class="between"><label class="check8"><input type="checkbox" data-cart="'+esc(k)+'" '+(except.has(k)?'':'checked')+'>'+esc(p.name)+(p.mode&&p.variant?'<small>'+esc(p.variant)+'</small>':'')+'</label>'+btn('remove',icon('Trash2'),'round danger',k,'Retirer du panier')+'</div>'+
  (p.location&&rentCart[k]?(()=>{const q=rentQuote9(p,rentCart[k]);return '<small>Du '+dateFr9(rentCart[k].start)+' au '+dateFr9(rentCart[k].end)+' · '+q.duration+' '+esc(q.unit)+(q.duration>1?'s':'')+(q.discount?' · remise -'+currency(q.discount):'')+(q.deliveryFee?' · livraison '+currency(q.deliveryFee):'')+'</small><small>Acompte '+currency(q.acompte)+' · reste '+currency(q.reste)+(q.deposit?' · caution séparée '+currency(q.deposit):' · sans caution')+'</small>'})()
+  :p.resto&&restoCart[k]?'<small>'+esc(restoLabel9(p,restoCart[k])||'Sans option')+(restoCart[k].note?' · note cuisine : '+esc(restoCart[k].note):'')+'</small><small>'+(restoCart[k].fulfillment==='livraison'?'Livraison':'Retrait au restaurant')+(restoCart[k].wantedTime?' · heure souhaitée '+esc(restoCart[k].wantedTime):'')+' · préparation environ '+p.resto.prepMinutes+' min après paiement confirmé</small>'
   :p.kind==='Location'?'<div class="between"><small>Périodes de 1 '+esc(p.unit)+'</small><div class="row">'+btn('short',icon('Minus'),'round',k,'Réduire la durée')+l.periods+btn('long',icon('Plus'),'round',k,'Allonger la durée')+'</div></div><small>Nombre de biens</small>':'')+
- (()=>{const solo=included.length===1&&!ship&&!rebate;return p.location&&rentCart[k]?'<div class="between flow"><small>'+l.qty+' exemplaire(s)</small><b>'+currency(rentQuote9(p,rentCart[k]).total)+'</b></div></div>':qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small>'+(solo?'':'<b>'+priceLabel(l.price)+'</b>')+'</div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+(solo?'<small>'+priceLabel(l.price)+' / '+esc(p.unit||'unité')+'</small>':'<b>'+priceLabel(l.qty*l.price)+'</b>')+'</div></div>'})()
+ (()=>{const solo=included.length===1&&!ship&&!rebate;return p.resto&&restoCart[k]?'<div class="between flow">'+qtyInput(l.qty,k)+'<b>'+priceLabel(l.qty*restoUnit9(p,restoCart[k]))+'</b></div></div>':p.location&&rentCart[k]?'<div class="between flow"><small>'+l.qty+' exemplaire(s)</small><b>'+currency(rentQuote9(p,rentCart[k]).total)+'</b></div></div>':qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small>'+(solo?'':'<b>'+priceLabel(l.price)+'</b>')+'</div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+(solo?'<small>'+priceLabel(l.price)+' / '+esc(p.unit||'unité')+'</small>':'<b>'+priceLabel(l.qty*l.price)+'</b>')+'</div></div>'})()
  }).join('')+(!included.length?'<small>Aucun article sélectionné</small>':
  (included.some(x=>product(sid+'~'+x.pid).kind==='Location'&&!rentCart[sid+'~'+x.pid])?'<label>Début de location (JJ/MM/AAAA)<input type="text" inputmode="numeric" autocomplete="off" placeholder="JJ/MM/AAAA" data-shop="'+esc(sid)+'" data-key="start" value="'+dateFr9(a.start)+'"></label>':'')+
  (included.some(l=>!['Numérique','Recharge','Ticket','Abonnement','Service'].includes(product(sid+'~'+l.pid).kind))?'<label>Retrait ou livraison'+select(sid,'zone',[['','Retrait ou remise directe · 0 Ar'],...(s.zones||[]).map(x=>[x.id,x.label+' · '+currency(x.amount)])],a.zone)+'</label>':'<small>Sans livraison physique : activation après paiement intégral confirmé</small>')+
@@ -640,7 +742,7 @@ function orderSteps9(x){
 }
 function orders(){
  if(!d.client)return invite()
- return '<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'alt')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'+(d.orders.length?[...d.orders].sort((a,b)=>(b.changed||b.date).localeCompare(a.changed||a.date)).map(x=>{
+ return '<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'alt')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt')+btn('restoOrders',icon('Utensils')+' Mes commandes resto','alt')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'+(d.orders.length?[...d.orders].sort((a,b)=>(b.changed||b.date).localeCompare(a.changed||a.date)).map(x=>{
  let due=x.total-(x.paid||0)
  return '<section class="box stack invoice" data-order="'+esc(x.id)+'"><div class="between"><h3>'+esc(x.shop)+'</h3><span class="tag">'+esc(x.payment)+'</span></div><small>'+dateFr9(x.date)+' · N° '+code(x.id)+(x.batch?' · Groupe '+code(x.batch):'')+'</small><p>'+esc([x.status==='En attente'?x.stage||x.status:x.status,x.delivery,x.zone].filter(Boolean).join(' · '))+'</p>'+
  x.lines.map(l=>'<div><div class="between"><span>'+l.qty+' × '+esc(l.name)+'</span><b>'+currency(l.qty*l.price)+'</b></div>'+(l.download?link('/api/market?sid='+encodeURIComponent(x.sid)+'&order='+encodeURIComponent(x.id)+'&download='+encodeURIComponent(l.pid),'Télécharger mon achat','alt'):'')+'</div>').join('')+
@@ -656,6 +758,8 @@ function orders(){
  (x.digitalPending?'<p>Contenu numérique : accès après paiement intégral confirmé. Un acompte partiel ne donne pas encore accès.</p>':'')+
  (x.techzonePending?'<p>Abonnement / installation : activation après paiement intégral confirmé par la boutique. Un acompte partiel ne les active pas encore.</p>':'')+
  (x.locationPending?'<p>Réservation location en attente de confirmation : les dates ne sont bloquées définitivement qu’après paiement intégral vérifié par la boutique.</p>':'')+
+ (x.restoPending?'<p>Commande resto en attente de paiement : la cuisine ne prépare pas encore. Un acompte partiel ou une preuve ne lancent pas la préparation.</p>':'')+
+ (x.resto?'<p><b>Cuisine · '+esc(x.resto.stage)+'</b> · '+(x.resto.fulfillment==='livraison'?'Livraison':'Retrait')+(x.resto.wantedTime?' · heure souhaitée '+esc(x.resto.wantedTime):'')+'</p>'+restoProgress9(x)+(demo&&!['En attente de paiement','Terminée','Annulée'].includes(x.resto.stage)?btn('demoRestoAdvance','Avancer la préparation (simulation)','alt',x.id):'')+btn('restoOrders',icon('Utensils')+' Mes commandes resto','primary')+btn('restoReorder',icon('RefreshCw')+' Recommander la même chose','text',x.id):'')+
  ((x.locationRentals?.length)?(x.locationRentals||[]).map(r=>'<p><b>'+esc(r.name)+' · '+esc(r.status)+'</b> · du '+dateFr9(r.start)+' au '+dateFr9(r.end)+(r.deposit?' · caution '+currency(r.deposit):'')+'</p>').join('')+btn('rentals',icon('Car')+' Voir mes locations','primary'):'')+
  ((x.techzoneSubs?.length||x.techzoneInstalls?.length)?(x.techzoneSubs||[]).map(sub=>'<p><b>'+esc(sub.name)+' · '+esc(sub.status)+'</b> · jusqu’au '+dateFr9(sub.end)+'</p>').join('')+(x.techzoneInstalls||[]).map(inst=>'<p>Installation : '+(inst.slot?'créneau '+dateFr9(inst.slot)+' à '+esc(inst.slot.slice(11)):'à planifier')+'</p>').join('')+btn('subs',icon('Wifi')+' Voir mes abonnements','primary'):'')+
  (demo&&due>0&&x.status==='En attente'?'<small>Simulation uniquement — aucun transfert réel :</small>'+(()=>{const ac=(x.locationRentals||[]).filter(r=>r.status!=='Annulée').reduce((n,r)=>n+(r.acompte||0),0);const need=ac-(x.paid||0);return btn('demoPartial',need>0?'Simuler l’acompte de réservation · '+currency(need):'Simuler un acompte partiel','alt',x.id)})()+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
@@ -668,7 +772,7 @@ function orders(){
 function account(){
  const p=d.profile
  let out=d.client?'<div class="box stack"><div class="row">'+icon('UserRound')+'<h2>'+esc(p.name||'Mon profil')+'</h2></div><small>'+esc(demo?'Mialy · Compte fictif':d.email)+'</small>'+(demo?'<p>Les essais restent sur cet appareil. Utilisez uniquement des données fictives.</p>':'<form class="stack" id="profile">'+field('name','Nom',p.name)+field('phone','Téléphone',p.phone,30)+field('address','Adresse',p.address,110)+submit('Enregistrer mon profil')+'</form>')+'</div>':invite()
- out+='<div class="box stack">'+(d.client?btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'primary')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt'):'')+btn('fav',icon('Heart')+' '+tr9('Favoris'),'alt')+btn('alerts',icon('Bell')+' Notifications','alt')+btn('comparison','Comparatif ('+compare9.length+')','alt')+btn('night',read('dark9',false)?'Mode clair':'Mode sombre','text')+btn('lite',saving?'Afficher les images':'Économiser les données','text')+btn('lang',mg?'Navigation en français':'Fikarohana amin’ny teny malagasy','text')+'</div>'
+ out+='<div class="box stack">'+(d.client?btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'primary')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt')+btn('restoOrders',icon('Utensils')+' Mes commandes resto','alt'):'')+btn('fav',icon('Heart')+' '+tr9('Favoris'),'alt')+btn('alerts',icon('Bell')+' Notifications','alt')+btn('comparison','Comparatif ('+compare9.length+')','alt')+btn('night',read('dark9',false)?'Mode clair':'Mode sombre','text')+btn('lite',saving?'Afficher les images':'Économiser les données','text')+btn('lang',mg?'Navigation en français':'Fikarohana amin’ny teny malagasy','text')+'</div>'
  if(d.client)out+='<div class="box stack"><h2>Messages et fidélité</h2>'+d.directory.map(s=>btn('chat',esc(s.name)+' · '+s.points+' pts · '+(d.messages||[]).filter(x=>x.sid===s.id).length+' messages','alt',s.id)).join('')+'</div>'
  if(!d.office)out+='<div class="box stack">'+btn('request',icon('Store')+' Devenir boutique','alt')+btn('shops','Boutiques et revendeurs '+icon('ChevronRight'),'text')+'</div>'
  if(!demo){
@@ -689,10 +793,10 @@ function render(){
  document.body.classList.toggle('dark9',read('dark9',false))
  document.body.classList.toggle('lite9',saving)
  $('header').innerHTML=btn('reset',icon('Store')+'<span>TECH<span>BOUTIQUE</span></span>','brand')+'<div class="row">'+btn('alerts',icon('Bell'),'notify9','','Notifications')+btn('account',icon('UserRound')+esc(d.client?(demo?'Mialy':'Mon compte'):d.office?'Gestion':'Visiteur'),'pill')+'</div>'
- $('nav').innerHTML=tabs.map(([k,i,n])=>btn(k,icon(i)+tr9(n)+(k==='inbox'&&d.directory.some(s=>unread9(s.id))?'<b>•</b>':'')+(k==='cart'&&lines().length?'<b>'+lines().reduce((s,x)=>s+x.qty,0)+'</b>':''),(tab===k||tab==='chat'&&k==='inbox'||(tab==='library'||tab==='subs'||tab==='rentals')&&k==='orders')?'on':'')).join('')
+ $('nav').innerHTML=tabs.map(([k,i,n])=>btn(k,icon(i)+tr9(n)+(k==='inbox'&&d.directory.some(s=>unread9(s.id))?'<b>•</b>':'')+(k==='cart'&&lines().length?'<b>'+lines().reduce((s,x)=>s+x.qty,0)+'</b>':''),(tab===k||tab==='chat'&&k==='inbox'||(tab==='library'||tab==='subs'||tab==='rentals'||tab==='restoOrders')&&k==='orders')?'on':'')).join('')
  const banner=(d.storageWarning?'<div class="demo" role="alert"><strong>'+esc(d.storageWarning)+'</strong></div>':'')+(demo?'<div class="demo between"><strong>Simulation</strong>'+link('/?demo=admin&boutique='+encodeURIComponent(shop||product(selected)?.sid||''),'Vue boutique','text')+btn('exit','Quitter')+'</div>':offline&&tab!=='home'?'<div class="demo">Connexion indisponible</div>':'')
- let page={chat:thread9,home:home9,inbox:messages9,alerts:alerts9,library:library9,subs:subscriptions9,rentals:rentals9,comparison:()=>compare9.length?grid(compare9.map(product).filter(Boolean)):emptyBox('Boxes','Aucun article sélectionné','Touchez Comparer sur une fiche article.',browse()),detail,cart:basket,account,orders,shops,request:requestShop,fav:()=>{const a=d.catalog.filter(p=>fav.includes(key(p)));return a.length?grid(a):emptyBox('Heart','Aucun favori','Touchez le cœur sur une fiche pour la retrouver ici.',browse())}}
- let title=tabs.find(x=>x[0]===tab)?.[2]||({alerts:'Notifications',comparison:'Comparatif',library:tr9('Mes fichiers'),subs:'Mes abonnements',rentals:'Mes locations',fav:tr9('Favoris'),chat:'Messagerie',detail:'Fiche article',request:'Devenir boutique',shops:'Boutiques'})[tab]
+ let page={chat:thread9,home:home9,inbox:messages9,alerts:alerts9,library:library9,subs:subscriptions9,rentals:rentals9,restoOrders:restoOrders9,comparison:()=>compare9.length?grid(compare9.map(product).filter(Boolean)):emptyBox('Boxes','Aucun article sélectionné','Touchez Comparer sur une fiche article.',browse()),detail,cart:basket,account,orders,shops,request:requestShop,fav:()=>{const a=d.catalog.filter(p=>fav.includes(key(p)));return a.length?grid(a):emptyBox('Heart','Aucun favori','Touchez le cœur sur une fiche pour la retrouver ici.',browse())}}
+ let title=tabs.find(x=>x[0]===tab)?.[2]||({alerts:'Notifications',comparison:'Comparatif',library:tr9('Mes fichiers'),subs:'Mes abonnements',rentals:'Mes locations',restoOrders:'Mes commandes resto',fav:tr9('Favoris'),chat:'Messagerie',detail:'Fiche article',request:'Devenir boutique',shops:'Boutiques'})[tab]
  $('main').innerHTML=banner+excerptReader9()+(tab==='home'?'':'<h1 class="title row">'+btn('back',icon('ArrowLeft'),'round','','Retour')+title+'</h1>')+'<div class="'+(['home','fav'].includes(tab)?'':'narrow')+'">'+page[tab]()+'</div>'
 }
 async function action(op,data){
@@ -719,12 +823,12 @@ async function action(op,data){
 }
 function backShop(){
  if(tab==='home'){if(shop||search||category){shop=search=category='';go('home');return true}return false}
- go(tab==='detail'&&prior!=='detail'?prior:tab==='library'||tab==='subs'||tab==='rentals'?'orders':tab==='chat'?'inbox':tab==='request'?'account':'home');return true
+ go(tab==='detail'&&prior!=='detail'?prior:tab==='library'||tab==='subs'||tab==='rentals'||tab==='restoOrders'?'orders':tab==='chat'?'inbox':tab==='request'?'account':'home');return true
 }
 window.backShop=backShop
 async function handle(a,v,form){
  if(a==='reset'||a==='home'||a==='shop'||a==='cat'){visualHits9=null;sort9=city9=''}
- if(a==='inbox'||a==='library'||a==='subs'||a==='rentals'||a==='alerts'||a==='comparison'||a==='fav')return go(a)
+ if(a==='inbox'||a==='library'||a==='subs'||a==='rentals'||a==='restoOrders'||a==='alerts'||a==='comparison'||a==='fav')return go(a)
  if(a==='shop'){sort9=city9=''}
  if(a==='detail')remember9('recent',[v,...list9('recent').filter(k=>k!==v)].slice(0,12))
  if(a==='lang'||a==='lite'||a==='night'){
@@ -793,6 +897,43 @@ async function handle(a,v,form){
   await action(a,{id:oid,sid:x.sid,rentalId});render()
   toast(a==='demoCancelRental'?'Réservation annulée en simulation':'Location prolongée d’un jour en simulation');return
  }
+ if(a==='restoPortion'||a==='restoSide'||a==='restoCooking'||a==='restoExtra'||a==='restoFulfill'){
+  const p=product(selected);if(!p?.resto)return
+  const sel=restoSelFor9(p)
+  if(a==='restoPortion')sel.portion=v
+  else if(a==='restoSide')sel.side=v
+  else if(a==='restoCooking')sel.cooking=sel.cooking===v?'':v
+  else if(a==='restoFulfill')sel.fulfillment=v
+  else sel.extras=(sel.extras||[]).includes(v)?sel.extras.filter(x=>x!==v):[...(sel.extras||[]),v]
+  render();return
+ }
+ if(a==='restoAdd'){
+  const p=product(v);if(!p?.resto)return
+  const sel=restoSelFor9(p)
+  if(p.resto.unavailableToday||!p.inStock)throw Error('Rupture du jour : ce plat n’est plus commandable aujourd’hui.')
+  if(p.resto.sideRequired&&!sel.side)throw Error('Choisissez d’abord un accompagnement.')
+  if(units>p.resto.remaining)throw Error('Il ne reste que '+p.resto.remaining+' portion(s) aujourd’hui.')
+  cart[v]=units;restoCart[v]={...sel,extras:[...(sel.extras||[])]};except.delete(v);persist();go('cart')
+  toast('Plat ajouté au panier avec vos options');return
+ }
+ if(a==='demoRestoAdvance'&&demo){
+  const x=d.orders.find(o=>o.id===v)
+  await action('demoRestoAdvance',{id:v,sid:x.sid});render();toast('Préparation avancée en simulation');return
+ }
+ if(a==='restoReorder'){
+  const x=d.orders.find(o=>o.id===v);if(!x?.resto)return
+  let added=0
+  for(const l of x.resto.lines){
+   const p=product(x.sid+'~'+l.pid);if(!p||!p.inStock)continue
+   const k=key(p)
+   cart[k]=Math.min(999,(cart[k]||0)+l.qty)
+   restoCart[k]={portion:l.portion||'',side:l.side||'',cooking:l.cooking||'',extras:[...(l.extras||[])],
+    note:l.note||'',fulfillment:x.resto.fulfillment||'retrait',wantedTime:x.resto.wantedTime||''}
+   except.delete(k);added++
+  }
+  if(!added)throw Error('Ces plats sont en rupture du jour, impossible de recommander maintenant.')
+  persist();go('cart');toast('Même commande remise au panier (simulation)');return
+ }
  if(a==='demoRenew'&&demo){
   const [oid,subId]=v.split('~'),x=d.orders.find(o=>o.id===oid)
   await action('demoRenew',{id:oid,sid:x.sid,subId});render();toast('Abonnement renouvelé en simulation · aucun transfert réel');return
@@ -853,7 +994,7 @@ async function handle(a,v,form){
  if(a==='demo'||a==='demoLogin'||a==='demoGuest'){sort9=city9='';visualHits9=null;compare9=[];startDemo(a!=='demoGuest');return}
  if(a==='exit'){compare9=[];sort9=city9='';draft={};except.clear();contact='';
  if(!apk&&params.has('demo')){location.replace('/marche.html');return}
- d=empty();ready=false;tab='home';shop=category=search='';cart={};periods={};fav=[];rentCart={};$('main').innerHTML='<p>Ouverture du marché…</p>';return live()
+ d=empty();ready=false;tab='home';shop=category=search='';cart={};periods={};fav=[];rentCart={};restoCart={};$('main').innerHTML='<p>Ouverture du marché…</p>';return live()
  }
 
  if(a==='reload'){if(!demo)await live();else{hydrate(demoData(d.client));render()};return}
@@ -864,7 +1005,7 @@ async function handle(a,v,form){
  if(['add','more','less','remove'].includes(a)){
  if(!product(v))return
  let n=(cart[v]||0)+(a==='less'?-1:1)
- if(n<=0||a==='remove'){delete cart[v];delete periods[v]}
+ if(n<=0||a==='remove'){delete cart[v];delete periods[v];delete restoCart[v]}
  else if(n<=999&&product(v).inStock){cart[v]=n;if(a==='add')toast('Article ajouté au panier')}
  else toast('Quantité indisponible')
  persist();render();return
@@ -888,6 +1029,7 @@ async function handle(a,v,form){
  if(a==='order'){
  data.lines=chosen()
  data.rentals=data.lines.filter(l=>product(l.sid+'~'+l.pid)?.location&&rentCart[l.sid+'~'+l.pid]).map(l=>({sid:l.sid,pid:l.pid,...rentCart[l.sid+'~'+l.pid]}))
+ data.resto=data.lines.filter(l=>product(l.sid+'~'+l.pid)?.resto&&restoCart[l.sid+'~'+l.pid]).map(l=>({sid:l.sid,pid:l.pid,qty:l.qty,...restoCart[l.sid+'~'+l.pid]}))
  if(!data.note.trim()||!data.lines.length)throw Error('Vérifiez les coordonnées et les articles.')
  data.checkout=groups().filter(x=>x.included.length).map(({s,a,expected,ship})=>{
  if(expected&&!a.method)throw Error('Sélectionnez le paiement pour '+s.name)
@@ -908,7 +1050,7 @@ async function handle(a,v,form){
  }
  await action(a,data)
  if(a==='message')thread=''
- if(a==='order'){for(let l of data.lines){let k=l.sid+'~'+l.pid;delete cart[k];delete periods[k];delete rentCart[k]}draft={};except.clear();contact='';persist();go('orders');toast(demo?'Commande fictive créée':'Commande envoyée')}
+ if(a==='order'){for(let l of data.lines){let k=l.sid+'~'+l.pid;delete cart[k];delete periods[k];delete rentCart[k];delete restoCart[k]}draft={};except.clear();contact='';persist();go('orders');toast(demo?'Commande fictive créée':'Commande envoyée')}
  else{render();toast(demo?'Simulation enregistrée':'Enregistré')}
  }
 }
@@ -949,6 +1091,7 @@ document.addEventListener('input',e=>{
  }
  if(t.dataset.shop){const data=draft[t.dataset.shop];if(t.dataset.key==='start'){const iso=parseFrDate9(t.value);if(iso)data.start=iso}else data[t.dataset.key]=t.value;if(t.dataset.key==='coupon')data.percent=0}
  if(t.name==='note')contact=t.value
+ if(t.dataset.resto){const p=product(selected);if(p?.resto)restoSelFor9(p)[t.dataset.resto]=t.value}
 })
 document.addEventListener('submit',e=>{e.preventDefault();dispatch(e.target.dataset.op||e.target.id,'',e.target)})
 document.addEventListener('input',e=>{if(e.target.id==='q'){visualHits9=null;search=e.target.value;$('#results').innerHTML=results9()}})
@@ -964,7 +1107,7 @@ setInterval(async()=>{
  for(const o of d.orders)if(!mergedOrders.some(x=>x.id===o.id))mergedOrders.push(o)
  const mergedMessages=[...(fresh.messages||[])]
  for(const m of d.messages||[])if(!mergedMessages.some(x=>x.id===m.id))mergedMessages.push(m)
- if(JSON.stringify([d.orders,d.messages])!==JSON.stringify([mergedOrders,mergedMessages])){if(!$('form input:focus')&&!$('details[open]')){d.orders=mergedOrders;d.messages=mergedMessages;if(['orders','chat','inbox','alerts','library','subs','rentals'].includes(tab))render()}}
+ if(JSON.stringify([d.orders,d.messages])!==JSON.stringify([mergedOrders,mergedMessages])){if(!$('form input:focus')&&!$('details[open]')){d.orders=mergedOrders;d.messages=mergedMessages;if(['orders','chat','inbox','alerts','library','subs','rentals','restoOrders'].includes(tab))render()}}
  }catch{}
 },9000)
 if(params.has('demo')){startDemo(params.get('demo')!=='visitor');if(['library','subs','rentals','inbox','orders'].includes(params.get('page')))go(params.get('page'))}
