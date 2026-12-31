@@ -222,6 +222,23 @@ reset()
  assert.equal(q.refund,300000,'annulation : jamais plus que le payé')
 }
 
+// 7c. Anciennes réservations dupliquées avec champs cachés différents
+// (pid/total/caution), même commande ou commande absente : fusionnées.
+// Deux commandes distinctes ou des dates distinctes : préservées.
+{
+ const base={name:'Minibus 15 places',person:'Fara Démo',start:'2026-12-31',end:'2027-01-02',
+  qty:1,status:'En attente de confirmation',acompte:90000,paid:0}
+ const d={shops:[{id:'location',products:[],orders:[],members:[],biz:{rentals:[
+  {...base,id:'a',pid:'old1',order:'o1',total:300000,deposit:400000},
+  {...base,id:'b',pid:'old2',order:'o1',total:240000,deposit:600000},
+  {...base,id:'c',pid:'old3',total:300000,deposit:400000},
+  {...base,id:'d',pid:'old1',order:'o2',total:300000,deposit:400000},
+  {...base,id:'e',pid:'old1',order:'o3',start:'2027-02-01',end:'2027-02-02',total:300000,deposit:400000}]}}]}
+ dedupeRentals(d)
+ assert.equal(d.shops[0].biz.rentals.length,3,
+  'doublons anciennes données fusionnés, commandes/dates distinctes préservées')
+}
+
 // 8. Garde-fous source : entrée directe, client, libellés TECHZONE.
 {
  const editor=fs.readFileSync(new URL('./app/ProductEditor.jsx',import.meta.url),'utf8')
@@ -253,5 +270,14 @@ reset()
   'libellé TECHZONE : installation plus étiquetée Étude')
  const page=fs.readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
  assert.ok(page.includes('Réservations Mada Location')&&page.includes('Cautions en attente'))
+ assert.ok(page.includes('seenRent')&&page.includes('r.count>1'),
+  'résumé Admin : lignes identiques dédupliquées avec compteur')
+ assert.ok(!marche.includes('type="date"'),'marché : plus de champ date natif MM/JJ/AAAA')
+ assert.ok(marche.includes('parseFrDate9')&&marche.includes('rentDay'),
+  'saisie JJ/MM/AAAA + calendrier cliquable')
+ assert.ok(marche.includes('dateFr9(x.date)'),'date de commande en JJ/MM/AAAA')
+ const commerce=fs.readFileSync(new URL('./app/Commerce.jsx',import.meta.url),'utf8')
+ assert.ok(commerce.includes('dateFr(x.start)')&&commerce.includes('dateFr(o.date)'),
+  'Admin Planning/commandes : dates JJ/MM/AAAA')
 }
 console.log('OK • Mada Location : devis, disponibilité, double réservation refusée, acompte sans confirmation, paiement intégral confirme, prolongation, annulation, persistance, migration')

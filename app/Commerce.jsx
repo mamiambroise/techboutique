@@ -3,6 +3,7 @@ import React,{useState} from 'react'
 import {right,electronic,receiptsByMode} from './api/store/commerce.js'
 const money=n=>Number(n||0).toLocaleString('fr-FR')+' Ar'
 const short=id=>id?.slice(0,8).toUpperCase()
+const dateFr=x=>x?String(x).slice(0,10).split('-').reverse().join('/'):'—'
 export function Commerce({s,db,api,active}){
  const {btn,form,fld:f,match,search,section,row,list,nav}=api
  const [filter,set]=useState('Toutes'),[room,choose]=useState('')
@@ -12,15 +13,15 @@ export function Commerce({s,db,api,active}){
  const actOrder=(o)=>{let due=o.total-(o.paid||0),pay=o.payment,can=o.status==='En attente',credit=o.method?.id==='credit',cash=o.method?.id==='cash'
  return <section key={o.id} className="order8">
  <div className="heading"><h3>N° {short(o.id)}</h3><b className="chip">{money(o.total)}</b></div>
- <small>{o.date} · {o.email} · Groupe {short(o.batch)}</small>
+ <small>{dateFr(o.date)} · {o.email} · Groupe {short(o.batch)}</small>
  <p>{o.lines.map(l=>l.qty+' × '+l.name).join(', ')}</p>
  <div className="states8"><span>Commande<b>{can?o.stage||o.status:o.status}</b></span><span>Paiement<b>{pay}</b></span><span>Livraison<b>{o.delivery||'À préparer'}</b></span></div>
  <p>{[o.zone,o.address,o.note].filter(Boolean).join(' · ')}</p>
- {o.bookings?.map(x=><p key={x.pid}>{x.name} · {x.start} au {x.end} · Caution {money(x.deposit)}</p>)}
+ {o.bookings?.map(x=><p key={x.pid}>{x.name} · {dateFr(x.start)} au {dateFr(x.end)} · Caution {money(x.deposit)}</p>)}
  {!trainee&&<><b>{o.method?.mode} {o.method?.label} · Solde {money(due)}</b>
  {o.payments?.map(x=><div key={x.id} className="settle">
  <b>{x.mode} · {money(x.amount)} · {x.state}</b>
- <small>{[x.date,x.ref,x.phone,how(o,x)?.number||x.destination,x.by,x.reason].filter(Boolean).join(' · ')}</small>
+ <small>{[dateFr(x.date),x.ref,x.phone,how(o,x)?.number||x.destination,x.by,x.reason].filter(Boolean).join(' · ')}</small>
  {x.proof&&<a href={'/api/store?proof='+encodeURIComponent(x.proof)} download>Télécharger le justificatif</a>}
  {x.state==='À vérifier'&&right(s.role,s.extras,x.mode)&&<div className="toolbar">
  {action('Vérifier','verifyPayment',<><p>{o.email} · {x.mode} · {x.ref}</p><b>{money(x.amount)}</b><p>Consultez le relevé du compte destinataire. Une capture seule ne confirme pas la réception.</p>{f('amount','Montant réellement reçu (Ar)','number')}<label className="check"><input type="checkbox" name="checked" required/>Référence, compte et montant vérifiés</label></>,{id:o.id,entry:x.id,decision:'Confirmer'},'')}
@@ -63,7 +64,7 @@ export function Commerce({s,db,api,active}){
  {action('Proposer un article','replyShop',<>{f('pid','Article',s.products.filter(x=>x.visible).map(x=>[x.id,x.name]))}{f('qty','Quantité','number',1)}{f('message','Message','text','Voici ma proposition au tarif du catalogue.')}</>,{id:who.id})}
  {action('Réponse rapide','replyShop',f('message','Réponse',['Bonjour, comment puis-je vous aider ?','Votre commande est prête.','Merci pour votre achat !']),{id:who.id})}</div></>:<p>Les messages et demandes de devis de vos clients apparaîtront ici.</p>}</>)
  }
- if(active==='Planning')return section('Locations et cautions',<>{search}{list(s.orders.flatMap(o=>(o.bookings||[]).map(x=>({...x,id:o.id+'-'+x.pid,o}))).filter(x=>['En attente','Livrée'].includes(x.o.status)&&match(x)).sort((a,b)=>a.start.localeCompare(b.start)),x=>row(x.start+' au '+x.end,x.name+' · '+x.o.email+' · '+x.o.status,money(x.deposit),x.o.deposit?.state||'Caution à suivre'))}</>,btn('Voir les commandes',()=>nav('Commandes')) )
+ if(active==='Planning')return section('Locations et cautions',<>{search}{list([...new Map(s.orders.flatMap(o=>(o.bookings||[]).map(x=>({...x,id:o.id+'-'+x.pid,o}))).filter(x=>['En attente','Livrée'].includes(x.o.status)&&match(x)).map(x=>[x.o.id+'~'+x.pid+'~'+x.start+'~'+x.end,x])).values()].sort((a,b)=>a.start.localeCompare(b.start)),x=>row(dateFr(x.start)+' au '+dateFr(x.end),x.name+' · '+x.o.email+' · '+x.o.status,money(x.deposit),x.o.deposit?.state||'Caution à suivre'))}</>,btn('Voir les commandes',()=>nav('Commandes')) )
  if(active==='Fichiers et photos')return section('Fichiers et photos',<>
  <p>{(s.storageUsed/1e6).toFixed(2)} Mo utilisés sur {s.storageMB} Mo · fichiers numériques privés</p>
  <progress value={s.storageUsed||0} max={s.storageMB*1000000}/><p>Les clients accèdent à tous les fichiers actifs après règlement complet. L’archivage conserve les achats antérieurs. {db.demo?'Les transferts sont désactivés dans la démo.':''}</p>

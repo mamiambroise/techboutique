@@ -179,7 +179,7 @@ function library9(){
   const pids=new Set([...grants.map(g=>g.pid),...extraFiles.map(({f})=>f.pid)].filter(Boolean))
   const bought=[...new Set(o.lines.filter(l=>!pids.size||pids.has(l.pid)).map(l=>l.name).filter(Boolean))]
   const title=(bought.length?bought:[...new Set([...grants.map(g=>g.title),...extraFiles.map(({f})=>f.title||f.name)])]).join(' · ')
-  return '<section class="box stack"><small>'+esc(o.shop)+' · '+esc(o.date)+'</small><div class="success9">'+icon('CircleCheck')+(o.total?'Paiement confirmé':'Achat gratuit')+' · '+plural9(count,'contenu','contenus')+'</div><h2>'+esc(title)+'</h2>'+
+  return '<section class="box stack"><small>'+esc(o.shop)+' · '+dateFr9(o.date)+'</small><div class="success9">'+icon('CircleCheck')+(o.total?'Paiement confirmé':'Achat gratuit')+' · '+plural9(count,'contenu','contenus')+'</div><h2>'+esc(title)+'</h2>'+
   grants.map(g=>grantCard9(o,g,g.type==='file'?(o.files||[]).findIndex(f=>f.name===g.name):null)).join('')+
   extraFiles.map(({f,index})=>{
    const ext=f.name.split('.').at(-1).toUpperCase(),k=o.id+'~'+index
@@ -331,6 +331,13 @@ function excerptReader9(){
 let modeSel={series:'',size:'',color:''}
 let rentSel={},rentCart={}
 const rentToday9=()=>new Date(Date.now()+10800000).toISOString().slice(0,10)
+const dateFr9=x=>x?String(x).slice(0,10).split('-').reverse().join('/'):'—'
+// Saisie française JJ/MM/AAAA (les champs date natifs s'affichent en
+// MM/JJ/AAAA sur certains téléphones) : retourne l'ISO ou null.
+const parseFrDate9=v=>{const m=String(v||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!m)return null
+ const iso=m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0')
+ const dt=new Date(iso+'T00:00:00Z')
+ return !isNaN(dt)&&dt.toISOString().slice(0,10)===iso?iso:null}
 const rentAdd9=(x,n)=>new Date(Date.parse(x+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
 const rentDays9=(a,b)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000)
 function rentQuote9(p,sel){
@@ -380,7 +387,7 @@ function locationDetail9(p){
   const day=rentAdd9(rentToday9(),i)
   const out=rentBlocked9(p,day,day)||rentTaken9(p,day,day)>=z.qty
   const inSel=day>=sel.start&&day<=sel.end
-  cal+='<span class="chip modeChip9 '+(inSel?'on':'')+(out?' modeOut9':'')+'" '+(out?'aria-label="'+dateFr9(day)+' indisponible"':'')+'>'+day.slice(8)+'/'+day.slice(5,7)+(out?' · complet':'')+'</span>'
+  cal+='<button type="button" class="chip modeChip9 '+(inSel?'on':'')+(out?' modeOut9':'')+'" data-act="rentDay" data-v="'+day+'"'+(out?' disabled aria-disabled="true"':'')+' aria-label="'+dateFr9(day)+(out?' indisponible':' choisir cette date')+'">'+day.slice(8)+'/'+day.slice(5,7)+(out?' · complet':'')+'</button>'
  }
  cal+='</div>'
  return '<div class="box stack rentBox9"><h2>Location — choisissez vos dates</h2>'+
@@ -397,8 +404,8 @@ function locationDetail9(p){
  (req.length?'<p><small>'+esc(req.join(' · '))+'</small></p>':'')+
  (z.conditions?'<p><small>'+esc(z.conditions)+'</small></p>':'')+
  '<h3>Disponibilité</h3>'+cal+
- '<div class="duo"><label>Début (JJ/MM/AAAA)<input type="date" lang="fr" data-rent="start" value="'+esc(sel.start)+'"><small>'+dateFr9(sel.start)+'</small></label>'+
- '<label>Fin (JJ/MM/AAAA)<input type="date" lang="fr" data-rent="end" value="'+esc(sel.end)+'"><small>'+dateFr9(sel.end)+'</small></label>'+
+ '<div class="duo"><label>Début (JJ/MM/AAAA)<input type="text" inputmode="numeric" autocomplete="off" placeholder="JJ/MM/AAAA" data-rent="start" value="'+dateFr9(sel.start)+'"></label>'+
+ '<label>Fin (JJ/MM/AAAA)<input type="text" inputmode="numeric" autocomplete="off" placeholder="JJ/MM/AAAA" data-rent="end" value="'+dateFr9(sel.end)+'"></label>'+
  (z.priceHour?'<label>Heures (location horaire le même jour, 0 = journée)<input type="number" min="0" max="24" data-rent="hours" value="'+sel.hours+'"></label>':'')+
  '<label>Exemplaires<input type="number" min="1" max="'+z.qty+'" data-rent="qty" value="'+sel.qty+'"></label></div>'+
  (z.deliveryFee?'<label class="check8"><input type="checkbox" data-rent="delivery" '+(sel.delivery?'checked':'')+'>Livraison / installation ('+currency(z.deliveryFee)+' · '+esc(z.deliveryZone)+')</label>':'')+
@@ -424,12 +431,12 @@ function rentals9(){
   const due=o.total-(o.paid||0)
   return '<section class="box stack"><small>'+esc(o.shop)+' · Commande N° '+code(o.id)+'</small>'+
   '<div class="success9">'+icon('CircleCheck')+esc(r.status)+'</div><h2>'+esc(r.name)+'</h2>'+
-  '<p>Du <b>'+dateFr9(r.start)+'</b> au <b>'+dateFr9(r.end)+'</b> · '+r.qty+' exemplaire(s)'+(r.extended?' · prolongée '+r.extended+' fois':'')+'</p>'+
+  '<p>Du <b>'+dateFr9(r.start)+'</b> au <b>'+dateFr9(r.end)+'</b> · '+(Math.max(1,rentDays9(r.start,r.end)+1))+' jour(s) · '+r.qty+' exemplaire(s)'+(r.extended?' · prolongée '+r.extended+' fois':'')+'</p>'+
   '<p>Total '+currency(r.total)+' · acompte prévu '+currency(r.acompte)+(due>0?' · reste à régler sur la commande '+currency(due):' · payé intégralement')+'</p>'+
   (r.deposit?'<p>Caution séparée à la remise : <b>'+currency(r.deposit)+'</b> (remboursable après état des lieux)</p>':'<p>Sans caution.</p>')+
   (r.status==='En attente de confirmation'?'<p><small>En attente de confirmation : les dates ne sont bloquées définitivement qu’après paiement intégral vérifié par la boutique. Un acompte partiel ou une preuve ne confirme pas la réservation.</small></p>':'')+
   (r.status==='Confirmée'?'<p><small>Réservation confirmée, dates bloquées. Pensez à la caution et aux pièces demandées à la remise'+(r.requirements?.licence?', permis de conduire inclus':'')+'.</small></p>':'')+
-  (r.status==='Annulée'?'<p><small>Annulée'+(r.refund?' · remboursement simulé '+currency(r.refund)+' ('+r.refundPct+' %)':' · aucun remboursement selon les conditions')+'</small></p>':'')+
+  (r.status==='Annulée'?(()=>{const refund=Math.min(r.refund||0,o.paid||r.paid||0);return '<p><small>Annulée'+(refund?' · remboursement simulé '+currency(refund)+(r.refundPct?' ('+r.refundPct+' %)':''):' · aucun remboursement selon les conditions')+'</small></p>'})():'')+
   (demo&&due>0&&r.status!=='Annulée'?btn('demoPay','Payer le reste en simulation · '+currency(due),'primary',o.id):'')+
   (demo&&r.status!=='Annulée'?'<div class="row flow">'+btn('demoExtendRental','Prolonger d’un jour (simulation, jour ajouté à régler)','alt',o.id+'~'+r.id)+btn('demoCancelRental','Annuler la réservation (simulation)','danger',o.id+'~'+r.id)+'</div>':'')+
   btn('orders','Voir la commande','text')+'</section>'
@@ -500,7 +507,6 @@ function techDetail9(p){
  if(z.delivery&&(z.delivery.zones||z.delivery.pickup))out+='<p><small>'+esc([z.delivery.zones,z.delivery.pickup?'Retrait boutique possible':'',z.delivery.delay?'Délai '+z.delivery.delay:''].filter(Boolean).join(' · '))+'</small></p>'
  return out+'</div>'
 }
-const dateFr9=x=>x?String(x).slice(0,10).split('-').reverse().join('/'):'—'
 function subscriptions9(){
  if(!d.client)return invite()
  const subs=[],installs=[],pending=[]
@@ -559,7 +565,7 @@ const excerptBadge9=p=>(+p.price>0&&p.digital?.excerpt?'<div class="excerptBadge
 const qtyLimit9=p=>isDigitalFile9(p)?1:999
 const qtyInput=(n,k='')=>'<div class="row adjust">'+btn(k?'less':'down',icon('Minus'),'round',k,'Diminuer')+'<input aria-label="Quantité" data-qty="'+esc(k)+'" type="number" min="1" max="999" value="'+n+'">'+btn(k?'more':'up',icon('Plus'),'round',k,'Augmenter')+'</div>'
 const cost=(p,n)=>p.bulkQty&&p.bulkPrice!=null&&n>=p.bulkQty?Math.min(p.price,p.bulkPrice):p.price
-const controls=p=>(qtyLimit9(p)===1?'<p><small>Produit numérique : un seul exemplaire par achat.</small></p>':'<div class="between flow"><b>Quantité</b>'+qtyInput(units)+'</div>')+'<div class="between"><span>Sous-total</span><b class="big" id="qtyTotal">'+priceLabel(cost(p,qtyLimit9(p)===1?1:units)*(qtyLimit9(p)===1?1:units))+'</b></div>'+(p.promoUntil?'<small>Promotion jusqu’au '+esc(p.promoUntil)+'</small>':'')+(p.giftMinimum?'<small>Offert dès '+currency(p.giftMinimum)+' d’achat dans cette boutique, avant remise.</small>':'')+(p.freeLimit?'<small>Limite par client · '+p.freeLimit+'</small>':'')+btn('pick',icon('ShoppingCart')+' Ajouter au panier','primary',key(p))+btn('now','Acheter maintenant','alt',key(p))
+const controls=p=>(qtyLimit9(p)===1?'<p><small>Produit numérique : un seul exemplaire par achat.</small></p>':'<div class="between flow"><b>Quantité</b>'+qtyInput(units)+'</div>')+'<div class="between"><span>Sous-total</span><b class="big" id="qtyTotal">'+priceLabel(cost(p,qtyLimit9(p)===1?1:units)*(qtyLimit9(p)===1?1:units))+'</b></div>'+(p.promoUntil?'<small>Promotion jusqu’au '+dateFr9(p.promoUntil)+'</small>':'')+(p.giftMinimum?'<small>Offert dès '+currency(p.giftMinimum)+' d’achat dans cette boutique, avant remise.</small>':'')+(p.freeLimit?'<small>Limite par client · '+p.freeLimit+'</small>':'')+btn('pick',icon('ShoppingCart')+' Ajouter au panier','primary',key(p))+btn('now','Acheter maintenant','alt',key(p))
 const input=(k,n,v='',type='text')=>'<input type="'+type+'" data-shop="'+esc(k)+'" data-key="'+n+'" value="'+esc(v)+'">'
 const select=(k,n,opts,val)=>'<select data-shop="'+esc(k)+'" data-key="'+n+'">'+opts.map(([id,t])=>'<option value="'+esc(id)+'" '+(id===val?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'
 const chosen=()=>lines().filter(l=>!except.has(l.sid+'~'+l.pid))
@@ -592,7 +598,7 @@ function basket(){
   :p.kind==='Location'?'<div class="between"><small>Périodes de 1 '+esc(p.unit)+'</small><div class="row">'+btn('short',icon('Minus'),'round',k,'Réduire la durée')+l.periods+btn('long',icon('Plus'),'round',k,'Allonger la durée')+'</div></div><small>Nombre de biens</small>':'')+
  (()=>{const solo=included.length===1&&!ship&&!rebate;return p.location&&rentCart[k]?'<div class="between flow"><small>'+l.qty+' exemplaire(s)</small><b>'+currency(rentQuote9(p,rentCart[k]).total)+'</b></div></div>':qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small>'+(solo?'':'<b>'+priceLabel(l.price)+'</b>')+'</div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+(solo?'<small>'+priceLabel(l.price)+' / '+esc(p.unit||'unité')+'</small>':'<b>'+priceLabel(l.qty*l.price)+'</b>')+'</div></div>'})()
  }).join('')+(!included.length?'<small>Aucun article sélectionné</small>':
- (included.some(x=>product(sid+'~'+x.pid).kind==='Location'&&!rentCart[sid+'~'+x.pid])?'<label>Début de location (JJ/MM/AAAA)'+input(sid,'start',a.start,'date')+'<small>'+dateFr9(a.start)+'</small></label>':'')+
+ (included.some(x=>product(sid+'~'+x.pid).kind==='Location'&&!rentCart[sid+'~'+x.pid])?'<label>Début de location (JJ/MM/AAAA)<input type="text" inputmode="numeric" autocomplete="off" placeholder="JJ/MM/AAAA" data-shop="'+esc(sid)+'" data-key="start" value="'+dateFr9(a.start)+'"></label>':'')+
  (included.some(l=>!['Numérique','Recharge','Ticket','Abonnement','Service'].includes(product(sid+'~'+l.pid).kind))?'<label>Retrait ou livraison'+select(sid,'zone',[['','Retrait ou remise directe · 0 Ar'],...(s.zones||[]).map(x=>[x.id,x.label+' · '+currency(x.amount)])],a.zone)+'</label>':'<small>Sans livraison physique : activation après paiement intégral confirmé</small>')+
  (ship?'<label>Adresse de livraison'+input(sid,'address',a.address)+'</label>':'')+
  (d.client&&total(included)>0?'<div class="row"><label class="wide">Coupon'+input(sid,'coupon',a.coupon)+'</label>'+btn('coupon','Appliquer','text',sid)+'</div>'+(demo?'<small>Essayez le code DEMO10.</small>':''):'')+
@@ -630,13 +636,13 @@ function orderSteps9(x){
  // Avant paiement, « Paiement confirmé » n'est pas mis en avant :
  // seule « Commande reçue » est cochée, le reste attend.
  const current=cur>1?cur:-1
- return '<ol class="orderSteps9" aria-label="Suivi de commande">'+steps.map((t,i)=>'<li class="'+(i<cur?'done':i===current?'current':'')+'"><span>'+(i<cur?'✓':i+1)+'</span>'+(i===1&&cur===1?'Paiement à confirmer':t)+'</li>').join('')+'</ol>'+(x.changed?'<small>Dernière mise à jour : '+esc(String(x.changed).slice(0,16).replace('T',' '))+'</small>':'')
+ return '<ol class="orderSteps9" aria-label="Suivi de commande">'+steps.map((t,i)=>'<li class="'+(i<cur?'done':i===current?'current':'')+'"><span>'+(i<cur?'✓':i+1)+'</span>'+(i===1&&cur===1?'Paiement à confirmer':t)+'</li>').join('')+'</ol>'+(x.changed?'<small>Dernière mise à jour : '+dateFr9(x.changed)+(String(x.changed).length>10?' à '+esc(String(x.changed).slice(11,16)):'')+'</small>':'')
 }
 function orders(){
  if(!d.client)return invite()
  return '<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'alt')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'+(d.orders.length?[...d.orders].sort((a,b)=>(b.changed||b.date).localeCompare(a.changed||a.date)).map(x=>{
  let due=x.total-(x.paid||0)
- return '<section class="box stack invoice" data-order="'+esc(x.id)+'"><div class="between"><h3>'+esc(x.shop)+'</h3><span class="tag">'+esc(x.payment)+'</span></div><small>'+esc(x.date)+' · N° '+code(x.id)+(x.batch?' · Groupe '+code(x.batch):'')+'</small><p>'+esc([x.status==='En attente'?x.stage||x.status:x.status,x.delivery,x.zone].filter(Boolean).join(' · '))+'</p>'+
+ return '<section class="box stack invoice" data-order="'+esc(x.id)+'"><div class="between"><h3>'+esc(x.shop)+'</h3><span class="tag">'+esc(x.payment)+'</span></div><small>'+dateFr9(x.date)+' · N° '+code(x.id)+(x.batch?' · Groupe '+code(x.batch):'')+'</small><p>'+esc([x.status==='En attente'?x.stage||x.status:x.status,x.delivery,x.zone].filter(Boolean).join(' · '))+'</p>'+
  x.lines.map(l=>'<div><div class="between"><span>'+l.qty+' × '+esc(l.name)+'</span><b>'+currency(l.qty*l.price)+'</b></div>'+(l.download?link('/api/market?sid='+encodeURIComponent(x.sid)+'&order='+encodeURIComponent(x.id)+'&download='+encodeURIComponent(l.pid),'Télécharger mon achat','alt'):'')+'</div>').join('')+
  (x.bookings||[]).map(r=>'<small>Du '+dateFr9(r.start)+' au '+dateFr9(r.end)+' · Caution séparée '+currency(r.deposit)+'</small>').join('')+
  (x.discount?'<small>Remise · '+currency(x.discount)+'</small>':'')+(x.shipping?'<small>Livraison · '+currency(x.shipping)+'</small>':'')+
@@ -763,6 +769,13 @@ async function handle(a,v,form){
  if(a==='demoPartial'&&demo){
  const x=d.orders.find(o=>o.id===v)
  await action('demoPartial',{id:v,sid:x.sid});render();toast('Acompte partiel simulé · accès pas encore ouvert');return
+ }
+ if(a==='rentDay'){
+  const p=product(selected);if(!p?.location)return
+  const sel=rentSelFor9(p)
+  if(!sel.pickEnd||v<sel.start){sel.start=v;sel.end=v;sel.pickEnd=true}
+  else{sel.end=v;sel.pickEnd=false}
+  render();return
  }
  if(a==='rentAdd'){
   const p=product(v);if(!p?.location)return
@@ -922,7 +935,7 @@ document.addEventListener('change',e=>{
   const sel=rentSelFor9(p),k=t.dataset.rent
   if(k==='delivery')sel.delivery=t.checked
   else if(k==='hours'||k==='qty')sel[k]=Math.max(k==='qty'?1:0,Math.floor(+t.value||0))
-  else sel[k]=t.value
+  else{const iso=parseFrDate9(t.value);if(!iso){toast('Date invalide : saisissez JJ/MM/AAAA, par exemple 15/01/2027.');render();return}sel[k]=iso;sel.pickEnd=k==='start'}
   if(sel.end<sel.start)sel.end=sel.start
   render();return
  }
@@ -934,7 +947,7 @@ document.addEventListener('input',e=>{
  units=Math.min(999,Math.max(1,Math.floor(+t.value||1)))
  const p=product(selected);if(p&&$('#qtyTotal'))$('#qtyTotal').textContent=priceLabel(cost(p,qtyLimit9(p)===1?1:units)*(qtyLimit9(p)===1?1:units))
  }
- if(t.dataset.shop){const data=draft[t.dataset.shop];data[t.dataset.key]=t.value;if(t.dataset.key==='coupon')data.percent=0}
+ if(t.dataset.shop){const data=draft[t.dataset.shop];if(t.dataset.key==='start'){const iso=parseFrDate9(t.value);if(iso)data.start=iso}else data[t.dataset.key]=t.value;if(t.dataset.key==='coupon')data.percent=0}
  if(t.name==='note')contact=t.value
 })
 document.addEventListener('submit',e=>{e.preventDefault();dispatch(e.target.dataset.op||e.target.id,'',e.target)})

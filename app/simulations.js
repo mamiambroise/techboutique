@@ -279,11 +279,19 @@ export function dedupeRentals(d){
  for(const s of d.shops){
   const b=ensure(s);if(!Array.isArray(b.rentals))continue
   const seen=new Map(),out=[]
+  const norm=x=>String(x||'').trim().toLowerCase()
   for(const r of b.rentals){
-   const k=[r.order||r.person||r.user||'',r.pid,r.start,r.end,r.status,r.qty||1,r.total||0,r.deposit||0].join('~')
-   const cur=seen.get(k)
-   if(!cur){seen.set(k,r);out.push(r)}
-   else if((r.paid||0)>(cur.paid||0)){Object.assign(cur,structuredClone(r))}
+   // Anciennes données : la même réservation a pu être réécrite avec
+   // un pid, un total ou une caution différents. On fusionne quand
+   // bien/client/dates/statut coïncident ET que la commande est la
+   // même ou absente d'un côté ; deux commandes distinctes restent
+   // deux réservations distinctes.
+   const base=[norm(r.name),norm(r.person||r.user),r.start,r.end,
+    String(r.status||'').startsWith('En attente')?'En attente':r.status,r.qty||1].join('~')
+   let cur=null
+   for(const [k,v] of seen)if(k.startsWith(base+'~')&&(!v.order||!r.order||v.order===r.order)){cur=v;break}
+   if(!cur){seen.set(base+'~'+(r.order||''),r);out.push(r)}
+   else if((r.paid||0)>(cur.paid||0)||(!cur.order&&r.order)){Object.assign(cur,structuredClone(r))}
   }
   b.rentals=out
  }
@@ -291,6 +299,10 @@ export function dedupeRentals(d){
 }
 function settleLocation(d){
  dedupeRentals(d)
+ for(const s of d.shops)for(const r of ensure(s).rentals||[]){
+  if(r.refund!=null)r.refund=Math.min(r.refund,r.paid||0)
+  if(r.start&&r.end)r.duration=Math.max(1,Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1)
+ }
  for(const s of d.shops){
   const b=ensure(s);b.rentals??=[]
   for(const o of s.orders){
@@ -314,6 +326,10 @@ function settleLocation(d){
      b.rentals.unshift(r)
     }
     r.paid=lines.length===1?o.paid:Math.min(r.total,Math.round(o.paid*(r.total/Math.max(1,o.total))))
+    // Anciennes annulations : remboursement affiché jamais supérieur
+    // au réellement payé, durée recalculée depuis les dates.
+    if(r.refund!=null)r.refund=Math.min(r.refund,r.paid||0)
+    if(r.start&&r.end)r.duration=Math.max(1,Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1)
     if(o.refunded||o.status==='Annulée'){if(r.status!=='Annulée')r.status='Annulée'}
     else if(r.status!=='Annulée')
      // Une réservation déjà confirmée le reste même si une prolongation
@@ -799,16 +815,20 @@ export function client(auth,action){
   o.method={id:account.id,mode:account.mode,label:account.label,holder:account.holder,number:account.number}}
  if(!account)throw Error('Aucun compte de démonstration disponible')
  settleLocation(d)
+ // Acompte prévu au devis : celui affiché sur le bouton, issu des
+ // réservations dédupliquées ou, à défaut (anciennes données sans
+ // réservation rattachée), des bookings de la commande. Jamais la
+ // moitié du total quand un acompte de location est prévu.
  const orderRentals=(ensure(s).rentals||[]).filter(r=>r.order===o.id&&r.status!=='Annulée')
- const acomptePrev=orderRentals.length
-  ?Math.min(o.total,(o.total-orderRentals.reduce((n,r)=>n+(r.total||0),0))+orderRentals.reduce((n,r)=>n+(r.acompte||0),0))
-  :0
+ const rentalAcompte=orderRentals.reduce((n,r)=>n+(r.acompte||Math.round((r.total||0)*(r.acomptePct??30)/100)),0)
+ const bookingAcompte=(o.bookings||[]).reduce((n,x)=>n+(x.acompte||0),0)
+ const acomptePrev=Math.min(o.total,Math.max(rentalAcompte,bookingAcompte))
  const target=action.op==='demoPay'?o.total
-  :orderRentals.length&&o.paid<acomptePrev?acomptePrev
+  :acomptePrev>o.paid?acomptePrev
   :o.paid+Math.max(1,Math.floor((o.total-o.paid)/2))
  const verify=(entry,amount)=>apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})
  const pendingEntry=(o.payments||[]).find(x=>x.state==='À vérifier')
- if(pendingEntry)verify(pendingEntry.id,pendingEntry.amount)
+ if(pendingEntry&&o.paid<target)verify(pendingEntry.id,Math.min(pendingEntry.amount,target-o.paid))
  if(o.paid<target){
   const amount=target-o.paid
   buyerAction(d,customer,{op:'proof',sid:s.id,id:o.id,ref:'SIM'+crypto.randomUUID(),amount,date:today(d)+'T10:00',method:account.id,token:crypto.randomUUID()})

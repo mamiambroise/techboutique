@@ -131,4 +131,62 @@ assert.ok(friseAttente.includes('Paiement à confirmer'),'frise honnête avant p
  assert.equal(again.ev(`d.orders.find(o=>o.id==='${oid}').techzoneSubs.length`),1,'abonnement persisté')
 }
 
+// 8. Bouton acompte location : le vrai code du bouton dans le marché
+// paie l'acompte prévu au devis, pas la moitié du total.
+{
+ const r=boot();opened('acompte location',r)
+ const pid=r.ev(`d.catalog.find(p=>p.name==='Voiture citadine').id`)
+ const price=r.ev(`d.catalog.find(p=>p.name==='Voiture citadine').price`)
+ const start=r.ev(`rentAdd9(rentToday9(),10)`),end=r.ev(`rentAdd9(rentToday9(),12)`)
+ r.ev(`d=SimShop.client(true,{op:'order',sid:'location',note:'Mialy · simulation',lines:[{sid:'location',pid:'${pid}',qty:1,price:${price}*3,periods:3}],checkout:[{sid:'location',method:'location0',start:'${start}'}],rentals:[{sid:'location',pid:'${pid}',start:'${start}',end:'${end}',hours:0,qty:1,delivery:false}]});go('orders')`)
+ const oid=r.ev(`d.orders.find(o=>o.locationRentals?.length).id`)
+ const acompte=r.ev(`d.orders.find(o=>o.id==='${oid}').locationRentals[0].acompte`)
+ const total=r.ev(`d.orders.find(o=>o.id==='${oid}').total`)
+ assert.ok(acompte>0&&acompte!==Math.floor(total/2),'acompte devis distinct de la moitié')
+ assert.ok(r.main.innerHTML.includes('Simuler l’acompte de réservation'),'bouton acompte affiché')
+ await r.ev(`dispatch('demoPartial','${oid}')`)
+ assert.equal(r.ev(`d.orders.find(o=>o.id==='${oid}').paid`),acompte,
+  'bouton acompte : montant du devis payé, pas 50 %')
+ // Anciennes données : réservation non rattachée / produit disparu,
+ // seul le booking de la commande porte l'acompte prévu (90 000).
+ const ordersPayload=JSON.parse(r.storage.getItem('tb.sim.orders.v1'))
+ const loc=ordersPayload.shops.location
+ loc.rentals=[]
+ const oo=loc.orders.find(o=>o.id===oid)
+ oo.paid=0;oo.payments=[];oo.total=300000
+ oo.lines=oo.lines.map(l=>({...l,pid:'ancien-pid-disparu'}))
+ oo.bookings=[{name:'Minibus 15 places',pid:'ancien-pid-disparu',start,end,deposit:400000,qty:1,acompte:90000,total:300000}]
+ const r2=boot({'tb.shops.v9':r.storage.getItem('tb.shops.v9'),
+  'tb.sim.orders.v1':JSON.stringify(ordersPayload)})
+ r2.ev(`go('orders')`)
+ await r2.ev(`dispatch('demoPartial','${oid}')`)
+ assert.equal(r2.ev(`d.orders.find(o=>o.id==='${oid}').paid`),90000,
+  'anciennes données : acompte du booking payé (90 000), pas 150 000')
+ // Dates françaises : saisie JJ/MM/AAAA + calendrier cliquable.
+ const r3=boot();opened('dates françaises',r3)
+ const cit=r3.ev(`(()=>{const p=d.catalog.find(p=>p.name==='Voiture citadine');return p.sid+'~'+p.id})()`)
+ r3.ev(`go('detail','${cit}')`)
+ assert.ok(!r3.main.innerHTML.includes('type="date"'),'fiche location : pas de champ date natif')
+ assert.ok(/data-rent="start" value="\d{2}\/\d{2}\/\d{4}"/.test(r3.main.innerHTML),
+  'début saisi en JJ/MM/AAAA')
+ assert.equal(r3.ev(`parseFrDate9('15/01/2027')`),'2027-01-15')
+ assert.equal(r3.ev(`parseFrDate9('31/02/2027')`),null,'date impossible refusée')
+ assert.equal(r3.ev(`parseFrDate9('01/15/2027')`),null,'format MM/JJ refusé')
+ const day=r3.ev(`rentAdd9(rentToday9(),20)`)
+ await r3.ev(`dispatch('rentDay','${day}')`)
+ assert.equal(r3.ev(`rentSelFor9(product(selected)).start`),day,'calendrier : début choisi')
+ const day2=r3.ev(`rentAdd9(rentToday9(),23)`)
+ await r3.ev(`dispatch('rentDay','${day2}')`)
+ assert.equal(r3.ev(`rentSelFor9(product(selected)).end`),day2,'calendrier : fin choisie')
+ // Ancienne annulation : remboursement plafonné au payé, durée
+ // recalculée (15→18/01 = 4 jours, pas 3).
+ r3.ev(`d.orders=[{id:'oldcancel',sid:'location',shop:'Mada Location',date:'2026-12-31',total:400000,paid:300000,status:'Annulée',payment:'Partiellement payé',lines:[],locationRentals:[{id:'r-old',name:'Minibus 15 places',start:'2027-01-15',end:'2027-01-18',qty:1,status:'Annulée',total:400000,deposit:400000,acompte:120000,paid:300000,refund:400000,refundPct:100}]}];go('rentals')`)
+ assert.ok(r3.main.innerHTML.includes('4 jour(s)'),'durée recalculée depuis les dates')
+ assert.ok(/remboursement simulé 300/.test(r3.main.innerHTML)&&!/remboursement simulé 400/.test(r3.main.innerHTML),
+  'remboursement affiché plafonné au payé')
+ r3.ev(`go('orders')`)
+ assert.ok(r3.main.innerHTML.includes('31/12/2026'),'date de commande JJ/MM/AAAA')
+ assert.ok(!r3.main.innerHTML.includes('2026-12-31'),'plus de date ISO affichée')
+}
+
 console.log('marche-init-test OK')
