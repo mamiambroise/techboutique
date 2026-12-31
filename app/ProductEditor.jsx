@@ -1,6 +1,6 @@
 'use client'
 import React,{useState,useRef} from 'react'
-import {Package,FileDown,Wrench,Boxes,Wifi,Shirt,Car,Palette,Clock,Smartphone,CalendarDays,Ticket,Plus,X,Check,Trash2,Store,UtensilsCrossed} from 'lucide-react'
+import {Package,FileDown,Wrench,Boxes,Wifi,Shirt,Car,Palette,Clock,Smartphone,CalendarDays,Ticket,Plus,X,Check,Trash2,Store,UtensilsCrossed,ShieldCheck} from 'lucide-react'
 import {kinds,fields,defaults,units,track,attributes,parseOptions} from './api/store/catalogue.js'
 import DigitalStudio from './DigitalStudio.jsx'
 import ModeStudio from './ModeStudio.jsx'
@@ -15,12 +15,14 @@ export function ProductIcon({kind}){
  return <span className={'pict tone'+(Object.keys(kinds).indexOf(kind)%4)}><I size={21}/></span>
 }
 export function DemoBar({s}){
+ if(!s)return <div className="studio"><div className="studioTop"><b>Simulation · Superadmin</b><span>Données fictives locales, aucun interne de boutique</span><a href="/marche?demo=1">Vue client</a><a href="/?demo=admin">Quitter ce compte</a></div></div>
  return <div className="studio"><div className="studioTop"><b>Simulation · {s.name}</b><span>Données fictives locales</span><a href={'/marche?demo=1&boutique='+s.id}>Vue client</a><a href="/?demo=admin">Quitter ce compte</a></div></div>
 }
 export function DemoLogin({options,reset}){
  const [ask,set]=useState(false)
  const icons=[FileDown,Car,Shirt,Wifi,UtensilsCrossed]
  return <main className="demoLogin"><h1>TECHBOUTIQUE</h1><h2>Choisir un compte de simulation</h2><p>Chaque administrateur gère uniquement sa boutique fictive sur ce navigateur.</p><div className="switches">{options.map(([id,name],i)=>{const Icon=icons[i];return <a href={'/?demo=admin&boutique='+id} key={id}><Icon/><span>{name}<small>Admin boutique</small></span></a>})}</div>
+ <div className="switches"><a href="/?demo=superadmin"><ShieldCheck/><span>Superadmin<small>Plateforme · simulation</small></span></a></div>
  <p><a href="/marche?demo=1">Essayer le compte client Mialy</a></p><button className="ghost" onClick={()=>{if(ask){reset();set(false)}else set(true)}}>{ask?'Confirmer la remise à zéro des simulations':'Réinitialiser les essais'}</button>{ask&&<button onClick={()=>set(false)}>Annuler</button>}</main>
 }
 export function Specifics({p,s}){

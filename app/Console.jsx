@@ -1,5 +1,6 @@
 'use client'
 import React,{useState,useEffect,useRef} from 'react'
+import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES,shopTypeLabel,shopStatus} from './superadmin-studio.js'
 import {Store,LayoutDashboard,ClipboardList,UserRoundCheck,Layers,CalendarDays,Wallet,ReceiptText,Megaphone,Tags,Bell,MessagesSquare,ChartColumn,Users,ShieldCheck,History,DatabaseBackup,Settings,UserRound,Plus,Clock3,Search,Check,Download,Building2,TriangleAlert} from 'lucide-react'
 export const labels=['Tableau de bord','Boutiques','Demandes','Administrateurs','Offres et forfaits','Abonnements','Paiements','Facturation','Publicités','Promotions','Notifications','Assistance','Statistiques','Personnel','Sécurité','Journal des activités','Sauvegardes','Paramètres','Mon profil']
 const translations={
@@ -35,7 +36,7 @@ function pdf(b,p){
  const pos=doc.length;doc+='xref\n0 6\n0000000000 65535 f \n'+offsets.map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+pos+'\n%%EOF'
  download((p?'Recu-':'Facture-')+b.no+'.pdf',new Blob([Uint8Array.from(doc,c=>c.charCodeAt(0))],{type:'application/pdf'}))
 }
-const auditNames={create:'Création',acceptAdmin:'Prise de fonction',editStore:'Modification de fiche',lifecycle:'Statut',assignAdmin:'Désignation',review:'Décision',clarify:'Complément demandé',complete:'Complément reçu',platform:'Abonnement',extend:'Prolongation',offer:'Forfait',channels:'Moyens de paiement',bill:'Facture',voidBill:'Annulation',submitPay:'Paiement déclaré',pay:'Paiement saisi',verify:'Vérification',campaign:'Publicité',submitAd:'Sponsoring',moderate:'Modération',promo:'Promotion',note:'Notification',reply:'Réponse',answer:'Réponse boutique',ask:'Ticket',staff:'Personnel',block:'Blocage',profile:'Profil',config:'Paramètres',backup:'Sauvegarde',restore:'Restauration',release:'Version'}
+const auditNames=new Proxy({},{get:(_,op)=>auditLabel(op)})
 function badge(t,ok=true){return <span className={'chip '+(ok?'':'amber')}>{t}</span>}
 function timeline(x,zone){return x.messages.map((m,i)=><div className="message" key={i}><b>{m.side}</b><small>{stamp(m.at,zone)}</small><p>{m.text}</p></div>)}
 function adFields(f,x,t,client=false){return <>{f('title','Titre','text',x.title)}{f('place','Emplacement',places,x.place)}{f('start','Début','date',x.start||t)}{f('end','Fin incluse','date',x.end||add(t,14))}{!client&&f('rate','Tarif publicitaire en Ar','number',x.rate||0)}{fileInput('Image ou vidéo',null,x.media)}{!client&&yes('active','Diffuser pendant cette période',x.active??true)}</>}
@@ -54,7 +55,7 @@ export function Console({db:d,active,api}){
  const create=(label,op,body)=>act(label,op,body,{},''),reason=area('reason','Motif','',true,600),target=x=>({sid:x.id}),key=x=>({id:x.id})
  const opt=(x={})=><>{f('plan','Forfait',[...new Set([x.plan,...plansNow].filter(Boolean))],x.plan)}{f('period','Fréquence',plans,x.period)}</>
  const sid=x=>f('sid','Boutique',shops,x?.sid),admin=x=>f('email','E-mail du premier administrateur','email',x?.adminEmail)
- const addShop=can(1)&&create('Créer une boutique','create',<>{f('name','Nom commercial')}{f('town','Ville')}{admin()}{opt()}{protection}</>)
+ const addShop=can(1)&&btn('Créer une boutique',()=>show('Créer une boutique',<GuidedCreate plans={plansNow} offers={d.offers} demo={!!d.demo} run={api.run}/>),'')
  const status=x=>x.archived?'Archivée':!x.active?'Suspendue':x.expired?x.available?'Délai de grâce':'Expirée':x.trial?'Essai':'Active'
  const assign=x=>can(3)&&!x.assigned&&!x.archived&&act(x.adminEmail?'Modifier la désignation':'Désigner l’admin','assignAdmin',<><h3>{x.name}</h3>{admin(x)}{protection}</>,target(x))
  const sub=x=>can(5)&&!x.archived&&act('Gérer l’abonnement','platform',<><h3>{x.name}</h3>{opt(x)}{f('expiry','Fin incluse, vide si illimité','date',x.expiry,false)}{f('grace','Délai de grâce en jours','number',x.grace)}{yes('trial','Période d’essai',x.trial)}{yes('active','Accès autorisé',x.active)}{area('reason','Note administrative','',false)}</>,target(x))
@@ -65,6 +66,16 @@ export function Console({db:d,active,api}){
  const unpaid=d.bills.filter(x=>x.status==='À payer'),soon=stores.filter(x=>x.active&&x.expiry&&x.expiry<=add(t,c.remind)&&!x.archived).sort((x,y)=>x.expiry.localeCompare(y.expiry))
  const fin=can(6)||can(7),picker=<input aria-label="Mois" type="month" className="month" value={month} onChange={e=>M(e.target.value||t.slice(0,7))}/>
  const follow=(n,label,count)=>can(n)&&<button className="taskrow" onClick={()=>nav(labels[n])}><span>{label}</span>{badge(count,count===0)}</button>
+ const dash=dashboard(d),queue=todoQueue(d)
+ const queueActions=item=>{
+  if(item.kind==='request'){const x=d.requests.find(y=>y.id===item.id);if(!x)return null
+   return <>{act('Accepter','review',<p>Créer {x.name} et attribuer la gestion à {x.email} ?</p>,{id:x.id,yes:true},'','Créer')}{act('Refuser','review',reason,{id:x.id,yes:false})}</>}
+  if(item.kind==='payment'){const x=d.payments.find(y=>y.id===item.id);if(!x)return null
+   return <>{act('Valider','verify',<><p>{x.no} · {x.channel} · {x.ref} · {money(x.amount)}</p><label className="check"><input type="checkbox" required/>Montant et référence vérifiés sur le relevé</label></>,{id:x.id,yes:true},'','Confirmer le paiement')}{act('Rejeter','verify',reason,{id:x.id,yes:false})}</>}
+  if(item.kind==='ad'){const x=d.ads.find(y=>y.id===item.id);if(!x)return null
+   return <>{act('Valider','moderate',f('rate','Tarif convenu en Ar','number',0),{id:x.id,yes:true})}{act('Refuser','moderate',reason,{id:x.id,yes:false})}</>}
+  return link('Ouvrir',()=>{nav(item.nav);api.Q(item.title.split(' : ').at(-1))})
+ }
  const stats=metrics([[Building2,'Boutiques',stores.length,stores.filter(x=>x.joined?.startsWith(month)).length+' ouvertures ce mois'],[Check,'En activité',stores.filter(x=>x.available).length,stores.filter(x=>status(x)==='Suspendue').length+' suspendues'],[Clock3,'Échéances',soon.length,stores.filter(x=>status(x)==='Expirée').length+' expirées'],fin?[Wallet,'Revenus du mois',money(income(month)).replace(' Ar',' '+c.currency),money(income(month.slice(0,4))).replace(' Ar',' '+c.currency)+' sur l’année']:[Layers,'Forfaits',d.plans.length,'Offres actives']])
  const bill=x=>act('Émettre une facture','bill',<>{sid(x)}{opt(x)}{f('due','Échéance','date',add(t,7))}{f('promo','Promotion',[['','Aucune'],...d.promos.filter(p=>p.active&&p.start<=t&&p.end>=t).map(p=>[p.id,p.title+' · '+p.discount+' %'])],'',false)}<p>Le montant est calculé selon les tarifs enregistrés. La validation du paiement active le forfait et prolonge la durée.</p></>,{},'','Émettre')
  const payment=b=>act('Saisir un paiement','pay',transaction(f,b,c.channels),{},'','Soumettre au contrôle')
@@ -73,16 +84,28 @@ export function Console({db:d,active,api}){
  const when=x=>!x.active?'En pause':x.end<t?'Terminée':x.start>t?'Programmée':'En cours'
  const time=x=>date(x.start)+' – '+date(x.end)
  const choose=(arr)=><select aria-label="Filtrer" value={filter} onChange={e=>F(e.target.value)}><option value="">Tous les statuts</option>{arr.map(v=><option key={v}>{v}</option>)}</select>
- if(i===0||i===12)return <>{c.maintenance&&<p className="warning">Maintenance active. Les clients et boutiques ne peuvent pas utiliser le site. {can(17)&&link('Paramètres',()=>nav(labels[17]))}</p>}{stats}<div className="columns">{box('Ouvertures de boutiques',<>{trend(stores,month)}<small>Sur six mois · Dates d’ouverture inconnues pour {stores.filter(x=>!x.joined).length} boutique(s).</small></>,picker)}{box('À traiter',<>{follow(2,'Demandes d’ouverture',pending)}{follow(3,'Administrateurs à désigner',stores.filter(x=>!x.assigned&&!x.adminEmail).length)}{follow(6,'Paiements à vérifier',wait)}{follow(7,'Factures échues',unpaid.filter(x=>x.due<t).length)}{follow(11,'Tickets ouverts',tickets.length)}{follow(8,'Publicités à valider',tally(d.ads,'En attente'))}{follow(5,'Abonnements à suivre',soon.length)}{!d.principal&&<small>Accès selon vos attributions</small>}</>)}</div>
- {i===0&&box('Répertoire des boutiques',list(stores.slice(-5).reverse(),x=>row(x.name,[x.town,x.plan,x.period].join(' · '),badge(status(x),x.available),can(1)&&link('Fiche',()=>{nav(labels[1]);api.Q(x.name)}))),addShop)}
- {i===12&&<div className="columns">{box('Répartition par forfait',list([...new Set(stores.map(x=>x.plan))],p=>row(p,'',stores.filter(x=>x.plan===p).length)),btn('Exporter',()=>csv('Boutiques',[['Boutique','Ville','Formule','État','Fin'],...stores.map(x=>[x.name,x.town,x.plan,status(x),x.expiry])]),'ghost'))}{fin&&box('Encaissements de '+month.slice(0,4),Array.from({length:12},(_,i)=>{let k=month.slice(0,5)+String(i+1).padStart(2,'0');return <div key={k}>{row(k,'',money(income(k)))}</div>}),exportMoney())}</div>}
+ const banner=<p className="warning">{d.demo?'Simulation Superadmin : données fictives locales à ce navigateur, aucun paiement réel, aucun interne de boutique.':'Espace réel de la plateforme : métadonnées des boutiques seulement, jamais leur gestion interne.'}</p>
+ const globalSearch=box('Recherche globale',<GlobalSearch db={d} go={(navLabel,q)=>{nav(navLabel);api.Q(q)}}/>)
+ if(i===0||i===12)return <>{banner}{c.maintenance&&<p className="warning">Maintenance active. Les clients et boutiques ne peuvent pas utiliser le site. {can(17)&&link('Paramètres',()=>nav(labels[17]))}</p>}{stats}
+ {i===0&&<>{globalSearch}<div className="tiles">
+  <article><h3>Boutiques</h3><b>{dash.active} active(s)</b><small>{dash.requests} demande(s) en attente · {dash.suspended} suspendue(s) · {dash.grace} en délai de grâce</small><div className="toolbar">{link('Voir les boutiques',()=>nav(labels[1]))}{link('Voir les demandes',()=>nav(labels[2]))}</div></article>
+  <article><h3>Renouvellements sous 7 jours</h3><b>{dash.renewals7Count}</b><small>{dash.renewals7.map(x=>x.name+' · '+date(x.expiry)).join(' ; ')||'Aucune échéance proche'}</small><div className="toolbar">{link('Voir les abonnements',()=>nav(labels[5]))}</div></article>
+  <article><h3>Paiements à vérifier</h3><b>{dash.paymentsWaiting}</b><small>{dash.billsOverdue} facture(s) échue(s) · {money(dash.billsOverdueAmount)}</small><div className="toolbar">{link('Vérifier les paiements',()=>nav(labels[6]))}</div></article>
+  <article><h3>Assistance et publicité</h3><b>{dash.ticketsOpen} ticket(s) ouvert(s)</b><small>{dash.ticketsUrgent} urgent(s) · {dash.adsWaiting} publicité(s) à valider</small><div className="toolbar">{link('Ouvrir l’assistance',()=>nav(labels[11]))}{link('Valider les publicités',()=>nav(labels[8]))}</div></article>
+ </div>
+ {box('À traiter',list(queue,item=><div className="storeline"><div className="heading"><h3>{item.title}</h3>{badge(item.urgency>=85?'Urgent':item.urgency>=65?'Important':'À suivre',item.urgency<65)}</div><p>{item.detail}</p><div className="toolbar">{queueActions(item)}</div></div>,'Rien à traiter : tout est à jour.'),addShop)}
+ </>}
+ <div className="columns">{box('Ouvertures de boutiques',<>{trend(stores,month)}<small>Sur six mois · Dates d’ouverture inconnues pour {stores.filter(x=>!x.joined).length} boutique(s).</small></>,picker)}{box('Santé de la plateforme',<>{row('Boutiques par type','Totaux anonymes seulement',dash.byType.map(([code,label,n])=>label+' : '+n).join(' · ')||'Aucune')}{row('Boutiques par forfait','',dash.byPlan.map(([p,n])=>p+' : '+n).join(' · ')||'Aucune')}{row('Publicités','Affichages et clics cumulés',dash.adViews+' affichages · '+dash.adClicks+' clics')}{row('Boutiques inactives','Sans activité depuis plus de 30 jours',dash.inactive.length?dash.inactive.map(x=>x.name).join(', '):'Aucune')}</>)}</div>
+ {fin&&box('Revenus de la plateforme',<>{row('Ce mois-ci','Paiements validés',money(dash.revenueMonth))}{row('Cette année','',money(dash.revenueYear))}{row('Total validé','',money(dash.revenueTotal))}{row('À recouvrer',dash.unpaidCount+' facture(s) en attente',money(dash.unpaidAmount))}{row('Dont échues',dash.billsOverdue+' facture(s)',money(dash.billsOverdueAmount))}</>,exportMoney())}
+ {i===0&&box('Répertoire des boutiques',list(stores.slice(-5).reverse(),x=>row(x.name,[x.town,shopTypeLabel(x.shopType),x.plan,x.period].join(' · '),badge(status(x),x.available),can(1)&&link('Fiche',()=>{nav(labels[1]);api.Q(x.name)}))),addShop)}
+ {i===12&&<div className="columns">{box('Répartition par forfait',list([...new Set(stores.map(x=>x.plan))],p=>row(p,'',stores.filter(x=>x.plan===p).length)),btn('Exporter',()=>csv('Boutiques',[['Boutique','Ville','Type','Formule','État','Fin'],...stores.map(x=>[x.name,x.town,shopTypeLabel(x.shopType),x.plan,status(x),x.expiry])]),'ghost'))}{fin&&box('Encaissements de '+month.slice(0,4),Array.from({length:12},(_,i)=>{let k=month.slice(0,5)+String(i+1).padStart(2,'0');return <div key={k}>{row(k,'',money(income(k)))}</div>}),exportMoney())}</div>}
  {box('Échéances à surveiller',list(soon,x=>row(x.name,date(x.expiry),badge(status(x),x.available),sub(x)),'Aucun abonnement expiré ou à échéance dans les '+c.remind+' prochains jours.'))}</>
- if([1,3,5].includes(i))return table(i===1?'Répertoire des boutiques':i===3?'Comptes administrateurs':'Contrats et renouvellements',stores.filter(x=>!filter||status(x)===filter),x=>card(x.name,[x.town,x.plan,x.period,date(x.expiry),((x.storageUsed||0)/1e6).toFixed(2)+' Mo de fichiers'].join(' · '),badge(status(x),x.available),<>
+ if([1,3,5].includes(i))return table(i===1?'Répertoire des boutiques':i===3?'Comptes administrateurs':'Contrats et renouvellements',stores.filter(x=>!filter||status(x)===filter),x=>card(x.name,[x.town,shopTypeLabel(x.shopType),x.plan,x.period,date(x.expiry),x.lastActivity?'dernière activité '+date(x.lastActivity):'',((x.storageUsed||0)/1e6).toFixed(2)+' Mo de fichiers'].filter(Boolean).join(' · '),badge(status(x),x.available),<>
  {i!==5&&assign(x)}{i!==3&&sub(x)}
  {i===1&&<>{act('Modifier la fiche','editStore',<>{f('name','Nom','text',x.name)}{f('town','Ville','text',x.town)}{f('address','Adresse','text',x.address,false)}{f('phone','Téléphone','tel',x.phone,false)}</>,target(x))}
- {(x.archived?['Désarchiver']:x.active?['Suspendre','Archiver']:['Activer','Archiver']).map(a=><React.Fragment key={a}>{act(a,'lifecycle',<><p>{x.name} · {a}. {a==='Désarchiver'?'Une réactivation sera ensuite nécessaire.':''}</p>{reason}</>,{...target(x),action:a},'link','Confirmer')}</React.Fragment>)}</>}
+ {(x.archived?['Désarchiver']:x.active?['Suspendre','Archiver']:['Activer','Archiver']).map(a=><React.Fragment key={a}>{act(a,'lifecycle',<><p>{x.name} · {a}. {a==='Désarchiver'?'Une réactivation sera ensuite nécessaire.':''}</p>{a==='Suspendre'&&<p className="warning">La boutique sera invisible pour les clients jusqu’à sa réactivation. Ses données internes ne sont ni lues ni modifiées.</p>}{a==='Archiver'&&<p className="warning">Archivage : la boutique ferme pour les clients. Vous pourrez la désarchiver, puis la réactiver.</p>}{reason}</>,{...target(x),action:a},'link','Confirmer')}</React.Fragment>)}</>}
  {i===5&&<>{!x.archived&&act('Prolonger','extend',<>{f('days','Nombre de jours','number',7)}{reason}</>,target(x))}{can(7)&&!x.archived&&bill({...x,sid:x.id})}{link('Historique',()=>show(x.name,list(d.history.filter(h=>h.sid===x.id),h=>row(h.action,date(h.date)+' · '+h.by+' · '+h.reason,h.plan,date(h.expiry)),'Aucun changement enregistré depuis la version 4.')))}</>}
- </>,i!==5?<><b>{x.assigned?'Admin confirmé':x.adminEmail?'En attente d’acceptation':'Admin à désigner'}</b><small>{[x.adminEmail,x.phone,x.address].filter(Boolean).join(' · ')}</small></>:<small>Grâce de {x.grace} jour(s)</small>),i===1&&addShop,'Aucune boutique trouvée',choose(['Active','Essai','Suspendue','Archivée','Expirée','Délai de grâce']))
+ </>,i!==5?<><b>{x.assigned?'Admin confirmé':x.adminEmail?'En attente d’acceptation':'Admin à désigner'}</b><small>{[x.adminEmail,x.phone,x.address].filter(Boolean).join(' · ')}</small>{x.demoInvite&&<small>Invitation de simulation pour {x.demoInvite.email} : code {x.demoInvite.code}, expire le {date(x.demoInvite.expires)}. Aucun e-mail envoyé.</small>}</>:<small>Grâce de {x.grace} jour(s)</small>),i===1&&addShop,'Aucune boutique trouvée',choose(['Active','Essai','Suspendue','Archivée','Expirée','Délai de grâce']))
  if(i===2)return table('Demandes d’ouverture',d.requests.slice().reverse().filter(x=>!filter||filter===x.status),x=>card(x.name,x.email+' · '+x.town+' · '+x.plan+' · '+x.period+' · '+date(x.date),badge(x.status,x.status==='Acceptée'),x.status==='En attente'&&<>{act('Accepter','review',<p>Créer {x.name} et attribuer la gestion à {x.email} ? Sans essai, la boutique restera suspendue jusqu’à son activation.</p>,{...key(x),yes:true},'','Créer')}{act('Demander un complément','clarify',reason,key(x))}{act('Refuser','review',reason,{...key(x),yes:false})}</>,<><p>{x.detail}</p><Media src={x.proof}/><small>{x.reason}</small></>),null,'Aucune demande',choose(['En attente','À compléter','Acceptée','Refusée']))
  if(i===4){
  const edit=x=>act(x.id?'Configurer':'Créer un forfait','offer',<>{x.id?<h3>{x.name}</h3>:f('name','Nom')}{f('monthly','Tarif mensuel en Ar','number',x.monthly)}{f('yearly','Tarif annuel en Ar','number',x.yearly)}{f('trial','Essai en jours','number',x.trial||0)}<small>Indiquez 0 pour un plafond illimité.</small>{f('storageMB','Stockage numérique en Mo','number',x.storageMB||({Starter:2000,Business:10000,Premium:50000}[x.name]||500))}{f('staff','Personnel','number',x.staff||0)}{f('products','Produits','number',x.products||0)}{multi('features','Options',['Revendeurs','Internet','Rapports','Dépôts','Importations'],x.features)}{yes('active','Ouvert aux nouvelles souscriptions',x.active??true)}</>,key(x),x.id?'ghost':'')
@@ -110,7 +133,7 @@ export function Console({db:d,active,api}){
  {box('Historique de connexion',list(sec.events,x=>row(x.action,x.agent,stamp(x.at,zone))))}</>
  if(i===15)return table('Opérations de la plateforme',d.audit,x=>row(auditNames[x.op]||x.op,[x.email,x.target,x.reason].filter(Boolean).join(' · '),stamp(x.at,zone)),btn('Exporter en CSV',()=>csv('Journal',[['Date UTC','Compte','Opération','Cible','Motif'],...d.audit.map(x=>[x.at,x.email,auditNames[x.op]||x.op,x.target,x.reason])]),'ghost'),'Les nouvelles actions seront enregistrées ici.')
  if(i===16)return <>{box('Sauvegarde administrative',<p>Inclut les fiches des boutiques, leurs contrats, les offres, les paramètres et les publications. Les fichiers restent sur le serveur. Les droits, les identités, les paiements, les tickets, les journaux et les données internes ne sont pas restaurés.</p>,create('Créer une sauvegarde','backup',f('name','Nom','text','Sauvegarde du '+date(t))))}
- {box('Points de restauration',list(d.copies,x=>card(x.name,stamp(x.at,zone),badge('Révision '+x.rev),<><a href={'/api/store?copy='+x.id} download>Télécharger le JSON</a>{act('Restaurer','restore',<><p>Ce retour à la révision {x.rev} remplacera les paramètres et les échéances des boutiques existantes à cette date. Les boutiques créées depuis seront conservées. Vérifiez les paiements postérieurs à cette sauvegarde.</p><label className="check"><input type="checkbox" required/>Je confirme cette restauration</label></>,key(x),'ghost','Restaurer')}</>),'Aucune sauvegarde enregistrée.'))}</>
+ {box('Points de restauration',list(d.copies,x=>card(x.name,stamp(x.at,zone),badge('Révision '+x.rev),<>{d.demo&&x.snap?btn('Télécharger le JSON',()=>download('sauvegarde-simulation.json',new Blob([JSON.stringify(x.snap,null,2)],{type:'application/json'})),'ghost'):<a href={'/api/store?copy='+x.id} download>Télécharger le JSON</a>}{act('Restaurer','restore',<><p>Ce retour à la révision {x.rev} remplacera les paramètres et les échéances des boutiques existantes à cette date. Les boutiques créées depuis seront conservées. Vérifiez les paiements postérieurs à cette sauvegarde.</p><label className="check"><input type="checkbox" required/>Je confirme cette restauration</label></>,key(x),'ghost','Restaurer')}</>),'Aucune sauvegarde enregistrée.'))}</>
  if(i===17)return <>{box('Identité et préférences',<><Media src={c.logo}/>{row(c.name,c.support,c.zone)}{row('Langue et devise par défaut','Les contrats sont facturés en ariary.',c.lang,c.currency)}{row('Rappels','Avant l’échéance',c.remind+' jours')}{row('Disponibilité',c.notice,badge(c.maintenance?'Maintenance':'Ouvert',!c.maintenance))}<details><summary>Conditions et confidentialité</summary><p>{c.terms}</p><p>{c.privacy}</p></details></>,act('Modifier','config',<>{f('name','Nom','text',c.name)}{fileInput('Logo','image/png,image/jpeg,image/webp',c.logo)}{f('lang','Langue par défaut',langs,c.lang)}{f('currency','Devise des abonnements',['Ar','MGA'],c.currency)}{f('zone','Fuseau horaire',['Indian/Antananarivo','UTC','Europe/Paris','Indian/Reunion','Asia/Shanghai'],zone)}{f('support','Contact assistance','text',c.support,false)}{f('remind','Jours avant rappel','number',c.remind)}{area('terms','Conditions générales',c.terms,false,5000)}{area('privacy','Confidentialité',c.privacy,false,5000)}{yes('maintenance','Couper l’accès des boutiques et clients pour maintenance',c.maintenance)}{area('notice','Message de maintenance',c.notice,false,500)}</>))}
  {box('Versions · '+c.version,<><small>Registre des versions annoncées. Le déploiement du code est indépendant.</small>{list(d.releases,x=>row(x.version,x.text,date(x.date)),'Aucune annonce de version.')}</>,create('Annoncer une version','release',<>{f('version','Numéro de version')}{area('text','Nouveautés')}</>))}</>
  if(i===18)return box('Compte de la plateforme',<>{row(d.profile?.name||d.job,d.user,badge(d.job))}{row('Téléphone','',d.profile?.phone||'Non renseigné')}{row('Langue préférée','Navigation multilingue · Formulaires en français',d.profile?.lang||c.lang)}{can(14)&&link('Sécurité de mon compte',()=>nav(labels[14]))}<p><a href="/signout-with-chatgpt?return_to=/" target="_top">{tr('Déconnexion')}</a></p></>,act('Modifier mon profil','profile',<>{f('name','Nom affiché','text',d.profile?.name)}{f('phone','Téléphone','tel',d.profile?.phone,false)}{f('lang','Langue préférée',langs,d.profile?.lang||c.lang)}</>))
@@ -130,3 +153,47 @@ export function Portal({db:d,s,api}){
  {box('Sponsoring',list(own(d.campaigns),x=>row(x.title,x.reason,x.status,money(x.rate))),act('Soumettre une publicité','submitAd',adFields(f,{},t,true)))}</>
 }
 export function Notices({db:d,s}){return <>{s?.role==='Admin boutique'&&s.expiry&&s.expiry<=add(d.today,d.brand.remind)&&<p className="warning">Abonnement de {s.name} · Échéance le {date(s.expiry)}. Consultez la rubrique « Mon abonnement ».</p>}{d.notes.map(x=><section key={x.id}><h3>{x.title}</h3><p>{x.text}</p></section>)}{d.promos.map(x=><p key={x.id} className="warning">{x.title} · −{x.discount} % sur l’abonnement {x.plan||'de votre boutique'} jusqu’au {date(x.end)}</p>)}</>}
+
+// Création de boutique guidée, téléphone d'abord : type, boutique et
+// Admin, forfait, puis aperçu de l'invitation avant création.
+export function GuidedCreate({plans,offers,demo,run}){
+ const [step,setStep]=useState(1)
+ const [v,setV]=useState({shopType:'numerique',name:'',town:'Fianarantsoa',email:'',plan:plans[1]||plans[0]||'Business',period:'Mensuel'})
+ const set=(k,val)=>setV({...v,[k]:val})
+ const offer=(offers||[]).find(o=>o.name===v.plan)
+ const price=offer?(v.period==='Annuel'?offer.yearly:offer.monthly):null
+ const valid2=v.name.trim().length>=2&&v.town.trim()&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())
+ return <div onKeyDown={e=>{if(e.key==='Enter')e.preventDefault()}}>
+  <p>Étape {step} sur 3 · {['Type de boutique','Boutique et Admin','Forfait et invitation'][step-1]}</p>
+  {step===1&&<>{SHOP_TYPES.map(([code,label,desc])=><label key={code} className="check">
+   <input type="radio" name="shopType" checked={v.shopType===code} onChange={()=>set('shopType',code)}/>
+   <b>{label}</b><small>{desc}</small></label>)}
+   <div className="toolbar"><button type="button" onClick={()=>setStep(2)}>Continuer</button></div></>}
+  {step===2&&<><label>Nom commercial<input value={v.name} onChange={e=>set('name',e.target.value)} placeholder="Ex. Boulangerie Tsara"/></label>
+   <label>Ville<input value={v.town} onChange={e=>set('town',e.target.value)}/></label>
+   <label>E-mail du premier Admin boutique<input type="email" value={v.email} onChange={e=>set('email',e.target.value)} placeholder="admin@exemple.mg"/></label>
+   <p>L’Admin gérera uniquement sa boutique. Le Superadmin ne verra jamais ses produits, fichiers ni messages.</p>
+   <div className="toolbar"><button type="button" className="ghost" onClick={()=>setStep(1)}>Retour</button>
+   <button type="button" disabled={!valid2} onClick={()=>setStep(3)}>Continuer</button></div></>}
+  {step===3&&<><label>Forfait<select value={v.plan} onChange={e=>set('plan',e.target.value)}>{plans.map(p=><option key={p}>{p}</option>)}</select></label>
+   <label>Fréquence<select value={v.period} onChange={e=>set('period',e.target.value)}><option>Mensuel</option><option>Annuel</option></select></label>
+   <p>{price==null?'Tarif du forfait à définir avant la première facture.':'Tarif : '+money(price)+' / '+(v.period==='Annuel'?'an':'mois')+(demo?' (prix de démonstration, simulation)':'')+(offer?.trial?' · essai de '+offer.trial+' jours':'')}</p>
+   <h3>Aperçu de l’invitation Admin</h3>
+   <p>« Bienvenue sur TECHBOUTIQUE. Vous êtes l’Admin de <b>{v.name||'votre boutique'}</b> ({shopTypeLabel(v.shopType)}, {v.town}). Connectez-vous avec <b>{v.email||'votre e-mail'}</b> pour prendre en main votre boutique. »</p>
+   <small>{demo?'Simulation : aucun e-mail envoyé, un code d’invitation fictif s’affichera sur la fiche boutique.':'L’invitation à usage unique sera affichée après création, à transmettre à l’Admin.'}</small>
+   <div className="toolbar"><button type="button" className="ghost" onClick={()=>setStep(2)}>Retour</button>
+   <button type="button" disabled={!valid2} onClick={()=>run('create',{name:v.name.trim(),town:v.town.trim(),email:v.email.trim().toLowerCase(),plan:v.plan,period:v.period,shopType:v.shopType},'Boutiques')}>Créer la boutique</button></div></>}
+ </div>
+}
+
+// Recherche globale plateforme : boutiques, Admins, demandes,
+// tickets, publicités, factures, personnel. Métadonnées seulement.
+export function GlobalSearch({db,go}){
+ const [q,setQ]=useState('')
+ const results=searchPlatform(db,q)
+ return <><div className="search"><Search size={18}/>
+  <input placeholder="Boutique, Admin, ticket, publicité, facture…" value={q} onChange={e=>setQ(e.target.value)}/></div>
+  {q.trim()&&list(results,r=><div className="row"><div><strong>{r.kind} · {r.title}</strong><small>{r.detail}</small></div>
+   <div className="end"><button type="button" className="link" onClick={()=>go(r.nav,r.query)}>Ouvrir</button></div></div>,
+   'Aucun résultat pour cette recherche.')}</>
+}

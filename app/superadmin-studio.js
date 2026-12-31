@@ -1,0 +1,222 @@
+// Espace Superadmin : logique pure partagée entre l'interface
+// (Console.jsx), la simulation (simulations.js) et les tests.
+//
+// Règle absolue de Mpividy : le Superadmin ne voit jamais les
+// produits, fichiers privés, messages commerciaux ni la gestion
+// interne des boutiques. Tout ce qui suit ne manipule que des
+// métadonnées de boutiques (nom, ville, forfait, échéance, statut)
+// et des totaux agrégés anonymes de la plateforme.
+import {setup,plus,today as officeToday} from './api/store/office.js'
+import {ensure} from './api/store/retail.js'
+
+export const SHOP_TYPES=[
+ ['numerique','Produits numériques','Livres, fichiers, formations et licences.'],
+ ['mode','Mode','Vêtements, chaussures et accessoires avec variantes.'],
+ ['techzone','Matériel et Internet','Matériel informatique, abonnements, installations.'],
+ ['location','Location','Véhicules, matériel événementiel, salles, décoration.'],
+ ['resto','Restauration','Plats, menus, boissons, livraison ou retrait.'],
+ ['autre','Autre boutique','Boutique généraliste, à configurer par son Admin.']
+]
+export const shopTypeLabel=code=>SHOP_TYPES.find(([k])=>k===code)?.[1]||'Boutique'
+
+// ------------------------------------------------------------------
+// Données de démonstration de la plateforme (simulation uniquement).
+// Idempotent : ne sème qu'une fois, ne touche jamais aux produits ni
+// à la gestion interne des boutiques, seulement leurs métadonnées.
+// ------------------------------------------------------------------
+export function seedPlatform(d){
+ const o=setup(d)
+ if(o.seeded)return d
+ const t=officeToday(d),id=()=>crypto.randomUUID()
+ const meta={
+  numerique:{plan:'Business',period:'Mensuel',expiry:plus(t,5),grace:7,trial:false,joined:plus(t,-120),lastActivity:t,adminEmail:'admin.kanto@demo.invalid'},
+  location:{plan:'Premium',period:'Annuel',expiry:plus(t,200),grace:7,trial:false,joined:plus(t,-90),lastActivity:plus(t,-2),adminEmail:'admin.location@demo.invalid'},
+  mode:{plan:'Starter',period:'Mensuel',expiry:plus(t,25),grace:3,trial:false,joined:plus(t,-60),lastActivity:plus(t,-45),adminEmail:'admin.mode@demo.invalid'},
+  techzone:{plan:'Premium',period:'Mensuel',expiry:plus(t,-2),grace:7,trial:false,joined:plus(t,-300),lastActivity:t,adminEmail:'admin.techzone@demo.invalid'},
+  resto:{plan:'Business',period:'Mensuel',expiry:plus(t,12),grace:7,trial:false,joined:plus(t,-30),lastActivity:plus(t,-1),adminEmail:'admin.resto@demo.invalid'}
+ }
+ for(const s of d.shops){
+  s.shopType=s.id
+  Object.assign(s,meta[s.id]||{plan:'Starter',period:'Mensuel',expiry:plus(t,30),grace:7,trial:false,joined:t,lastActivity:t})
+  s.phone=s.phone||'—';s.address=s.address||s.town
+ }
+ // Une boutique suspendue de démonstration, sans produit : invisible
+ // côté client, visible seulement dans le répertoire Superadmin.
+ if(!d.shops.some(s=>s.id==='suspendue')){
+  const s={id:'suspendue',owner:'demo_admin',name:'Atelier Suspendu (démo)',town:'Antsirabe',
+   plan:'Starter',period:'Mensuel',active:false,archived:false,expiry:plus(t,-10),grace:3,trial:false,
+   joined:plus(t,-150),lastActivity:plus(t,-40),adminEmail:'admin.suspendu@demo.invalid',
+   phone:'—',address:'Antsirabe',shopType:'autre',
+   members:[],products:[],log:[],contacts:[],tasks:[],sessions:[],counts:[],batches:[],orders:[],dealers:[],audit:[]}
+  ensure(s);d.shops.push(s)
+ }
+ // Tarifs de démonstration, étiquetés simulation dans l'interface.
+ const prices={Starter:[15000,150000,14,2000],Business:[30000,300000,0,10000],Premium:[50000,500000,0,50000]}
+ for(const p of o.offers){
+  const [monthly,yearly,trial,storageMB]=prices[p.name]||[20000,200000,0,5000]
+  Object.assign(p,{monthly,yearly,trial,storageMB})
+ }
+ Object.assign(o.config,{support:'assistance@demo.invalid',
+  instructions:'Coordonnées de règlement de démonstration (simulation) : aucun paiement réel.',
+  terms:'Conditions de démonstration (simulation).',privacy:'Confidentialité de démonstration (simulation).'})
+ o.profiles.push({email:'superadmin@demo.invalid',name:'Superadmin (simulation)',phone:'',lang:'Français'})
+ const bill=(sid,shop,plan,amount,due,status,paid)=>({id:id(),sid,shop,issuer:'TECHBOUTIQUE',
+  contact:o.config.support,no:'TB-DEMO-'+String(o.bills.length+1).padStart(4,'0'),
+  date:plus(due,-7),due,plan,period:'Mensuel',amount,base:amount,promo:'',status,...(paid?{paid}:{})})
+ const bKanto=bill('numerique','Kanto Digital','Business',30000,plus(t,3),'À payer')
+ const bTech=bill('techzone','TECHZONE','Premium',50000,plus(t,-4),'À payer')
+ const bResto=bill('resto','Saveurs Mada','Business',30000,plus(t,-20),'Payée',plus(t,-23))
+ const bMode=bill('mode','Mode boutique','Starter',15000,plus(t,-15),'Payée',plus(t,-18))
+ o.bills.push(bKanto,bTech,bResto,bMode)
+ o.payments.push(
+  {id:id(),sid:'numerique',bill:bKanto.id,no:bKanto.no,amount:30000,channel:'MVola',ref:'DEMO-KANTO-1',status:'En attente',date:t,by:'admin.kanto@demo.invalid'},
+  {id:id(),sid:'resto',bill:bResto.id,no:bResto.no,amount:30000,channel:'MVola',ref:'DEMO-RESTO-1',status:'Validé',date:plus(t,-23),by:'admin.resto@demo.invalid',checked:plus(t,-23),agent:'superadmin@demo.invalid'},
+  {id:id(),sid:'mode',bill:bMode.id,no:bMode.no,amount:15000,channel:'Orange Money',ref:'DEMO-MODE-1',status:'Validé',date:plus(t,-18),by:'admin.mode@demo.invalid',checked:plus(t,-18),agent:'superadmin@demo.invalid'})
+ d.requests.push(
+  {id:id(),user:'demo_demande_1',email:'boulangerie@demo.invalid',name:'Boulangerie Tsara (démo)',town:'Fianarantsoa',plan:'Starter',period:'Mensuel',status:'En attente',date:plus(t,-1),detail:'Pains et viennoiseries, retrait en boutique.'},
+  {id:id(),user:'demo_demande_2',email:'librairie@demo.invalid',name:'Librairie Lumière (démo)',town:'Antananarivo',plan:'Business',period:'Annuel',status:'En attente',date:t,detail:'Livres et papeterie, livraison en ville.'},
+  {id:id(),user:'demo_demande_3',email:'pharmacie@demo.invalid',name:'Parapharmacie Démo',town:'Mahajanga',plan:'Starter',period:'Mensuel',status:'À compléter',date:plus(t,-3),detail:'Produits de soin.',reason:'Précisez votre ville de livraison.'})
+ o.ads.push(
+  {id:id(),sid:'mode',title:'Soldes Mode boutique (démo)',place:'En tête du marché',start:t,end:plus(t,14),rate:0,status:'En attente',active:false,media:'',views:0,clicks:0,reason:''},
+  {id:id(),sid:'techzone',title:'Internet illimité TECHZONE (démo)',place:'En tête du marché',start:plus(t,-10),end:plus(t,20),rate:50000,status:'Validée',active:true,media:'',views:1240,clicks:87,reason:''},
+  {id:id(),sid:'resto',title:'Menu du jour Saveurs Mada (démo)',place:'Sous le catalogue',start:plus(t,7),end:plus(t,21),rate:20000,status:'Validée',active:true,media:'',views:0,clicks:0,reason:''})
+ o.promos.push({id:id(),title:'Bienvenue −20 % (démo)',start:plus(t,-5),end:plus(t,25),plan:'Business',discount:20,active:true})
+ o.notes.push({id:id(),title:'Bienvenue sur TECHBOUTIQUE (démo)',start:plus(t,-5),end:plus(t,25),kind:'Information',text:'Annonce de démonstration affichée aux boutiques.',targets:[],active:true})
+ const ticket=(sid,title,priority,kind,status,age,text)=>({id:id(),sid,title,priority,kind,status,agent:'',
+  messages:[{at:new Date(Date.now()-age*86400000).toISOString(),text,side:'Boutique'}]})
+ o.tickets.push(
+  ticket('techzone','Question sur le renouvellement (démo)','Urgente','Assistance','Ouvert',0,'Notre abonnement arrive à échéance, comment renouveler ?'),
+  ticket('mode','Publicité en attente (démo)','Haute','Assistance','Ouvert',1,'Notre publicité attend validation.'),
+  ticket('resto','Merci pour l’aide (démo)','Normale','Assistance','En cours',2,'Question sur les horaires de service.'))
+ o.team.push(
+  {id:id(),email:'assistance@demo.invalid',job:'Agent d’assistance',rights:[11],active:true},
+  {id:id(),email:'comptable@demo.invalid',job:'Comptable',rights:[6,7,12],active:true})
+ o.history.push(
+  {id:id(),sid:'resto',action:'Ouverture',date:plus(t,-30),plan:'Business',period:'Mensuel',expiry:plus(t,12),active:true,by:'superadmin@demo.invalid',reason:'Démonstration'},
+  {id:id(),sid:'suspendue',action:'Suspendre',date:plus(t,-40),plan:'Starter',period:'Mensuel',expiry:plus(t,-10),active:false,by:'superadmin@demo.invalid',reason:'Démonstration : boutique suspendue'})
+ o.audit.push(
+  {id:id(),op:'create',email:'superadmin@demo.invalid',at:new Date(Date.now()-30*86400000).toISOString(),target:'Saveurs Mada',reason:'Démonstration'},
+  {id:id(),op:'verify',email:'superadmin@demo.invalid',at:new Date(Date.now()-23*86400000).toISOString(),target:bResto.no+' · Validé',reason:'Démonstration'})
+ o.releases.push({id:id(),version:o.config.version,text:'Version de démonstration de la plateforme.',date:plus(t,-7)})
+ o.seeded=true
+ return d
+}
+
+// ------------------------------------------------------------------
+// Calculs du tableau de bord, à partir de la vue plateforme
+// (officeView) : métadonnées et totaux seulement.
+// ------------------------------------------------------------------
+export const shopStatus=(x,t)=>x.archived?'Archivée':!x.active?'Suspendue':
+ x.expiry&&x.expiry<t?(x.available?'Délai de grâce':'Expirée'):x.trial?'Essai':'Active'
+
+export function dashboard(v){
+ const t=v.today,stores=v.directory||[]
+ const soon=stores.filter(x=>x.active&&!x.archived&&x.expiry&&x.expiry>=t&&x.expiry<=plus(t,7))
+  .sort((a,b)=>a.expiry.localeCompare(b.expiry))
+ const overdue=(v.bills||[]).filter(x=>x.status==='À payer'&&x.due<t)
+ const unpaid=(v.bills||[]).filter(x=>x.status==='À payer')
+ const paid=(v.payments||[]).filter(x=>x.status==='Validé')
+ const sum=a=>a.reduce((n,x)=>n+(x.amount||0),0)
+ return {
+  total:stores.length,
+  active:stores.filter(x=>shopStatus(x,t)==='Active'||shopStatus(x,t)==='Essai').length,
+  suspended:stores.filter(x=>shopStatus(x,t)==='Suspendue').length,
+  archived:stores.filter(x=>x.archived).length,
+  grace:stores.filter(x=>shopStatus(x,t)==='Délai de grâce').length,
+  expired:stores.filter(x=>shopStatus(x,t)==='Expirée').length,
+  requests:(v.requests||[]).filter(x=>x.status==='En attente').length,
+  requestsIncomplete:(v.requests||[]).filter(x=>x.status==='À compléter').length,
+  renewals7:soon,renewals7Count:soon.length,
+  paymentsWaiting:(v.payments||[]).filter(x=>x.status==='En attente').length,
+  ticketsOpen:(v.tickets||[]).filter(x=>['Ouvert','En cours'].includes(x.status)).length,
+  ticketsUrgent:(v.tickets||[]).filter(x=>['Ouvert','En cours'].includes(x.status)&&x.priority==='Urgente').length,
+  adsWaiting:(v.ads||[]).filter(x=>x.status==='En attente').length,
+  billsOverdue:overdue.length,billsOverdueAmount:sum(overdue),
+  unpaidCount:unpaid.length,unpaidAmount:sum(unpaid),
+  revenueMonth:sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,7)))),
+  revenueYear:sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,4)))),
+  revenueTotal:sum(paid),
+  byType:SHOP_TYPES.map(([code,label])=>[code,label,stores.filter(x=>(x.shopType||'autre')===code).length])
+   .filter(([, ,n])=>n>0),
+  byPlan:[...new Set(stores.map(x=>x.plan))].map(p=>[p,stores.filter(x=>x.plan===p).length]),
+  inactive:stores.filter(x=>x.active&&!x.archived&&x.lastActivity&&x.lastActivity<plus(t,-30))
+   .sort((a,b)=>a.lastActivity.localeCompare(b.lastActivity)),
+  adViews:(v.ads||[]).reduce((n,x)=>n+(x.views||0),0),
+  adClicks:(v.ads||[]).reduce((n,x)=>n+(x.clicks||0),0)
+ }
+}
+
+// File unique « À traiter », triée par urgence décroissante.
+// Chaque élément sait vers quelle rubrique il mène.
+export function todoQueue(v){
+ const t=v.today,name=id=>(v.directory||[]).find(x=>x.id===id)?.name||'Plateforme'
+ const items=[]
+ for(const x of v.tickets||[])if(['Ouvert','En cours'].includes(x.status))
+  items.push({kind:'ticket',id:x.id,urgency:x.priority==='Urgente'?100:x.priority==='Haute'?80:50,
+   title:'Ticket : '+x.title,detail:name(x.sid)+' · priorité '+x.priority.toLowerCase(),nav:'Assistance'})
+ for(const x of v.bills||[])if(x.status==='À payer'&&x.due<t)
+  items.push({kind:'bill',id:x.id,urgency:90,title:'Facture échue '+x.no,
+   detail:x.shop+' · échéance dépassée',nav:'Facturation'})
+ for(const x of v.payments||[])if(x.status==='En attente')
+  items.push({kind:'payment',id:x.id,urgency:85,title:'Paiement à vérifier '+x.no,
+   detail:name(x.sid)+' · '+x.channel+' · réf. '+x.ref,nav:'Paiements'})
+ for(const x of v.requests||[])if(x.status==='En attente')
+  items.push({kind:'request',id:x.id,urgency:75,title:'Demande de boutique : '+x.name,
+   detail:x.town+' · forfait '+x.plan,nav:'Demandes'})
+ for(const x of v.ads||[])if(x.status==='En attente')
+  items.push({kind:'ad',id:x.id,urgency:60,title:'Publicité à valider : '+x.title,
+   detail:name(x.sid)+' · '+x.place,nav:'Publicités'})
+ for(const x of v.directory||[]){
+  if(x.active&&!x.archived&&x.expiry&&x.expiry<t&&x.available)
+   items.push({kind:'renewal',id:x.id,urgency:88,title:'Renouvellement urgent : '+x.name,
+    detail:'Délai de grâce en cours',nav:'Abonnements'})
+  else if(x.active&&!x.archived&&x.expiry&&x.expiry>=t&&x.expiry<=plus(t,7))
+   items.push({kind:'renewal',id:x.id,urgency:55,title:'Échéance proche : '+x.name,
+    detail:'Fin le '+x.expiry.split('-').reverse().join('/'),nav:'Abonnements'})
+  if(!x.archived&&!x.assigned&&!x.adminEmail)
+   items.push({kind:'admin',id:x.id,urgency:65,title:'Admin à désigner : '+x.name,
+    detail:x.town,nav:'Administrateurs'})
+ }
+ return items.sort((a,b)=>b.urgency-a.urgency||a.title.localeCompare(b.title))
+}
+
+// Recherche globale : boutiques, Admins, demandes, tickets, publicités,
+// factures. Métadonnées seulement.
+export function searchPlatform(v,q){
+ const needle=String(q||'').trim().toLowerCase()
+ if(!needle)return []
+ const hit=(...parts)=>parts.filter(Boolean).join(' ').toLowerCase().includes(needle)
+ const out=[]
+ for(const x of v.directory||[]){
+  if(hit(x.name,x.town,x.plan,shopTypeLabel(x.shopType)))
+   out.push({kind:'Boutique',title:x.name,detail:[x.town,shopTypeLabel(x.shopType),x.plan].join(' · '),nav:'Boutiques',query:x.name})
+  if(x.adminEmail&&hit(x.adminEmail))
+   out.push({kind:'Admin boutique',title:x.adminEmail,detail:x.name,nav:'Administrateurs',query:x.name})
+ }
+ for(const x of v.requests||[])if(hit(x.name,x.email,x.town))
+  out.push({kind:'Demande',title:x.name,detail:x.status+' · '+x.town,nav:'Demandes',query:x.name})
+ for(const x of v.tickets||[])if(hit(x.title,x.kind,x.priority))
+  out.push({kind:'Ticket',title:x.title,detail:x.status+' · priorité '+x.priority.toLowerCase(),nav:'Assistance',query:x.title})
+ for(const x of v.ads||[])if(hit(x.title,x.place))
+  out.push({kind:'Publicité',title:x.title,detail:x.status+' · '+x.place,nav:'Publicités',query:x.title})
+ for(const x of v.bills||[])if(hit(x.no,x.shop))
+  out.push({kind:'Facture',title:x.no,detail:x.shop+' · '+x.status,nav:'Facturation',query:x.no})
+ for(const x of v.team||[])if(hit(x.email,x.job))
+  out.push({kind:'Personnel plateforme',title:x.email,detail:x.job,nav:'Personnel',query:x.email})
+ return out.slice(0,30)
+}
+
+// Journal lisible en français simple.
+const AUDIT_LABELS={create:'Boutique créée',acceptAdmin:'Admin entré en fonction',
+ editStore:'Fiche boutique modifiée',lifecycle:'Statut de boutique changé',
+ assignAdmin:'Admin désigné',review:'Demande de boutique décidée',
+ clarify:'Complément demandé à une boutique',complete:'Complément reçu d’une boutique',
+ platform:'Abonnement boutique modifié',extend:'Abonnement prolongé',offer:'Forfait modifié',
+ channels:'Moyens de paiement plateforme modifiés',bill:'Facture émise',voidBill:'Facture annulée',
+ submitPay:'Paiement déclaré par une boutique',pay:'Paiement saisi',verify:'Paiement vérifié',
+ campaign:'Publicité créée',submitAd:'Publicité soumise par une boutique',moderate:'Publicité modérée',
+ promo:'Promotion modifiée',note:'Annonce modifiée',reply:'Réponse assistance',
+ answer:'Réponse d’une boutique',ask:'Ticket ouvert',staff:'Personnel plateforme modifié',
+ block:'Agent bloqué ou débloqué',profile:'Profil modifié',config:'Paramètres modifiés',
+ backup:'Sauvegarde créée',restore:'Sauvegarde restaurée',release:'Version annoncée'}
+export const auditLabel=op=>AUDIT_LABELS[op]||op

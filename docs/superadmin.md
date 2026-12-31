@@ -1,0 +1,44 @@
+# Espace Superadmin TECHBOUTIQUE
+
+## Simulation
+
+Lien : `/?demo=superadmin` (aussi depuis l'écran de choix de compte
+`/?demo=admin`). Données fictives locales au navigateur : les 5
+boutiques de démonstration (Kanto Digital, Mode boutique, TECHZONE,
+Mada Location, Saveurs Mada), une boutique suspendue, demandes
+« Devenir boutique », abonnements et paiements plateforme à vérifier,
+publicités à valider, tickets d'assistance et journal d'activité.
+Aucune API n'est appelée ; l'aperçu reste verrouillé (`/api/*` en 403).
+
+## Règle d'isolation
+
+Le Superadmin ne voit que des métadonnées de boutiques (nom, ville,
+type, forfait, échéance, statut, Admin désigné, dernière activité) et
+des totaux agrégés anonymes. Jamais les produits, fichiers privés,
+messages commerciaux ni la gestion interne des boutiques : la vue
+plateforme renvoie `shops: []`, et la sauvegarde plateforme exclut
+l'interne. Vérifié par `superadmin-test.mjs`.
+
+## Fonctions
+
+Tableau de bord (boutiques actives/en attente/suspendues,
+renouvellements sous 7 jours, paiements à vérifier, tickets,
+publicités), file unique « À traiter » triée par urgence avec
+validation/refus motivé, création de boutique guidée par type avec
+aperçu de l'invitation Admin, demandes, cycle de vie
+(activer/suspendre/archiver avec motif et confirmation), forfaits,
+abonnements, factures, vérification des paiements plateforme
+(la preuve ne vaut pas confirmation), publicités et modération avec
+vues/clics, promotions, notifications ciblées, assistance, santé de
+la plateforme en totaux anonymes, revenus et impayés, personnel
+plateforme avec droits par rubrique, sécurité, journal lisible,
+sauvegardes, paramètres, profil, recherche globale. Bandeau
+permanent simulation ou réel.
+
+## Réel
+
+Le Superadmin réel n'est pas encore amorcé : création par Mpividy
+lui-même via la page d'amorçage et les secrets Cloudflare, jamais
+dans le chat. Ensuite test guidé des trois rôles, fermeture ou
+protection de l'adresse temporaire, e-mail, fichiers privés R2 et
+sauvegardes testées avant toute ouverture publique.

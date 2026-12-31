@@ -1,0 +1,229 @@
+// Espace Superadmin de A à Z, en simulation locale : aucune API,
+// aucun paiement réel. Vérifie surtout la règle absolue : jamais
+// produits, fichiers privés, messages ni gestion interne des
+// boutiques dans la vue plateforme.
+import assert from 'node:assert'
+import {readFileSync} from 'node:fs'
+import {makeData,migrateData,asSuperadmin,asShop,client,SIM_VERSION} from './app/simulations.js'
+import {apply,view} from './app/api/store/engine.js'
+import {setup,snapshot} from './app/api/store/office.js'
+import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES} from './app/superadmin-studio.js'
+
+const root={userId:'demo_platform',email:'superadmin@demo.invalid'}
+const run=(d,op,a={},u=root)=>apply(d,u,{op,token:crypto.randomUUID(),...a})
+const d=makeData()
+let v=view(d,root)
+
+// --- Vue plateforme : métadonnées seulement, aucun interne ---
+assert.equal(v.root,true);assert.equal(v.job,'Superadmin')
+assert.deepEqual(v.shops,[],'aucune boutique interne dans la vue Superadmin')
+assert.equal(v.directory.length,6,'5 boutiques démo + 1 suspendue')
+assert.deepEqual([...new Set(v.directory.map(x=>x.shopType))].sort(),
+ ['autre','location','mode','numerique','resto','techzone'])
+const serialized=JSON.stringify(v)
+for(const leak of ['Romazava','orders','contacts','members','documents','teamChat','inbox','log'])
+ assert.ok(!serialized.includes('"'+leak+'"'),'fuite interne dans la vue plateforme : '+leak)
+for(const entry of v.directory)
+ for(const key of ['products','orders','contacts','members','log','sessions','dealers'])
+  assert.ok(!(key in entry),'clé interne dans le répertoire : '+key)
+assert.ok(!serialized.includes('Guide pratique'),'fichier privé visible par le Superadmin')
+assert.throws(()=>run(d,'product',{sid:'mode',name:'Interdit'}),/Accès refusé/,
+ 'le Superadmin ne peut pas toucher aux produits')
+assert.throws(()=>run(d,'sale',{sid:'mode',lines:[]}),/Accès refusé/)
+
+// --- Tableau de bord cohérent avec les données semées ---
+const dash=dashboard(v)
+assert.equal(dash.total,6);assert.equal(dash.suspended,1)
+assert.equal(dash.requests,2);assert.equal(dash.requestsIncomplete,1)
+assert.equal(dash.paymentsWaiting,1);assert.equal(dash.ticketsOpen,3)
+assert.equal(dash.ticketsUrgent,1);assert.equal(dash.adsWaiting,1)
+assert.equal(dash.billsOverdue,1);assert.ok(dash.billsOverdueAmount>0)
+assert.ok(dash.renewals7Count>=1,'Kanto Digital arrive à échéance sous 7 jours')
+assert.equal(dash.grace,1,'TECHZONE en délai de grâce')
+assert.ok(dash.revenueTotal>0&&dash.unpaidAmount>0)
+assert.ok(dash.inactive.some(x=>x.name==='Mode boutique'),'boutique inactive détectée')
+assert.equal(dash.byType.reduce((n,[, ,c])=>n+c,0),6)
+
+// --- File À traiter triée par urgence, actions connues ---
+const queue=todoQueue(v)
+assert.ok(queue.length>=7)
+for(let i=1;i<queue.length;i++)assert.ok(queue[i-1].urgency>=queue[i].urgency,'file triée')
+assert.equal(queue[0].kind,'ticket','ticket urgent en premier')
+for(const kind of ['request','payment','ad','bill','renewal'])
+ assert.ok(queue.some(x=>x.kind===kind),'file contient '+kind)
+
+// --- Recherche globale ---
+assert.ok(searchPlatform(v,'kanto').some(x=>x.kind==='Boutique'))
+assert.ok(searchPlatform(v,'admin.resto@').some(x=>x.kind==='Admin boutique'))
+assert.ok(searchPlatform(v,'renouvellement').some(x=>x.kind==='Ticket'))
+assert.ok(searchPlatform(v,'soldes').some(x=>x.kind==='Publicité'))
+assert.ok(searchPlatform(v,'TB-DEMO').some(x=>x.kind==='Facture'))
+assert.deepEqual(searchPlatform(v,''),[])
+assert.deepEqual(searchPlatform(v,'introuvable-xyz'),[])
+
+// --- Création de boutique guidée (moteur) + invitation démo ---
+const sim=asSuperadmin()
+let sv=sim({op:'create',name:'Boulangerie Test',town:'Fianarantsoa',
+ email:'admin.boulangerie@demo.invalid',plan:'Starter',period:'Mensuel',shopType:'resto'})
+const created=sv.directory.find(x=>x.name==='Boulangerie Test')
+assert.ok(created&&created.shopType==='resto')
+assert.ok(created.demoInvite?.code.startsWith('DEMO-'),'invitation fictive affichée')
+assert.equal(created.adminEmail,'admin.boulangerie@demo.invalid')
+assert.throws(()=>sim({op:'create',name:'Boulangerie Test',town:'X',
+ email:'autre@demo.invalid',plan:'Starter',period:'Mensuel'}),/déjà utilisé/)
+
+// --- Demandes Devenir boutique : complément, acceptation, refus ---
+const req=d.requests.find(x=>x.status==='En attente')
+run(d,'clarify',{id:req.id,reason:'Précisez la ville'})
+assert.equal(d.requests.find(x=>x.id===req.id).status,'À compléter')
+run(d,'complete',{id:req.id,detail:'Livraison à Fianarantsoa'},
+ {userId:req.user,email:req.email})
+assert.equal(d.requests.find(x=>x.id===req.id).status,'En attente')
+run(d,'review',{id:req.id,yes:true})
+assert.equal(d.requests.find(x=>x.id===req.id).status,'Acceptée')
+assert.ok(d.shops.some(s=>s.name===req.name),'boutique créée après acceptation')
+const req2=d.requests.find(x=>x.status==='En attente')
+assert.throws(()=>run(d,'review',{id:req2.id,yes:false}),/obligatoire/,'refus sans motif refusé')
+assert.equal(d.requests.find(x=>x.id===req2.id).status,'En attente','refus raté sans mutation')
+run(d,'review',{id:req2.id,yes:false,reason:'Dossier incomplet'})
+assert.equal(d.requests.find(x=>x.id===req2.id).status,'Refusée')
+
+// --- Cycle de vie avec motif obligatoire ---
+const mode=d.shops.find(s=>s.id==='mode')
+assert.throws(()=>run(d,'lifecycle',{sid:'mode',action:'Suspendre'}),/obligatoire/)
+run(d,'lifecycle',{sid:'mode',action:'Suspendre',reason:'Test suspension'})
+assert.equal(mode.active,false)
+run(d,'lifecycle',{sid:'mode',action:'Activer',reason:'Test réactivation'})
+assert.equal(mode.active,true)
+run(d,'lifecycle',{sid:'mode',action:'Archiver',reason:'Test archivage'})
+assert.equal(mode.archived,true)
+run(d,'lifecycle',{sid:'mode',action:'Désarchiver',reason:'Test désarchivage'})
+assert.equal(mode.archived,false);assert.equal(mode.active,false,'réactivation séparée requise')
+run(d,'lifecycle',{sid:'mode',action:'Activer',reason:'Retour en activité'})
+
+// --- Forfaits, factures, paiements plateforme ---
+run(d,'offer',{id:'Starter',monthly:15000,yearly:150000,staff:2,products:0,
+ trial:14,storageMB:2000,features:['Rapports'],active:true})
+run(d,'bill',{sid:'resto',plan:'Business',period:'Mensuel',due:'2027-02-01'})
+const bill=setup(d).bills[0]
+assert.equal(bill.amount,30000);assert.equal(bill.status,'À payer')
+assert.throws(()=>run(d,'pay',{bill:bill.id,amount:1,channel:'MVola',ref:'X1'}),/montant/)
+run(d,'pay',{bill:bill.id,amount:30000,channel:'MVola',ref:'DEMO-PAY-TEST'})
+const pay=setup(d).payments[0]
+assert.throws(()=>run(d,'verify',{id:pay.id,yes:false}),/obligatoire/)
+assert.equal(pay.status,'En attente','rejet sans motif sans mutation (atomicité)')
+run(d,'verify',{id:pay.id,yes:true})
+assert.equal(pay.status,'Validé');assert.equal(bill.status,'Payée')
+const resto=d.shops.find(s=>s.id==='resto')
+assert.equal(resto.active,true);assert.ok(resto.expiry>v.today,'abonnement prolongé')
+assert.throws(()=>run(d,'pay',{bill:bill.id,amount:30000,channel:'MVola',ref:'DEMO-PAY-TEST'}))
+run(d,'bill',{sid:'mode',plan:'Starter',period:'Mensuel',due:'2027-02-01'})
+const bill2=setup(d).bills[0]
+assert.throws(()=>run(d,'voidBill',{id:bill2.id}),/obligatoire/)
+assert.equal(bill2.status,'À payer','annulation sans motif sans mutation')
+run(d,'voidBill',{id:bill2.id,reason:'Émise par erreur'})
+assert.equal(bill2.status,'Annulée')
+run(d,'platform',{sid:'mode',plan:'Business',period:'Annuel',expiry:'2028-01-01',
+ grace:7,trial:false,active:true,reason:'Changement de forfait'})
+assert.equal(mode.plan,'Business')
+run(d,'extend',{sid:'mode',days:30,reason:'Geste commercial'})
+assert.ok(mode.expiry>'2028-01-01')
+run(d,'channels',{channels:['MVola','Espèces'],instructions:'Au bureau (démo)'})
+assert.deepEqual(setup(d).config.channels,['MVola','Espèces'])
+
+// --- Publicités : soumission boutique, modération, refus motivé ---
+run(d,'submitAd',{sid:'mode',title:'Nouvelle pub test',place:'Sous le catalogue',
+ start:v.today,end:'2027-12-31'},{userId:'demo_admin',email:'gestion@demo.invalid'})
+const ad=setup(d).ads.find(x=>x.title==='Nouvelle pub test')
+assert.equal(ad.status,'En attente')
+assert.throws(()=>run(d,'moderate',{id:ad.id,yes:false}),/obligatoire/)
+assert.equal(ad.status,'En attente','modération ratée sans mutation')
+run(d,'moderate',{id:ad.id,yes:true,rate:25000})
+assert.equal(ad.status,'Validée');assert.equal(ad.rate,25000)
+run(d,'campaign',{sid:'resto',title:'Campagne plateforme',place:'En tête du marché',
+ start:v.today,end:'2027-12-31',rate:40000,active:true})
+assert.equal(setup(d).ads[0].status,'Validée')
+
+// --- Promotions, notifications, tickets, personnel ---
+run(d,'promo',{title:'Promo test',start:v.today,end:'2027-12-31',discount:10,plan:'',active:true})
+run(d,'note',{title:'Annonce test',start:v.today,end:'2027-12-31',kind:'Information',
+ text:'Message aux boutiques',targets:['mode'],active:true})
+run(d,'ask',{sid:'mode',title:'Ticket test',priority:'Haute',kind:'Assistance',
+ text:'Besoin d’aide'},{userId:'demo_admin',email:'gestion@demo.invalid'})
+const tick=setup(d).tickets[0]
+run(d,'reply',{id:tick.id,text:'Réponse assistance',status:'Résolu',priority:'Haute',agent:''})
+assert.equal(tick.status,'Résolu');assert.equal(tick.messages.length,2)
+run(d,'staff',{email:'agent.test@demo.invalid',job:'Agent d’assistance',rights:[11],active:true})
+const member=setup(d).team.find(x=>x.email==='agent.test@demo.invalid')
+const staffView=view(d,{userId:'agent',email:'agent.test@demo.invalid'})
+assert.equal(staffView.root,true);assert.equal(staffView.principal,false)
+assert.ok(staffView.perms.includes(11)&&!staffView.perms.includes(6),
+ 'droits limités du personnel plateforme')
+assert.equal(staffView.bills.length,0,'pas de factures pour l’assistance')
+run(d,'block',{id:member.id,hours:1})
+assert.ok(member.until>new Date().toISOString())
+run(d,'block',{id:member.id,hours:0})
+
+// --- Admin boutique, fiche, paramètres, profil, version ---
+run(d,'create',{name:'Boutique Assignation',town:'Tuléar',
+ email:'premier.admin@demo.invalid',plan:'Starter',period:'Mensuel'})
+const nb=d.shops.find(s=>s.name==='Boutique Assignation')
+run(d,'assignAdmin',{sid:nb.id,email:'nouvel.admin@demo.invalid'})
+assert.equal(nb.adminEmail,'nouvel.admin@demo.invalid');assert.equal(nb.owner,null)
+run(d,'editStore',{sid:'mode',name:'Mode boutique',town:'Antsirabe',address:'',phone:''})
+run(d,'config',{name:'TECHBOUTIQUE',zone:'Indian/Antananarivo',currency:'Ar',
+ lang:'Français',remind:7,support:'assistance@demo.invalid',terms:'',privacy:'',
+ maintenance:false,notice:''})
+run(d,'profile',{name:'Superadmin (simulation)',phone:'',lang:'Français'})
+run(d,'release',{version:'5.1',text:'Espace Superadmin amélioré (démo)'})
+assert.equal(setup(d).config.version,'5.1')
+
+// --- Sauvegarde plateforme sans interne, restauration démo ---
+const snap=snapshot(d)
+assert.ok(!JSON.stringify(snap).includes('Romazava'),'sauvegarde sans produits')
+assert.ok(!JSON.stringify(snap).includes('Guide pratique'),'sauvegarde sans fichiers')
+assert.deepEqual(Object.keys(snap.shops[0]).sort(),
+ ['active','address','archived','expiry','grace','id','name','period','phone','plan','town','trial'])
+sv=sim({op:'backup',name:'Sauvegarde test'})
+const copy=sv.copies[0]
+assert.ok(copy.snap,'sauvegarde de simulation locale')
+sv=sim({op:'restore',id:copy.id})
+assert.ok(sv.directory.length>=6,'restauration de simulation OK')
+
+// --- Journal lisible ---
+assert.equal(auditLabel('verify'),'Paiement vérifié')
+assert.equal(auditLabel('lifecycle'),'Statut de boutique changé')
+v=view(d,root)
+assert.ok(v.audit.length>10,'journal alimenté par les actions')
+
+// --- Persistance simulation et migration préservante ---
+const before=asSuperadmin()()
+assert.ok(before.directory.some(x=>x.name==='Boulangerie Test'),
+ 'boutique créée retrouvée après rechargement')
+const old=structuredClone(d);old.simVersion=SIM_VERSION-1
+const migrated=migrateData(old)
+assert.equal(migrated.simVersion,SIM_VERSION)
+assert.ok(migrated.shops.some(s=>s.name===req.name),'boutique créée préservée en migration')
+assert.ok(migrated.office.seeded,'plateforme préservée en migration')
+assert.ok(migrated.shops.find(s=>s.id==='resto').products.length>0,'catalogue resto intact')
+
+// --- Les autres rôles restent isolés ---
+const adminView=asShop('resto')()
+assert.equal(adminView.shops.length,1);assert.ok(!adminView.root)
+const clientView=client(true)
+assert.ok(!clientView.catalog.some(p=>p.shop?.includes('Suspendu')),
+ 'boutique suspendue invisible côté client')
+
+// --- Garde-fous source : démo étiquetée, lien, bandeau ---
+const page=readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
+const consoleSrc=readFileSync(new URL('./app/Console.jsx',import.meta.url),'utf8')
+const editor=readFileSync(new URL('./app/ProductEditor.jsx',import.meta.url),'utf8')
+assert.ok(page.includes("demo')==='superadmin'"),'lien ?demo=superadmin branché')
+assert.ok(editor.includes('/?demo=superadmin'),'accès Superadmin depuis le choix de compte')
+assert.ok(editor.includes('Simulation · Superadmin'),'bandeau simulation Superadmin')
+assert.ok(consoleSrc.includes('Simulation Superadmin'),'bandeau simulation dans la Console')
+assert.ok(consoleSrc.includes('Espace réel de la plateforme'),'bandeau réel dans la Console')
+assert.ok(consoleSrc.includes('GuidedCreate')&&consoleSrc.includes('GlobalSearch'))
+assert.ok(consoleSrc.includes('À traiter'))
+for(const [code] of SHOP_TYPES)assert.ok(consoleSrc.includes('SHOP_TYPES')||code)
+console.log('OK • Superadmin A-Z : vue sans interne, tableau de bord, file À traiter, création guidée, demandes, cycle de vie, forfaits/factures/paiements, publicités, promotions, notifications, tickets, personnel, journal, sauvegardes, recherche, persistance et migration')

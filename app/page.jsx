@@ -29,7 +29,7 @@ export default function App(){
  const [navFilter,NF]=state(''),[signIn,SI]=state(''),[db,D]=state(),[page,setPage]=state('Accueil'),[sid,S]=state(''),[query,Q]=state(''),[modal,F]=state(null),[busy,B]=state(false),[err,E]=state(''),[menu,U]=state(false),[cat,C]=state(''),[cart,K]=state([]),[month,T]=state(''),[notice,N]=state(''),[product,P]=state(''),[kind,H]=state(''),[selection,L]=state('')
  const toast=t=>{N(t);setTimeout(()=>N(''),3500)}
  async function run(op,a={},to){
- if(busy)return;if(new URLSearchParams(location.search).get('demo')==='admin'&&!demo.current){location.reload();return}B(true);E('')
+ if(busy)return;if(['admin','superadmin'].includes(new URLSearchParams(location.search).get('demo'))&&!demo.current){location.reload();return}B(true);E('')
  try{
  if(demo.current){
  D(demo.current(op?{...a,op,sid:a.sid||sid||db.shops[0].id}:null));if(op){K([]);F(null);if(to)nav(to);toast(op==='product'?(a.visible?'Produit publié en simulation':'Produit enregistré en simulation'):'Simulation enregistrée sur ce navigateur')}return
@@ -43,6 +43,13 @@ export default function App(){
  effect(()=>{
  document.body.classList.toggle('night',localStorage.getItem('tb.night')==='1')
  const params=new URLSearchParams(location.search)
+ if(params.get('demo')==='superadmin'){
+ import('./simulations.js').then(m=>{
+ restart.current=m.reset
+ demo.current=m.asSuperadmin()
+ setPage(labels[0]);D(demo.current())
+ }).catch(e=>E('Simulation indisponible. '+e.message));return
+ }
  if(params.get('demo')==='admin'){
  import('./simulations.js').then(m=>{
  restart.current=m.reset
@@ -63,7 +70,7 @@ export default function App(){
  async function verify(){
  if(document.hidden)return
  try{
- if(db.demo){if(modal||busy||cart.length)return;const fresh=demo.current();if(JSON.stringify(fresh.shops)!==JSON.stringify(db.shops))D(fresh);return}
+ if(db.demo){if(modal||busy||cart.length)return;const fresh=demo.current();const strip=x=>JSON.stringify({...x,rev:0,storageWarning:undefined});if(strip(fresh)!==strip(db))D(fresh);return}
  let response=await fetch('/api/store?check=1'+(localStorage.getItem('tb.shop')?'&shop='+encodeURIComponent(localStorage.getItem('tb.shop')):''),{cache:'no-store'}),v=await response.json()
  if(stopped)return
  if(!modal&&!busy&&!cart.length&&response.ok&&!v.locked&&v.user===db.user&&v.rev!==undefined&&db.rev!==v.rev){await run();return}
@@ -160,7 +167,7 @@ export default function App(){
  return section('Données de '+s.name,<><p>Les exports contiennent des informations internes. Conservez-les en lieu sûr.</p><div className="toolbar">{btn('Export boutique JSON',()=>download('boutique.json',s))}{btn('Journal CSV',()=>download('ventes.csv','\ufeff'+csv),'ghost')}{btn('Modèle produits',()=>download('produits.json',{products:[{name:'Article exemple',cat:'Accessoires',price:1000,qty:5,kind:'Physique',unit:'pièce'}]}),'ghost')}</div><label>Importer de nouveaux produits JSON<input type="file" onChange={e=>file(e,false)}/></label><p>L’import concerne le catalogue uniquement. Il ne restaure pas les comptes ni les transactions.</p></>)}
  function android(){return <>{section('Vente hors connexion',<><p>Réservez un lot à la pièce avant la coupure. Téléchargez-le sur un seul téléphone puis ouvrez-le dans l’APK TECHBOUTIQUE. Vendez en espèces et exportez le bilan final depuis le téléphone.</p><label>Renvoyer le bilan final JSON<input type="file" onChange={e=>file(e,true)}/></label></>,action('Réserver un lot','reserve',[fld('pid','Article',ps.filter(p=>p.kind==='Physique'&&p.unit==='pièce'&&!p.unknown&&p.qty>0&&p.price>0).map(x=>[x.id,x.name+' · '+x.qty])),num('qty','Quantité')]))}
  {section('Lots réservés',list(s.batches,x=>row(x.name,x.qty+' pièces · '+x.email,x.closed?x.sold+' vendues':x.email===db.user.toLowerCase()?<>{link('Télécharger',()=>download('lot-'+x.id.slice(0,6)+'.json',{id:x.id,pid:x.pid,name:x.name,qty:x.qty,price:x.price,shop:s.name}))}{action('Saisir le bilan','sync',num('sold','Ventes en espèces sur '+x.qty+' pièces. Zéro libère le lot.'),{id:x.id},'link')}</>:'En cours')))}</>}
- const api={Q,fld,form,section,row,list,metrics,btn,link,nav,search,match}
+ const api={Q,fld,form,section,row,list,metrics,btn,link,nav,search,match,run}
  const trade=Object.fromEntries(['Support plateforme','Discussion interne','Paiements','Commandes','Règlements','Planning','Messagerie','Fichiers et photos'].map(key=>[key,()=><Commerce key={key} s={s} active={key} db={db} api={api}/>]))
  const pages={'Mon abonnement':()=> <Portal db={db} s={s} api={api}/>,Accueil:home,Ventes:vente,Produits:products,Inventaire:stock,Caisse:caisse,Contacts:contacts,Services:services,Rapports:report,Équipe:team,Marché:market,...trade,Données:data,Android:android}
  let active=groups.some(([k,items])=>items.includes(page))?page:db.root?labels[0]:'Marché'

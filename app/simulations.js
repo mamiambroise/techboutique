@@ -3,7 +3,8 @@ import {discount} from './api/store/commerce.js'
 import {apply,shop,view} from './api/store/engine.js'
 import {ensure} from './api/store/retail.js'
 import {defaults} from './api/store/catalogue.js'
-import {today,plus} from './api/store/office.js'
+import {today,plus,snapshot} from './api/store/office.js'
+import {seedPlatform} from './superadmin-studio.js'
 import {market,buyerAction} from './api/market/model.js'
 import {grantContents,publicDigital,licenceStock,formatFromContents,displayCategory} from './digital-studio.js'
 import {publicMode,modePlaceholder,colorHex,sizeLabel} from './mode-studio.js'
@@ -16,7 +17,7 @@ const key='tb.shops.v9'
 // Version du catalogue/parcours de simulation. À incrémenter quand le
 // catalogue démo change : les anciennes données locales sont migrées
 // (voir migrateData) au lieu de masquer les corrections.
-export const SIM_VERSION=8
+export const SIM_VERSION=9
 const templates=[
  ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
  ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
@@ -307,6 +308,10 @@ export function makeData(){
  apply(d,{userId:'other_demo',email:'fara@demo.invalid'},{token:crypto.randomUUID(),op:'order',sid,checkout:[{sid,method:sid+'0'}],note:'Commande fictive de Fara',lines:[{sid,pid:q.id,qty:1}]})
  if(s.orders[0].total){const o=s.orders[0];buyerAction(d,{userId:'other_demo',email:'fara@demo.invalid'},{op:'proof',sid,id:o.id,method:sid+'0',amount:o.total,ref:'DEMO'+sid,date:t+'T09:15',token:crypto.randomUUID()})}
  }
+ // Plateforme Superadmin de démonstration : métadonnées des 5
+ // boutiques, une boutique suspendue, abonnements, paiements,
+ // publicités, tickets et demandes fictifs. Aucun interne boutique.
+ seedPlatform(d)
  return d
 }
 // --- Studio produit numérique (simulation) ---
@@ -819,13 +824,18 @@ export function migrateData(old){
   }
  }
  mergeOrdersInto(fresh,{shops:[],buyers:old.buyers,requests:old.requests,seen:old.seen})
+ // Plateforme Superadmin et boutiques créées pendant les essais :
+ // préservées telles quelles lors d'une migration de catalogue.
+ if(old.office?.seeded)fresh.office=structuredClone(old.office)
+ for(const extra of old.shops)if(!fresh.shops.some(x=>x.id===extra.id))
+  fresh.shops.push(structuredClone(extra))
  return dedupeRentals(fresh)
 }
 // Forme minimale attendue des données de simulation. Toute donnée
 // locale corrompue ou incompatible repart sur un catalogue démo propre
 // plutôt que de bloquer l'ouverture du marché ou de la gestion.
 export function validSimData(d){
- return !!d&&Array.isArray(d.shops)&&d.shops.length>=4&&d.shops.length<=6&&Array.isArray(d.buyers)&&
+ return !!d&&Array.isArray(d.shops)&&d.shops.length>=4&&d.shops.length<=14&&Array.isArray(d.buyers)&&
   d.shops.every(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&
    Array.isArray(s.products)&&Array.isArray(s.orders)&&Array.isArray(s.members))
 }
@@ -1108,3 +1118,42 @@ export function asShop(sid){
 }
 
 export const percent=(sid,code)=>discount(data(),sid,code)
+
+// --- Espace Superadmin (simulation) ---
+// Compte fictif propriétaire de la plateforme démo : la vue renvoyée
+// est la vraie vue plateforme du moteur (shops: [], métadonnées
+// seulement), jamais l'interne des boutiques. Aucune API appelée.
+export const superadminUser={userId:'demo_platform',email:'superadmin@demo.invalid'}
+export function asSuperadmin(){
+ return a=>{
+  const d=data()
+  if(a){
+   const u={...superadminUser}
+   // Sauvegarde/restauration de démonstration : comme la route
+   // réelle, le contenu est fourni au moteur par l'appelant.
+   // Ici il reste local au navigateur, sans aucun fichier interne.
+   if(a.op==='backup')u.copy={id:crypto.randomUUID(),
+    name:String(a.name||'Sauvegarde de démonstration').slice(0,100),
+    at:new Date().toISOString(),rev:d.rev||0,snap:snapshot(d)}
+   if(a.op==='restore'){
+    const copy=(d.office?.copies||[]).find(x=>x.id===a.id)
+    if(!copy?.snap)throw Error('Sauvegarde de démonstration introuvable')
+    u.restore=structuredClone(copy.snap)
+   }
+   const before=new Set(d.shops.map(x=>x.id))
+   apply(d,u,{...a,token:crypto.randomUUID()})
+   // Création guidée : type de boutique et invitation fictive de
+   // l'Admin, affichée une fois dans l'interface de simulation.
+   if(a.op==='create'){
+    const created=d.shops.find(x=>!before.has(x.id))
+    if(created){created.shopType=a.shopType||'autre';created.lastActivity=today(d)
+     created.demoInvite={email:created.adminEmail,
+      code:'DEMO-'+crypto.randomUUID().slice(0,8).toUpperCase(),
+      expires:plus(today(d),7)}}
+   }
+   mustStore(d)
+  }
+  return {...view(d,superadminUser),demo:true,superadminDemo:true,
+   storageWarning:lastPersistError}
+ }
+}

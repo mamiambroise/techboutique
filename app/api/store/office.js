@@ -33,7 +33,7 @@ function rights(d,u){
 }
 export const today=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:setup(d).config.zone}).format(new Date())
 export const open=(s,t)=>!s.archived&&s.active&&(!s.expiry||plus(s.expiry,s.grace||0)>=t)
-function entry(d,s,t){return {storageUsed:Object.values(s.biz?.documents||{}).flat().reduce((n,f)=>n+f.size,0),id:s.id,name:s.name,town:s.town,plan:s.plan,period:s.period,expiry:s.expiry,active:s.active,expired:!!s.expiry&&s.expiry<t,adminEmail:s.adminEmail||'',assigned:!!s.owner&&s.owner!==d.owner,joined:s.joined,archived:!!s.archived,grace:s.grace||0,trial:s.trial,phone:s.phone,address:s.address,available:open(s,t)}}
+function entry(d,s,t){return {storageUsed:Object.values(s.biz?.documents||{}).flat().reduce((n,f)=>n+f.size,0),id:s.id,name:s.name,town:s.town,plan:s.plan,period:s.period,expiry:s.expiry,active:s.active,expired:!!s.expiry&&s.expiry<t,adminEmail:s.adminEmail||'',assigned:!!s.owner&&s.owner!==d.owner,joined:s.joined,archived:!!s.archived,grace:s.grace||0,trial:s.trial,phone:s.phone,address:s.address,available:open(s,t),shopType:s.shopType||'autre',lastActivity:s.lastActivity||'',demoInvite:s.demoInvite||null}}
 const projectRequest=({id,name,town,plan,period,email,status,date,reason,proof,detail})=>({id,name,town,plan,period,email,status,date,reason,proof,detail})
 export function officeView(d,u){
  const o=setup(d),t=today(d),perms=rights(d,u),can=i=>perms.includes(i),boss=root(d,u)
@@ -114,7 +114,7 @@ export function manage(d,u,a,makeShop){
  check(net>0,'Pour une gratuité, utilisez la période d’essai.')
  let no='TB-'+t.slice(0,4)+'-'+String(o.bills.length+1).padStart(5,'0')
  o.bills.unshift({id:id(),sid:s.id,shop:s.name,issuer:o.config.name,contact:o.config.support,no,date:t,due:date(a.due),plan:p.name,period:freq,amount:net,base,promo:promo?.title||'',status:'À payer'});target=no;break}
- case 'voidBill':{let b=find(o.bills,a.id);check(b.status==='À payer'&&!o.payments.some(x=>x.bill===b.id&&x.status==='En attente'));b.status='Annulée';b.reason=required(r);target=b.no;break}
+ case 'voidBill':{let b=find(o.bills,a.id);check(b.status==='À payer'&&!o.payments.some(x=>x.bill===b.id&&x.status==='En attente'));b.reason=required(r);b.status='Annulée';target=b.no;break}
  case 'submitPay':case 'pay':{
  let b=find(o.bills,a.bill);if(op==='submitPay')need(b.sid===s.id)
  check(b.status==='À payer'&&o.config.channels.includes(a.channel)&&amount(a.amount)===b.amount,'Vérifiez le montant et le mode de paiement')
@@ -123,14 +123,14 @@ export function manage(d,u,a,makeShop){
  o.payments.unshift({id:id(),sid:b.sid,bill:b.id,no:b.no,amount:b.amount,channel:a.channel,ref,status:'En attente',date:t,by:who});target=b.no;break}
  case 'verify':{
  let p=find(o.payments,a.id),b=find(o.bills,p.bill),y=find(d.shops,b.sid);check(p.status==='En attente'&&b.status==='À payer')
- p.status=a.yes===true?'Validé':'Rejeté';p.reason=a.yes?r:required(r);p.checked=t;p.agent=who;target=b.no+' · '+p.status
- if(a.yes===true){check(!y.archived,'Désarchivez la boutique avant validation.');b.status='Payée';b.paid=t
+ p.reason=a.yes===true?r:required(r);if(a.yes===true)check(!y.archived,'Désarchivez la boutique avant validation.');p.status=a.yes===true?'Validé':'Rejeté';p.checked=t;p.agent=who;target=b.no+' · '+p.status
+ if(a.yes===true){b.status='Payée';b.paid=t
  Object.assign(y,{active:true,trial:false,period:b.period,plan:b.plan,expiry:renew(y.expiry>t?y.expiry:t,b.period)});track(y,'Paiement '+b.no)}break}
  case 'campaign':case 'submitAd':{
  need(s);let old=a.id&&find(o.ads,a.id);if(op==='submitAd')need(!old)
  let media=asset(a,u,old?.media);check(!media||!media.endsWith('.pdf'))
  save('ads',{...windowed(),media,sid:s.id,place:required(a.place),rate:op==='campaign'?amount(a.rate):0,status:op==='campaign'?'Validée':'En attente',reason:''});break}
- case 'moderate':{let x=find(o.ads,a.id);x.status=a.yes?'Validée':'Refusée';x.reason=a.yes?r:required(r);x.active=!!a.yes;x.rate=amount(a.rate||0);target=x.title;break}
+ case 'moderate':{let x=find(o.ads,a.id);x.reason=a.yes?r:required(r);x.status=a.yes?'Validée':'Refusée';x.active=!!a.yes;x.rate=amount(a.rate||0);target=x.title;break}
  case 'promo':check(+a.discount>=1);save('promos',{...windowed(),plan:a.plan?plan(a.plan).name:'',discount:amount(a.discount,99)});break
  case 'note':{check(Array.isArray(a.targets));save('notes',{...windowed(),text:required(a.text,1200),kind:required(a.kind),targets:a.targets.map(i=>find(d.shops,i).id)});break}
  case 'ask':o.tickets.unshift({id:id(),sid:s.id,title:required(a.title),priority:required(a.priority),kind:required(a.kind),status:'Ouvert',messages:[{at:now(),text:required(a.text,1500),side:'Boutique'}]});break

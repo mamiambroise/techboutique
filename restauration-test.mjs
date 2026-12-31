@@ -180,7 +180,7 @@ reset()
     sku:'RESTO-0003',resto:{template:'plat',photos:[],sides:[],extras:[],portions:[]}}]}]}
  const migrated=migrateData(structuredClone(old))
  assert.equal(migrated.simVersion,SIM_VERSION)
- assert.equal(migrated.shops.length,5,'cinq boutiques après migration')
+ assert.equal(migrated.shops.length,6,'cinq boutiques démo + boutique suspendue Superadmin après migration')
  const shop=migrated.shops.find(x=>x.id==='resto')
  assert.ok(shop.products.some(p=>p.name==='Menu du jour complet'),'nouvelle carte Saveurs Mada')
  assert.ok(shop.products.some(p=>p.name==='Mon plat perso'),'produit utilisateur préservé')
