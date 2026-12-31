@@ -352,6 +352,11 @@ function settleResto(d){
   o.resto??={stage:'En attente de paiement',fulfillment:o.zone&&o.zone!=='Retrait ou remise directe'?'livraison':'retrait',
    wantedTime:'',prepMinutes:20,note:'',lines:(o.lines||[]).map(l=>({pid:l.pid,name:l.name,qty:l.qty,options:'',note:'',unitPrice:l.price,total:l.qty*l.price}))}
   if(o.refunded||o.status==='Annulée'){o.resto.stage='Annulée';continue}
+  if(o.status==='Livrée'&&o.resto.stage!=='Terminée'&&!o.resto.stockTaken){
+   // Remise validée par le chemin classique : stock déjà pris par
+   // le reçu du moteur, ne pas décrémenter une deuxième fois.
+   o.resto.stage='Terminée';o.resto.stockTaken=true;o.hold={}
+  }
   const paidFull=o.total===0||o.paid>=o.total
   if(paidFull&&o.resto.stage==='En attente de paiement'){
    o.resto.stage='En préparation';o.stage='Préparation';o.delivery='Non préparée'
@@ -798,6 +803,11 @@ export function migrateData(old){
   shopFresh.orders=(shopOld.orders||[]).map(o=>{
    const copy=structuredClone(o)
    copy.lines=(copy.lines||[]).map(l=>({...l,pid:remap(l.pid)}))
+   if(copy.hold)copy.hold=Object.fromEntries(Object.entries(copy.hold)
+    .map(([pid,q])=>[remap(pid),q]))
+   if(copy.resto?.lines)copy.resto={...copy.resto,
+    lines:copy.resto.lines.map(l=>({...l,pid:remap(l.pid)}))}
+   if(copy.bookings)copy.bookings=copy.bookings.map(x=>x.pid?{...x,pid:remap(x.pid)}:x)
    if(copy.digitalGrants)copy.digitalGrants=copy.digitalGrants.map(g=>({...g,pid:remap(g.pid)}))
    return copy
   })

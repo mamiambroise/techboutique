@@ -17,6 +17,7 @@ export function Commerce({s,db,api,active}){
  <p>{o.lines.map(l=>l.qty+' × '+l.name).join(', ')}</p>
  <div className="states8"><span>Commande<b>{can?o.stage||o.status:o.status}</b></span><span>Paiement<b>{pay}</b></span><span>Livraison<b>{o.delivery||'À préparer'}</b></span></div>
  <p>{[o.zone,o.address,o.note].filter(Boolean).join(' · ')}</p>
+ {o.resto&&<p>Cuisine : {o.resto.stage} · {o.resto.fulfillment==='livraison'?'Livraison':'Retrait au restaurant'}{o.resto.wantedTime?' · heure souhaitée '+o.resto.wantedTime:''}{o.resto.lines?.some(l=>l.note)?' · Note pour la cuisine : '+[...new Set(o.resto.lines.map(l=>l.note).filter(Boolean))].join(' ; '):''}</p>}
  {o.bookings?.map(x=><p key={x.pid}>{x.name} · {dateFr(x.start)} au {dateFr(x.end)} · Caution {money(x.deposit)}</p>)}
  {!trainee&&<><b>{o.method?.mode} {o.method?.label} · Solde {money(due)}</b>
  {o.payments?.map(x=><div key={x.id} className="settle">

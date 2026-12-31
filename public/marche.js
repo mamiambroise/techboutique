@@ -589,7 +589,7 @@ function restoDetail9(p){
  if(z.template==='menu'&&z.components?.length){
   out+='<h3>Composition du menu</h3>'+z.components.map(c=>prop(c.role+' · '+c.name,currency(c.price))).join('')
   out+=prop('Somme des composants',currency(z.menuSum))
-  if(z.menuSum>p.price)out+='<p><b>Vous économisez '+currency(z.menuSum-p.price)+'</b> avec le menu.</p>'
+  if(z.menuSum>p.price)out+='<p><b>Vous économisez '+currency(z.menuSum-p.price)+'</b>&nbsp;avec le menu.</p>'
  }
  if(z.portions?.length>1)out+='<div><b>Portion</b><div class="chips">'+
   z.portions.map(x=>chip('restoPortion',x.id,x.label+' · '+currency(x.price),sel.portion===x.id)).join('')+'</div></div>'

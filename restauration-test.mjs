@@ -3,7 +3,7 @@
 // gestion cuisine, de A à Z.
 import assert from 'node:assert'
 import fs from 'node:fs'
-import {emptyRestoDraft,validateResto,restoPayload,publicResto,restoLinePrice,
+import {emptyRestoDraft,validateResto,restoPayload,publicResto,restoRemaining,restoLinePrice,
  menuSum,menuSaving,duplicateRestoDraft,restoStepDone,restoStageAfter}
  from './app/resto-studio.js'
 import {reset,asShop,client,migrateData,SIM_VERSION} from './app/simulations.js'
@@ -300,4 +300,115 @@ reset()
  assert.ok(page.includes('restoSaving')&&page.includes('restoLeft'),'Admin : économie et portions menu cohérentes')
 }
 
-console.log('OK • restauration Saveurs Mada : options et suppléments, menu et économie, rupture du jour, portions, acompte sans préparation, paiement intégral et suivi cuisine, coût interne privé, publication bloquée, parcours complet, persistance, migration, libellé Location recalculé')
+
+// 11. Compteur de portions unique client/Admin (défaut du retest :
+// 22 côté client, 24 côté Admin, hausse après paiement). Même
+// chiffre avant, pendant et après commande, acompte, paiement
+// intégral et Terminée ; anciennes commandes expirées libérées
+// des deux côtés ; persistance après rechargement.
+{
+ reset()
+ const both=pid=>{
+  const mk=client(true)
+  const item=mk.catalog.find(p=>p.id===pid&&p.sid==='resto')
+  const adm=shopOf(asShop('resto')())
+  const prod=adm.products.find(p=>p.id===pid)
+  return {client:item.resto.remaining,admin:restoRemaining(prod,adm),mk}
+ }
+ let mk=client(true)
+ const rom=mk.catalog.find(p=>p.name==='Romazava')
+ let at=both(rom.id)
+ assert.equal(at.client,at.admin,'avant commande : client = Admin ('+at.client+')')
+ const start=at.client
+ mk=client(true,{op:'order',note:'Mialy · simulation',
+  lines:[{sid:'resto',pid:rom.id,qty:2,price:rom.price}],
+  resto:[{sid:'resto',pid:rom.id,qty:2,side:'riz',note:'sans piment',fulfillment:'retrait'}],
+  checkout:[{sid:'resto',method:'resto0'}]})
+ const oid=mk.orders.find(o=>o.resto&&o.lines.some(l=>l.pid===rom.id)).id
+ at=both(rom.id)
+ assert.equal(at.client,at.admin,'commande créée : client = Admin')
+ assert.equal(at.client,start-2,'réservation soustraite dès la commande')
+ mk=client(true,{op:'demoPartial',sid:'resto',id:oid});at=both(rom.id)
+ assert.equal(at.client,at.admin,'acompte : client = Admin')
+ assert.equal(at.client,start-2,'acompte : compteur inchangé, pas de hausse')
+ mk=client(true,{op:'demoPay',sid:'resto',id:oid});at=both(rom.id)
+ assert.equal(at.client,at.admin,'paiement intégral : client = Admin')
+ assert.equal(at.client,start-2,'paiement intégral : pas de hausse')
+ for(let i=0;i<3;i++){mk=client(true,{op:'demoRestoAdvance',sid:'resto',id:oid});at=both(rom.id)
+  assert.equal(at.client,at.admin,'avancement '+(i+1)+' : client = Admin')
+  assert.equal(at.client,start-2,'avancement '+(i+1)+' : compteur stable')}
+ assert.equal(mk.orders.find(o=>o.id===oid).resto.stage,'Terminée')
+ // Menu : même compteur des deux côtés aussi.
+ const menu=mk.catalog.find(p=>p.name==='Menu du jour complet')
+ at=both(menu.id)
+ assert.equal(at.client,at.admin,'menu : client = Admin')
+ // Ancienne commande impayée expirée : portions libérées des deux
+ // côtés ; preuve en vérification ou acompte : toujours réservées.
+ const now=Date.now(),past=new Date(now-3600000).toISOString()
+ const prod={id:'x',kind:'Physique',qty:10,resto:{template:'plat'}}
+ const mkShop=orders=>({products:[prod],orders})
+ const expired={status:'En attente',expires:past,paid:0,payments:[],hold:{x:3}}
+ assert.equal(restoRemaining(prod,mkShop([expired]),now),10,'expirée impayée : libérée')
+ assert.equal(restoRemaining(prod,mkShop([{...expired,paid:100}]),now),7,'acompte versé : réservée')
+ assert.equal(restoRemaining(prod,mkShop([{...expired,
+  payments:[{state:'À vérifier'}]}]),now),7,'preuve en vérification : réservée')
+ assert.equal(restoRemaining(prod,mkShop([{...expired,status:'Annulée'}]),now),10,'annulée : libérée')
+ assert.equal(restoRemaining(prod,mkShop([{...expired,refunded:true}]),now),10,'remboursée : libérée')
+ // Migration anciennes données : hold et lignes resto remappés,
+ // les portions réservées ne remontent pas après migration.
+ const old={simVersion:7,shops:[{id:'resto',name:'Saveurs Mada',
+  products:[{id:'old-rom',name:'Romazava',kind:'Physique',price:18000,qty:30,visible:true,sku:'RES-002'}],
+  orders:[{id:'o-old',status:'En attente',total:18000,paid:0,hold:{'old-rom':2},
+   lines:[{pid:'old-rom',qty:2,price:18000,name:'Romazava'}],
+   resto:{stage:'En attente de paiement',fulfillment:'retrait',
+    lines:[{pid:'old-rom',name:'Romazava',qty:2,note:'sans piment'}]}}]}]}
+ const migrated=migrateData(structuredClone(old))
+ const mshop=migrated.shops.find(x=>x.id==='resto')
+ const mrom=mshop.products.find(p=>p.name==='Romazava')
+ const mord=mshop.orders.find(o=>o.id==='o-old')
+ assert.equal(mord.hold[mrom.id],2,'migration : réservation remappée sur le nouvel id')
+ assert.equal(mord.resto.lines[0].pid,mrom.id,'migration : ligne resto remappée')
+ assert.equal(restoRemaining(mrom,mshop),mrom.qty-3,'migration : pas de hausse (2 réservées + 1 commande d’essai Fara)')
+ // Persistance : rechargement (nouveau module, même stockage),
+ // compteur identique client/Admin après commande payée.
+ const backing=new Map()
+ const ls={getItem:k=>backing.has(k)?backing.get(k):null,
+  setItem:(k,v)=>{backing.set(k,String(v));sync()},
+  removeItem:k=>{backing.delete(k);sync()},
+  key:i=>[...backing.keys()][i]??null}
+ Object.defineProperty(ls,'length',{get:()=>backing.size})
+ const sync=()=>{for(const k of Object.keys(ls))
+   if(!['getItem','setItem','removeItem','key','length'].includes(k))delete ls[k]
+  for(const k of backing.keys())ls[k]=backing.get(k)}
+ globalThis.localStorage=ls
+ const simA=await import('./app/simulations.js?resto-portions=1')
+ simA.reset()
+ let mkA=simA.client(true)
+ const romA=mkA.catalog.find(p=>p.name==='Romazava')
+ const startA=romA.resto.remaining
+ mkA=simA.client(true,{op:'order',note:'Mialy · simulation',
+  lines:[{sid:'resto',pid:romA.id,qty:1,price:romA.price}],
+  resto:[{sid:'resto',pid:romA.id,qty:1,side:'riz',note:'sans piment',fulfillment:'retrait'}],
+  checkout:[{sid:'resto',method:'resto0'}]})
+ const oidA=mkA.orders.find(o=>o.resto).id
+ mkA=simA.client(true,{op:'demoPay',sid:'resto',id:oidA})
+ const simB=await import('./app/simulations.js?resto-portions=2')
+ const mkB=simB.client(true)
+ const itemB=mkB.catalog.find(p=>p.id===romA.id&&p.sid==='resto')
+ const admB=shopOf(simB.asShop('resto')())
+ assert.equal(itemB.resto.remaining,startA-1,'après rechargement : compteur client conservé')
+ assert.equal(restoRemaining(admB.products.find(p=>p.id===romA.id),admB),
+  itemB.resto.remaining,'après rechargement : Admin = client')
+ delete globalThis.localStorage
+ reset()
+ // Garde-fous source : compteur unique, coquille menu, note Admin.
+ const page=fs.readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
+ assert.ok(page.includes('restoRemaining(x,s)'),'Admin utilise le compteur unique')
+ assert.ok(!page.includes("x.resto?.template==='menu'?Math.min(x.qty"),'Admin ne lit plus le qty brut')
+ const commerce=fs.readFileSync(new URL('./app/Commerce.jsx',import.meta.url),'utf8')
+ assert.ok(commerce.includes('Note pour la cuisine'),'note cuisine dans Commandes Admin')
+ const marche=fs.readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
+ assert.ok(marche.includes('</b>&nbsp;avec le menu'),'espace économie menu : plus de « Aravec »')
+}
+
+console.log('OK • restauration Saveurs Mada : options et suppléments, menu et économie, rupture du jour, portions, acompte sans préparation, paiement intégral et suivi cuisine, coût interne privé, publication bloquée, parcours complet, persistance, migration, libellé Location recalculé, compteur de portions unique client/Admin')

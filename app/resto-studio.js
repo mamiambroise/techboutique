@@ -133,20 +133,38 @@ export function restoPayload(d,shop){
   ...(isMenu?{parts:resto.components.map(c=>({pid:c.pid,qty:c.qty}))}:{}),
   resto}
 }
+// Portions restantes : UN seul compteur faisant foi, utilisé à
+// l'identique côté client (publicResto) et côté Admin (page.jsx).
+// qty = portions pas encore consommées (décrémentées une seule fois
+// à la commande Terminée) ; on soustrait les réservations en cours
+// (hold) des commandes encore actives. Une commande impayée expirée
+// (même règle que le moteur commerce : expires dépassé, rien payé,
+// aucune preuve en vérification), annulée ou remboursée libère ses
+// portions des deux côtés. Un acompte ou le paiement intégral ne
+// changent ni qty ni hold : le compteur ne remonte jamais pendant
+// la commande, il baisse à la réservation puis reste stable
+// jusqu'à Terminée (qty-1 et hold libéré en même temps).
+export function restoRemaining(product,shop,now=Date.now()){
+ if(!product)return 0
+ const reserving=o=>o.status==='En attente'&&!o.refunded&&
+  !['Annulée','Terminée'].includes(o.resto?.stage)&&
+  !(o.expires&&Date.parse(o.expires)<=now&&!o.paid&&
+    !o.payments?.some(p=>p.state==='À vérifier'))
+ const held=id=>(shop?.orders||[]).reduce((n,o)=>
+  reserving(o)?n+(o.hold?.[id]||0):n,0)
+ const own=Math.max(0,(product.qty||0)-held(product.id))
+ // Menu : portions limitées à la fois par les portions propres du menu
+ // et par chaque composant — même chiffre côté Admin et côté client.
+ if(product.kind!=='Pack')return own
+ return Math.min(own,...(product.parts||[]).map(c=>{
+   const child=shop?.products.find(x=>x.id===c.pid)
+   return child?Math.floor(Math.max(0,(child.qty||0)-held(child.id))/Math.max(1,c.qty)):0}),999)
+}
 // Résumé public : jamais le coût interne. Portions restantes exposées
 // pour afficher « Plus que X portions » et la rupture du jour.
 export function publicResto(product,shop){
  const z=product?.resto;if(!z)return null
- const held=id=>(shop?.orders||[]).reduce((n,o)=>
-  o.status==='En attente'&&!o.refunded?n+(o.hold?.[id]||0):n,0)
- // Menu : portions limitées à la fois par les portions propres du menu
- // et par chaque composant — même chiffre côté Admin et côté client.
- const own=Math.max(0,(product.qty||0)-held(product.id))
- const remaining=product.kind==='Pack'
-  ?Math.min(own,...(product.parts||[]).map(c=>{
-     const child=shop?.products.find(x=>x.id===c.pid)
-     return child?Math.floor(Math.max(0,(child.qty||0)-held(child.id))/Math.max(1,c.qty)):0}),999)
-  :own
+ const remaining=restoRemaining(product,shop)
  return {template:z.template,description:z.description||'',
   photos:(z.photos||[]).slice(0,6),demoPrice:!!z.demoPrice,
   ingredients:z.ingredients||'',allergens:z.allergens||'',spice:z.spice||'Moyen',
