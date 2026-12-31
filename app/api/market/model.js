@@ -38,7 +38,7 @@ export function market(d,u){
  if(p.visible!==true||p.price==null||p.resellerOnly&&!valid)continue
  let {id,name,cat,unit,kind,warranty,variant,series}=p
  const price=offerPrice(p,valid?dealer:null,t)
- catalog.push({promoUntil:p.promoPrice===price&&p.promoFrom<=t&&t<=p.promoUntil?p.promoUntil:null,giftMinimum:!price?p.giftMinimum:null,freeLimit:!price?p.freeLimit:null,photos:p.photos||[],reviews:s.orders.filter(x=>x.status==='Livrée'&&x.review&&x.lines.some(l=>l.pid===p.id)).map(x=>x.review).slice(0,10),attributes:attributes(p,s),sid:s.id,shop:s.name,id,name,cat,unit,kind,warranty,variant,series,price,inStock:!p.unknown&&available(s,p)>0,bulkQty:p.bulkQty,bulkPrice:p.bulkPrice})
+ catalog.push({promoUntil:p.promoPrice===price&&p.promoFrom<=t&&t<=p.promoUntil?p.promoUntil:null,giftMinimum:!price?p.giftMinimum:null,freeLimit:!price?p.freeLimit:null,photos:p.photos||[],reviews:s.orders.filter(x=>x.status==='Livrée'&&x.review&&x.lines.some(l=>l.pid===p.id)).map(x=>x.review).slice(0,10),attributes:attributes(p,s),sid:s.id,shop:s.name,id,name,cat,unit,kind,warranty,variant,series,price,inStock:!p.unknown&&(p.location?(p.location.qty??p.qty)>0:available(s,p)>0),bulkQty:p.bulkQty,bulkPrice:p.bulkPrice})
  count++
  }
  if(count||description)directory.push({...terms(s,client?u:null),id:s.id,name:s.name,town:s.town,description,phone,address,delivery,count,dealer:dealer?.status,resellers:b.settings.modules.includes('Revendeurs')&&o.offers.find(x=>x.name===s.plan)?.features.includes('Revendeurs')})

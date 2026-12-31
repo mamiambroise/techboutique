@@ -280,10 +280,11 @@ function artFor(p){
  return '<div class="artwork" style="--tone:'+tone+'">'+icon(i)+'</div>'
 }
 const favBtn=p=>btn('heart',icon('Heart'),'fav '+(fav.includes(key(p))?'on':''),key(p),fav.includes(key(p))?'Retirer des favoris':'Ajouter aux favoris')
-function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+((p.techzone?.demoPrice||p.location?.demoPrice)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Prix de démonstration</span></div>':'')+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
+function grid(a){const seenMode=new Set();a=a.filter(p=>{if(!p.mode)return true;const k=p.sid+'~'+p.series;if(seenMode.has(k))return false;seenMode.add(k);return true});return '<div class="grid">'+a.map(p=>'<article class="card">'+btn('detail',artFor(p)+'<small>'+esc(p.shop)+'</small><b>'+esc(p.name)+'</b>','show',key(p))+favBtn(p)+excerptBadge9(p)+((p.techzone?.demoPrice||p.location?.demoPrice)?'<div class="excerptBadgeRow9"><span class="tag excerptTag9">Prix de démonstration</span></div>':'')+'<div class="between"><strong>'+priceLabel(p.price)+(p.kind==='Location'||p.kind==='Abonnement'?'<small>par '+esc(p.unit)+'</small>':'')+'</strong>'+(p.inStock?btn('detail',icon('Plus'),'add',key(p),'Ajouter '+p.name+' au panier'):p.location?'<small>Complet sur les 60 prochains jours</small>':'<small>Épuisé</small>')+'</div></article>').join('')+'</div>'}
 const countShown9=a=>{const seen=new Set();let n=0;for(const p of a){if(p.mode){const k=p.sid+'~'+p.series;if(seen.has(k))continue;seen.add(k)}n++}return n}
 const product=k=>d.catalog.find(x=>key(x)===k)
 function features(p){
+ if(p.location)return ''
  const group=!p.mode&&p.series&&p.kind==='Variantes'?d.catalog.filter(x=>x.kind===p.kind&&x.sid===p.sid&&x.series===p.series):[]
  return (group.length>1?'<div class="chips">'+group.map(x=>btn('variant',esc(x.variant||x.name),'chip '+(key(x)===key(p)?'on':''),key(x))).join('')+'</div>':'')+
  (p.attributes||[]).map(([name,val])=>'<div class="between prop"><small>'+esc(name)+'</small><b>'+esc(val)+'</b></div>').join('')+
@@ -389,14 +390,15 @@ function locationDetail9(p){
  prop('Tarif',(z.priceDay?currency(z.priceDay)+' / jour':'')+(z.priceDay&&z.priceHour?' · ':'')+(z.priceHour?currency(z.priceHour)+' / heure':'')+(z.priceEvent?currency(z.priceEvent)+' / événement':'')+(z.discountDays&&z.discountPct?' · -'+z.discountPct+' % dès '+z.discountDays+' jours':''))+
  prop('Caution',z.depositWaived?'Sans caution':currency(z.deposit)+' remboursable par exemplaire, séparée du prix')+
  (z.depositTerms&&!z.depositWaived?'<p><small>'+esc(z.depositTerms)+'</small></p>':'')+
+ prop('Zone',z.deliveryZone)+
  prop('Acompte de réservation',(z.acomptePct??30)+' % à payer pour demander la réservation')+
  prop('Annulation','Jusqu’à '+z.cancelDays+' jour(s) avant : remboursement '+z.cancelRefundPct+' % de l’acompte')+
  (z.lateFee?prop('Retard',currency(z.lateFee)+' par jour/heure de retard'):'')+
  (req.length?'<p><small>'+esc(req.join(' · '))+'</small></p>':'')+
  (z.conditions?'<p><small>'+esc(z.conditions)+'</small></p>':'')+
  '<h3>Disponibilité</h3>'+cal+
- '<div class="duo"><label>Début<input type="date" data-rent="start" value="'+esc(sel.start)+'"></label>'+
- '<label>Fin<input type="date" data-rent="end" value="'+esc(sel.end)+'"></label>'+
+ '<div class="duo"><label>Début (JJ/MM/AAAA)<input type="date" lang="fr" data-rent="start" value="'+esc(sel.start)+'"><small>'+dateFr9(sel.start)+'</small></label>'+
+ '<label>Fin (JJ/MM/AAAA)<input type="date" lang="fr" data-rent="end" value="'+esc(sel.end)+'"><small>'+dateFr9(sel.end)+'</small></label>'+
  (z.priceHour?'<label>Heures (location horaire le même jour, 0 = journée)<input type="number" min="0" max="24" data-rent="hours" value="'+sel.hours+'"></label>':'')+
  '<label>Exemplaires<input type="number" min="1" max="'+z.qty+'" data-rent="qty" value="'+sel.qty+'"></label></div>'+
  (z.deliveryFee?'<label class="check8"><input type="checkbox" data-rent="delivery" '+(sel.delivery?'checked':'')+'>Livraison / installation ('+currency(z.deliveryFee)+' · '+esc(z.deliveryZone)+')</label>':'')+
@@ -409,15 +411,16 @@ function locationDetail9(p){
  (quote.deposit?'<div class="between"><span>Caution à la remise (séparée, remboursable)</span><b>'+currency(quote.deposit)+'</b></div>':'')+
  (avail.ok?'<p><small>Dates disponibles. L’acompte met la réservation en attente ; elle n’est confirmée et les dates bloquées qu’après paiement intégral vérifié par la boutique. Une preuve de paiement ne confirme pas la réservation.</small></p>'
   :'<p class="warning">'+esc(avail.reason)+'</p>')+
- (avail.ok&&p.inStock?btn('rentAdd',icon('ShoppingCart')+' Réserver ces dates','primary',key(p)):'')+
+ (avail.ok?btn('rentAdd',icon('ShoppingCart')+' Réserver ces dates','primary',key(p)):'')+
  '</div>'
 }
 function rentals9(){
  if(!d.client)return invite()
  const items=[]
  for(const o of d.orders)for(const r of o.locationRentals||[])items.push({o,r})
- if(!items.length)return emptyBox('Car','Mes locations','Vos réservations de véhicules, matériel, salles et décoration apparaîtront ici.',demo?btn('shop','Découvrir Mada Location','primary','location'):browse())
- return items.sort((a,b)=>a.r.start.localeCompare(b.r.start)).map(({o,r})=>{
+ const bar='<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'alt')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','primary')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'
+ if(!items.length)return bar+emptyBox('Car','Mes locations','Vos réservations de véhicules, matériel, salles et décoration apparaîtront ici.',demo?btn('shop','Découvrir Mada Location','primary','location'):browse())
+ return bar+items.sort((a,b)=>a.r.start.localeCompare(b.r.start)).map(({o,r})=>{
   const due=o.total-(o.paid||0)
   return '<section class="box stack"><small>'+esc(o.shop)+' · Commande N° '+code(o.id)+'</small>'+
   '<div class="success9">'+icon('CircleCheck')+esc(r.status)+'</div><h2>'+esc(r.name)+'</h2>'+
@@ -427,7 +430,8 @@ function rentals9(){
   (r.status==='En attente de confirmation'?'<p><small>En attente de confirmation : les dates ne sont bloquées définitivement qu’après paiement intégral vérifié par la boutique. Un acompte partiel ou une preuve ne confirme pas la réservation.</small></p>':'')+
   (r.status==='Confirmée'?'<p><small>Réservation confirmée, dates bloquées. Pensez à la caution et aux pièces demandées à la remise'+(r.requirements?.licence?', permis de conduire inclus':'')+'.</small></p>':'')+
   (r.status==='Annulée'?'<p><small>Annulée'+(r.refund?' · remboursement simulé '+currency(r.refund)+' ('+r.refundPct+' %)':' · aucun remboursement selon les conditions')+'</small></p>':'')+
-  (demo&&r.status!=='Annulée'?'<div class="row flow">'+btn('demoExtendRental','Prolonger d’un jour (simulation)','alt',o.id+'~'+r.id)+btn('demoCancelRental','Annuler la réservation (simulation)','danger',o.id+'~'+r.id)+'</div>':'')+
+  (demo&&due>0&&r.status!=='Annulée'?btn('demoPay','Payer le reste en simulation · '+currency(due),'primary',o.id):'')+
+  (demo&&r.status!=='Annulée'?'<div class="row flow">'+btn('demoExtendRental','Prolonger d’un jour (simulation, jour ajouté à régler)','alt',o.id+'~'+r.id)+btn('demoCancelRental','Annuler la réservation (simulation)','danger',o.id+'~'+r.id)+'</div>':'')+
   btn('orders','Voir la commande','text')+'</section>'
  }).join('')
 }
@@ -588,13 +592,15 @@ function basket(){
   :p.kind==='Location'?'<div class="between"><small>Périodes de 1 '+esc(p.unit)+'</small><div class="row">'+btn('short',icon('Minus'),'round',k,'Réduire la durée')+l.periods+btn('long',icon('Plus'),'round',k,'Allonger la durée')+'</div></div><small>Nombre de biens</small>':'')+
  (()=>{const solo=included.length===1&&!ship&&!rebate;return p.location&&rentCart[k]?'<div class="between flow"><small>'+l.qty+' exemplaire(s)</small><b>'+currency(rentQuote9(p,rentCart[k]).total)+'</b></div></div>':qtyLimit9(p)===1?'<div class="between flow"><small>1 exemplaire · produit numérique</small>'+(solo?'':'<b>'+priceLabel(l.price)+'</b>')+'</div></div>':'<div class="between flow">'+qtyInput(l.qty,k)+(solo?'<small>'+priceLabel(l.price)+' / '+esc(p.unit||'unité')+'</small>':'<b>'+priceLabel(l.qty*l.price)+'</b>')+'</div></div>'})()
  }).join('')+(!included.length?'<small>Aucun article sélectionné</small>':
- (included.some(x=>product(sid+'~'+x.pid).kind==='Location')?'<label>Début de location'+input(sid,'start',a.start,'date')+'</label>':'')+
+ (included.some(x=>product(sid+'~'+x.pid).kind==='Location'&&!rentCart[sid+'~'+x.pid])?'<label>Début de location (JJ/MM/AAAA)'+input(sid,'start',a.start,'date')+'<small>'+dateFr9(a.start)+'</small></label>':'')+
  (included.some(l=>!['Numérique','Recharge','Ticket','Abonnement','Service'].includes(product(sid+'~'+l.pid).kind))?'<label>Retrait ou livraison'+select(sid,'zone',[['','Retrait ou remise directe · 0 Ar'],...(s.zones||[]).map(x=>[x.id,x.label+' · '+currency(x.amount)])],a.zone)+'</label>':'<small>Sans livraison physique : activation après paiement intégral confirmé</small>')+
  (ship?'<label>Adresse de livraison'+input(sid,'address',a.address)+'</label>':'')+
  (d.client&&total(included)>0?'<div class="row"><label class="wide">Coupon'+input(sid,'coupon',a.coupon)+'</label>'+btn('coupon','Appliquer','text',sid)+'</div>'+(demo?'<small>Essayez le code DEMO10.</small>':''):'')+
  (rebate?'<small>Remise de '+currency(rebate)+'</small>':'')+
  (expected?(options.length?'<label>Paiement à '+esc(s.name)+select(sid,'method',options.map(x=>[x.id,x.mode+' · '+x.label]),a.method)+'</label>':'<p>La boutique doit configurer un moyen de paiement.</p>'):'<p>Aucun règlement nécessaire.</p>')+
- ((rebate||ship)?'<div class="between"><span>Sous-total</span><span>'+currency(amount-rebate)+'</span></div>'+(ship?'<div class="between"><span>Livraison</span><span>'+currency(ship.amount)+'</span></div>':''):'')+'<div class="between"><b>Total à régler</b><b class="big">'+currency(expected)+'</b></div>'+(items.length>included.length?'<small>Les articles décochés ne sont pas comptés dans ce total.</small>':'')+'</section>')
+ ((rebate||ship)?'<div class="between"><span>Sous-total</span><span>'+currency(amount-rebate)+'</span></div>'+(ship?'<div class="between"><span>Livraison</span><span>'+currency(ship.amount)+'</span></div>':''):'')+
+ (()=>{const rq=included.filter(l=>product(sid+'~'+l.pid)?.location&&rentCart[sid+'~'+l.pid]).map(l=>rentQuote9(product(sid+'~'+l.pid),rentCart[sid+'~'+l.pid]));if(!rq.length)return '';const ac=rq.reduce((n,q)=>n+q.acompte,0),dep=rq.reduce((n,q)=>n+q.deposit,0);return '<div class="between"><span>Acompte de réservation à payer maintenant</span><b>'+currency(ac)+'</b></div><div class="between"><span>Reste à régler ensuite</span><b>'+currency(Math.max(0,expected-ac))+'</b></div>'+(dep?'<div class="between"><span>Caution séparée à la remise (remboursable, hors total)</span><b>'+currency(dep)+'</b></div>':'<div class="between"><span>Caution</span><b>Sans caution</b></div>')})()+
+ '<div class="between"><b>Total à régler</b><b class="big">'+currency(expected)+'</b></div>'+(items.length>included.length?'<small>Les articles décochés ne sont pas comptés dans ce total.</small>':'')+'</section>')
  }).join('')
  const count=gs.filter(g=>g.included.length).length
  return panels+(count?(count>1?'<div class="box between"><b>Total · '+count+' boutique(s)</b><b class="big">'+currency(gs.reduce((v,g)=>v+(g.included.length?g.expected:0),0))+'</b></div>':'')+
@@ -628,14 +634,14 @@ function orderSteps9(x){
 }
 function orders(){
  if(!d.client)return invite()
- return '<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'primary')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'+(d.orders.length?[...d.orders].sort((a,b)=>(b.changed||b.date).localeCompare(a.changed||a.date)).map(x=>{
+ return '<div class="between flow bar9">'+btn('library',icon('FileDown')+' '+tr9('Mes fichiers'),'alt')+btn('subs',icon('Wifi')+' Mes abonnements','alt')+btn('rentals',icon('Car')+' Mes locations','alt')+btn('reload',icon('RefreshCw')+' Actualiser','text')+'</div>'+(d.orders.length?[...d.orders].sort((a,b)=>(b.changed||b.date).localeCompare(a.changed||a.date)).map(x=>{
  let due=x.total-(x.paid||0)
  return '<section class="box stack invoice" data-order="'+esc(x.id)+'"><div class="between"><h3>'+esc(x.shop)+'</h3><span class="tag">'+esc(x.payment)+'</span></div><small>'+esc(x.date)+' · N° '+code(x.id)+(x.batch?' · Groupe '+code(x.batch):'')+'</small><p>'+esc([x.status==='En attente'?x.stage||x.status:x.status,x.delivery,x.zone].filter(Boolean).join(' · '))+'</p>'+
  x.lines.map(l=>'<div><div class="between"><span>'+l.qty+' × '+esc(l.name)+'</span><b>'+currency(l.qty*l.price)+'</b></div>'+(l.download?link('/api/market?sid='+encodeURIComponent(x.sid)+'&order='+encodeURIComponent(x.id)+'&download='+encodeURIComponent(l.pid),'Télécharger mon achat','alt'):'')+'</div>').join('')+
- (x.bookings||[]).map(r=>'<small>'+esc(r.start)+' au '+esc(r.end)+' · Caution séparée '+currency(r.deposit)+'</small>').join('')+
+ (x.bookings||[]).map(r=>'<small>Du '+dateFr9(r.start)+' au '+dateFr9(r.end)+' · Caution séparée '+currency(r.deposit)+'</small>').join('')+
  (x.discount?'<small>Remise · '+currency(x.discount)+'</small>':'')+(x.shipping?'<small>Livraison · '+currency(x.shipping)+'</small>':'')+
  '<b>Total · '+priceLabel(x.total)+'</b><p>'+esc([x.note,x.reason].filter(Boolean).join(' · '))+'</p>'+
- (()=>{const paid=(x.payments||[]).filter(t=>t.state==='Validé');const last=paid.at(-1);return last?'<b>Paiement : '+esc(last.mode)+(paid.length>1?' (et '+paid.slice(0,-1).map(t=>esc(t.mode)).join(', ')+')':'')+'</b>':x.method?'<b>Moyen choisi : '+esc(x.method.mode)+' · '+esc(x.method.label)+'</b>':''})()+orderSteps9(x)+
+ (()=>{const paid=(x.payments||[]).filter(t=>t.state==='Validé');const last=paid.at(-1);const modes=[...new Set(paid.map(t=>t.mode))];return last?'<b>Paiement : '+esc(modes.join(', '))+'</b>':x.method?'<b>Moyen choisi : '+esc(x.method.mode)+' · '+esc(x.method.label)+'</b>':''})()+orderSteps9(x)+
  (x.payments||[]).map(t=>'<div class="settle8">'+esc([t.mode,currency(t.amount),t.ref,t.state,t.reason].filter(Boolean).join(' · '))+'</div>').join('')+
  ((x.status==='En attente'||x.status==='Livrée'&&x.batch)&&due>0?'<b>Reste à régler · '+currency(due)+'</b>':'')+
  (x.status==='En attente'&&x.expires&&!x.paid&&x.payment!=='À vérifier'?'<small>Réservation jusqu’au '+esc(new Date(x.expires).toLocaleString('fr-FR',{timeZone:'Indian/Antananarivo'}))+' (Madagascar)</small>':'')+
@@ -646,7 +652,7 @@ function orders(){
  (x.locationPending?'<p>Réservation location en attente de confirmation : les dates ne sont bloquées définitivement qu’après paiement intégral vérifié par la boutique.</p>':'')+
  ((x.locationRentals?.length)?(x.locationRentals||[]).map(r=>'<p><b>'+esc(r.name)+' · '+esc(r.status)+'</b> · du '+dateFr9(r.start)+' au '+dateFr9(r.end)+(r.deposit?' · caution '+currency(r.deposit):'')+'</p>').join('')+btn('rentals',icon('Car')+' Voir mes locations','primary'):'')+
  ((x.techzoneSubs?.length||x.techzoneInstalls?.length)?(x.techzoneSubs||[]).map(sub=>'<p><b>'+esc(sub.name)+' · '+esc(sub.status)+'</b> · jusqu’au '+dateFr9(sub.end)+'</p>').join('')+(x.techzoneInstalls||[]).map(inst=>'<p>Installation : '+(inst.slot?'créneau '+dateFr9(inst.slot)+' à '+esc(inst.slot.slice(11)):'à planifier')+'</p>').join('')+btn('subs',icon('Wifi')+' Voir mes abonnements','primary'):'')+
- (demo&&due>0&&x.status==='En attente'?'<small>Simulation uniquement — aucun transfert réel :</small>'+btn('demoPartial','Simuler un acompte partiel','alt',x.id)+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
+ (demo&&due>0&&x.status==='En attente'?'<small>Simulation uniquement — aucun transfert réel :</small>'+(()=>{const ac=(x.locationRentals||[]).filter(r=>r.status!=='Annulée').reduce((n,r)=>n+(r.acompte||0),0);const need=ac-(x.paid||0);return btn('demoPartial',need>0?'Simuler l’acompte de réservation · '+currency(need):'Simuler un acompte partiel','alt',x.id)})()+btn('demoPay','Simuler un paiement réussi · '+currency(due),'primary',x.id):'')+
  proofForm(x)+
  (x.status==='Livrée'&&!x.review?'<form class="stack" id="review-'+esc(x.id)+'" data-op="review">'+refs(x)+'<label>Évaluer cet achat<select name="stars">'+[5,4,3,2,1].map(v=>'<option value="'+v+'">'+v+' / 5</option>').join('')+'</select></label>'+field('comment','Avis public','',240)+submit('Publier mon avis')+'</form>':'')+
  (x.status==='Livrée'?btn('print','Reçu / PDF','alt',x.id):'')+btn('chat','Contacter la boutique','text',x.sid)+

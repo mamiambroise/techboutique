@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import {emptyRentDraft,validateRent,rentPayload,publicLocation,rentQuote,
  rentAvailability,unavailableDays,cancelQuote,duplicateRentDraft,rentStepDone,addDays}
  from './app/location-studio.js'
-import {reset,asShop,client,migrateData,SIM_VERSION} from './app/simulations.js'
+import {reset,asShop,client,migrateData,dedupeRentals,SIM_VERSION} from './app/simulations.js'
 
 const shopOf=view=>view.shops.find(s=>s.id==='location')
 const todayStr=new Date(Date.now()+10800000).toISOString().slice(0,10)
@@ -100,6 +100,9 @@ reset()
  assert.ok(minibus.location.bookings.length>=1,'dates indisponibles exposées sans nom de client')
  assert.ok(!JSON.stringify(minibus.location).includes('Fara'),'aucun nom de client dans le résumé public')
  assert.ok(minibus.location.blocks.length>=1,'blocage maintenance exposé')
+ assert.equal(minibus.attributes.find(([k])=>k==='Chauffeur')?.[1],'Avec chauffeur',
+  'Minibus : chauffeur cohérent entre caractéristiques et attributs')
+ assert.equal(minibus.location.specs.find(([k])=>k==='Chauffeur')?.[1],'Avec chauffeur')
 }
 
 // 6. Parcours complet : création Admin → publication → réservation
@@ -136,7 +139,8 @@ reset()
  // Acompte partiel : toujours pas confirmé, dates pas bloquées.
  mk=client(true,{op:'demoPartial',sid:'location',id:order.id})
  order=mk.orders.find(o=>o.id===order.id)
- assert.ok(order.paid>0&&order.paid<order.total)
+ assert.equal(order.paid,82500,'acompte simulé = acompte prévu au devis (30 % de 275 000), pas 50 %')
+ assert.equal(order.locationRentals[0].acompte,82500)
  assert.equal(order.locationRentals[0].status,'En attente de confirmation',
   'acompte seul : pas de confirmation définitive')
  // Paiement intégral confirmé : réservation confirmée, dates bloquées.
@@ -148,6 +152,8 @@ reset()
  const after=mk.catalog.find(p=>p.id===created.id)
  assert.ok(after.location.bookings.some(b=>b.start===start&&b.end===end),
   'dates bloquées au calendrier après confirmation')
+ assert.equal(after.inStock,true,'liste/recherche : pas Épuisé global, disponibilité par dates')
+ assert.ok(after.locationFreeDays>0&&after.locationFreeDays<60)
  // Double réservation refusée sur les mêmes dates (1 seul exemplaire).
  assert.throws(()=>client(true,{op:'order',sid:'location',note:'Mialy · simulation',
   lines:[{sid:'location',pid:item.id,qty:1,price:item.price,periods:1}],
@@ -160,6 +166,10 @@ reset()
  order=mk.orders.find(o=>o.id===order.id)
  assert.equal(order.locationRentals[0].end,addDays(end,1),'prolongation +1 jour')
  assert.equal(order.total,275000+90000,'prolongation facturée')
+ assert.equal(order.paid,275000,'prolongation non auto-payée : reste dû')
+ assert.equal(order.total-order.paid,90000,'jour ajouté à régler')
+ assert.equal(order.locationRentals[0].acompte,109500,'acompte prévu recalculé sur le nouveau total')
+ assert.equal(order.payment,'Partiellement payé','statut honnête, pas payé intégralement')
  // Gestion Admin : réservation visible.
  const shop2=shopOf(admin())
  assert.ok(shop2.biz.rentals.some(r=>r.id===rentalId&&r.status==='Confirmée'),
@@ -173,6 +183,8 @@ reset()
  order=mk.orders.find(o=>o.id===order.id)
  assert.equal(order.locationRentals[0].status,'Annulée')
  assert.equal(order.status,'Annulée')
+ assert.ok(order.locationRentals[0].refund<=275000,'remboursement plafonné au réellement payé')
+ assert.equal(order.locationRentals[0].refund,275000,'remboursement = payé, jamais le total prolongé')
  mk=client(true)
  const freed=mk.catalog.find(p=>p.id===created.id)
  assert.ok(!freed.location.bookings.some(b=>b.start===start),'dates libérées après annulation')
@@ -197,6 +209,19 @@ reset()
  assert.ok(shop.products.some(p=>p.name==='Mon vidéoprojecteur perso'),'produit utilisateur préservé')
 }
 
+// 7b. Déduplication des réservations identiques + remboursement plafonné.
+{
+ const dup={id:'r1',pid:'p1',name:'Voiture',order:'o1',person:'Mialy Démo',start:'2027-05-01',end:'2027-05-03',qty:1,status:'En attente de confirmation',total:300000,deposit:400000,acompte:90000,paid:90000}
+ const d={shops:[{id:'location',products:[],orders:[],members:[],biz:{rentals:[
+  dup,{...dup,id:'r2'},{...dup,id:'r3'},
+  {...dup,id:'r4',start:'2027-06-01',end:'2027-06-02'},
+  {...dup,id:'r5',order:'o2'}]}}]}
+ dedupeRentals(d)
+ assert.equal(d.shops[0].biz.rentals.length,3,'3 identiques fusionnées, distinctes préservées')
+ const q=cancelQuote({start:'2027-04-10',paid:300000,total:400000,cancelDays:3,cancelRefundPct:100},'2027-04-01')
+ assert.equal(q.refund,300000,'annulation : jamais plus que le payé')
+}
+
 // 8. Garde-fous source : entrée directe, client, libellés TECHZONE.
 {
  const editor=fs.readFileSync(new URL('./app/ProductEditor.jsx',import.meta.url),'utf8')
@@ -209,6 +234,15 @@ reset()
  const marche=fs.readFileSync(new URL('./public/marche.js',import.meta.url),'utf8')
  assert.ok(marche.includes('locationDetail9')&&marche.includes('rentals9'))
  assert.ok(marche.includes('Mes locations')&&marche.includes('demoCancelRental')&&marche.includes('demoExtendRental'))
+ assert.ok(marche.includes('Acompte de réservation à payer maintenant')&&marche.includes('Caution séparée à la remise'),
+  'panier : acompte, reste et caution distingués')
+ assert.ok(!marche.includes("kind==='Location')?'<label>Début de location'"),
+  'panier : plus de champ Début redondant quand les dates sont choisies')
+ assert.ok(marche.includes('Début (JJ/MM/AAAA)'),'dates en français JJ/MM/AAAA')
+ assert.ok(marche.includes('Complet sur les 60 prochains jours'),'liste : disponibilité par dates')
+ assert.ok(marche.includes("btn('rentals',icon('Car')+' Mes locations','primary')"),'onglet Mes locations actif')
+ const sims2=fs.readFileSync(new URL('./app/simulations.js',import.meta.url),'utf8')
+ assert.ok(!sims2.includes('SIM-PROLONGATION'),'prolongation jamais auto-payée')
  assert.ok(marche.includes("inst.slot?'Installation planifiée':'Installation à planifier'"),
   'libellé TECHZONE : titre installation selon créneau')
  const retail=fs.readFileSync(new URL('./app/Retail.jsx',import.meta.url),'utf8')

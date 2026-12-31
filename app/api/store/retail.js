@@ -10,7 +10,7 @@ const allow=x=>check(x,'Accès refusé pour cette fonction')
 export const modes=['Espèces','MVola','Orange Money','Airtel Money','Virement','Crédit']
 export const stockable=track
 function remaining(s,c){const p=s.products.find(y=>y.id===c.pid);return !p||p.unknown?0:track(p)?Math.floor(released(s,p)/c.qty):1e7}
-export const available=(s,p)=>p.kind==='Pack'?Math.min(...(p.parts||[]).map(c=>remaining(s,c)),1e7):stockable(p)?released(s,p):1e7
+export const available=(s,p)=>p.location?Math.max(0,p.location.qty??p.qty??0):p.kind==='Pack'?Math.min(...(p.parts||[]).map(c=>remaining(s,c)),1e7):stockable(p)?released(s,p):1e7
 export function ensure(s){return s.biz??={settings:{payments:modes,modules:['Internet','Importations','Revendeurs','Dépôts','SAV','Marketing'],discount:0,prefix:'FAC'},places:[],history:[],quotes:[],purchases:[],returns:[],cases:[],plans:[],subscriptions:[],installs:[],coupons:[],jobs:[],categories:[],invitations:[],copies:[]}}
 export function designate(d,mail,ownerEmail){
  const first=d.shops[0],e=txt(mail,254).toLowerCase()

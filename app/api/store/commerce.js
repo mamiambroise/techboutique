@@ -62,6 +62,7 @@ export function prepare(s,o,a,t,batch){
  const method=total?pick(accounts,option.method||'cash'):{mode:'Gratuit',id:'free'}
  const hold={},bookings=[]
  const reserve=(p,q)=>{
+ if(p.location)return // location Studio : disponibilité par dates, pas de stock global bloqué
  if(!track(p))return
  hold[p.id]=(hold[p.id]||0)+q
  check(released(s,p)>=hold[p.id],'Stock réservé ou insuffisant pour '+p.name)

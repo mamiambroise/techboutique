@@ -108,8 +108,8 @@ export function cancelQuote(rental,todayStr){
  const daysLeft=isDate(rental.start)?daysBetween(todayStr,rental.start):0
  const inTime=daysLeft>=int(rental.cancelDays)
  const refundPct=inTime?Math.max(0,Math.min(100,int(rental.cancelRefundPct))):0
- const paid=int(rental.paid)
- return {daysLeft,inTime,refundPct,refund:Math.round(paid*refundPct/100)}
+ const paid=Math.min(int(rental.paid),int(rental.total)||int(rental.paid))
+ return {daysLeft,inTime,refundPct,refund:Math.min(paid,Math.round(paid*refundPct/100))}
 }
 export function validateRent(d){
  const checks=[]

@@ -8,14 +8,14 @@ import {market,buyerAction} from './api/market/model.js'
 import {grantContents,publicDigital,licenceStock,formatFromContents,displayCategory} from './digital-studio.js'
 import {publicMode,modePlaceholder,colorHex,sizeLabel} from './mode-studio.js'
 import {publicTechzone,techPlaceholder,buildActivations,orderNeedsTechzone,renewSubscription} from './techzone-studio.js'
-import {publicLocation,rentPlaceholder,rentQuote,rentAvailability,cancelQuote,addDays as rentAddDays} from './location-studio.js'
+import {publicLocation,rentPlaceholder,rentQuote,rentAvailability,unavailableDays,cancelQuote,addDays as rentAddDays} from './location-studio.js'
 const manager={userId:'demo_admin',email:'gestion@demo.invalid'}
 const customer={userId:'demo_client',email:'mialy@demo.invalid'}
 const key='tb.shops.v9'
 // Version du catalogue/parcours de simulation. À incrémenter quand le
 // catalogue démo change : les anciennes données locales sont migrées
 // (voir migrateData) au lieu de masquer les corrections.
-export const SIM_VERSION=6
+export const SIM_VERSION=7
 const templates=[
  ['numerique','Kanto Digital','Antananarivo','Livres, fichiers, formations et licences numériques.'],
  ['location','Mada Location','Fianarantsoa','Location de véhicules, de matériel et de salles pour vos événements.'],
@@ -58,7 +58,7 @@ export function makeData(){
     rate:unit==='heure'?'Heure':unit==='événement'?'Événement':'Jour',
     deposit:z.depositWaived?0:z.deposit,place:town,
     conditions:z.conditions||'Caution et état des lieux à la remise.',
-    ...(template==='vehicule'?{seats:+String(z.specs?.[0]?.[1]||'5').replace(/\D/g,'')||5,driver:'Au choix'}:{}),
+    ...(template==='vehicule'?{seats:+String(z.specs?.[0]?.[1]||'5').replace(/\D/g,'')||5,driver:(z.specs||[]).find(([k])=>k==='Chauffeur')?.[1]||'Au choix'}:{}),
     ...(template==='materiel'?{lumens:3600,resolution:'1920 × 1080'}:{}),
     ...(template==='salle'?{capacity:+String(z.specs?.[0]?.[1]||'50').replace(/\D/g,'')||50}:{}),
     ...(template==='decoration'?{theme:'Ivoire et vert',items:'Lot de décoration',setup:'Inclus'}:{})},
@@ -272,7 +272,25 @@ function attachLocation(s,a){
 // pas confirmé par la boutique (un acompte ou une preuve ne bloque
 // pas définitivement les dates), « Confirmée » après paiement
 // intégral. Idempotent.
+// Déduplication des réservations d'essai identiques (anciennes données :
+// même commande/bien/dates/statut créées plusieurs fois). Les vraies
+// réservations distinctes (dates, client ou commande différents) restent.
+export function dedupeRentals(d){
+ for(const s of d.shops){
+  const b=ensure(s);if(!Array.isArray(b.rentals))continue
+  const seen=new Map(),out=[]
+  for(const r of b.rentals){
+   const k=[r.order||r.person||r.user||'',r.pid,r.start,r.end,r.status,r.qty||1,r.total||0,r.deposit||0].join('~')
+   const cur=seen.get(k)
+   if(!cur){seen.set(k,r);out.push(r)}
+   else if((r.paid||0)>(cur.paid||0)){Object.assign(cur,structuredClone(r))}
+  }
+  b.rentals=out
+ }
+ return d
+}
 function settleLocation(d){
+ dedupeRentals(d)
  for(const s of d.shops){
   const b=ensure(s);b.rentals??=[]
   for(const o of s.orders){
@@ -288,8 +306,8 @@ function settleLocation(d){
      r={id,pid:l.pid,name:prod.name,order:o.id,user:o.user,person:o.user===customer.userId?'Mialy Démo':'Fara Démo',
       start:booking?.start||today(d),end:booking?.end||booking?.start||today(d),
       qty:l.qty,status:'En attente de confirmation',
-      total:Math.round(l.qty*l.price),deposit:z.depositWaived?0:(z.deposit||0)*l.qty,
-      acompte:Math.round(Math.round(l.qty*l.price)*(z.acomptePct??30)/100),
+      total:booking?.total??Math.round(l.qty*l.price),deposit:booking?.deposit??(z.depositWaived?0:(z.deposit||0)*l.qty),
+      acompte:booking?.acompte??Math.round(Math.round(l.qty*l.price)*(z.acomptePct??30)/100),acomptePct:z.acomptePct??30,
       paid:0,cancelDays:z.cancelDays??3,cancelRefundPct:z.cancelRefundPct??100,
       lateFee:z.lateFee||0,requirements:structuredClone(z.requirements||{}),
       depositTerms:z.depositTerms||'',created:today(d)}
@@ -297,7 +315,10 @@ function settleLocation(d){
     }
     r.paid=lines.length===1?o.paid:Math.min(r.total,Math.round(o.paid*(r.total/Math.max(1,o.total))))
     if(o.refunded||o.status==='Annulée'){if(r.status!=='Annulée')r.status='Annulée'}
-    else if(r.status!=='Annulée')r.status=paidFull?'Confirmée':'En attente de confirmation'
+    else if(r.status!=='Annulée')
+     // Une réservation déjà confirmée le reste même si une prolongation
+     // crée un reste à régler : les dates restent bloquées, le dû s'affiche.
+     r.status=paidFull||['Confirmée','En cours'].includes(r.status)?(r.status==='En cours'?'En cours':'Confirmée'):'En attente de confirmation'
    }
   }
  }
@@ -379,7 +400,10 @@ function enrichClient(d,payload){
   }
   if(prod?.mode){item.mode=publicMode(prod);item.stock=prod.qty;item.name=prod.series||item.name}
   if(prod?.techzone)item.techzone=publicTechzone(prod,s)
-  if(prod?.location)item.location=publicLocation(prod,s)
+  if(prod?.location){item.location=publicLocation(prod,s)
+   const freeDays=60-unavailableDays(prod.location,item.location.bookings,today(d),60).length
+   item.locationFreeDays=freeDays
+   item.inStock=(prod.location.qty??prod.qty)>0&&freeDays>0}
  }
  for(const o of payload.orders){
   const s=d.shops.find(x=>x.id===o.sid),real=s?.orders.find(x=>x.id===o.id)
@@ -633,7 +657,7 @@ export function migrateData(old){
   }
  }
  mergeOrdersInto(fresh,{shops:[],buyers:old.buyers,requests:old.requests,seen:old.seen})
- return fresh
+ return dedupeRentals(fresh)
 }
 // Forme minimale attendue des données de simulation. Toute donnée
 // locale corrompue ou incompatible repart sur un catalogue démo propre
@@ -704,7 +728,7 @@ export function client(auth,action){
  const b=ensure(s),r=(b.rentals||[]).find(x=>x.id===action.rentalId&&x.order===o.id)
  if(!r||r.status==='Annulée')throw Error('Réservation introuvable')
  if(action.op==='demoCancelRental'){
-  const q=cancelQuote({...r,paid:o.paid},today(d))
+  const q=cancelQuote({...r,paid:Math.min(o.paid||0,r.total||o.paid||0)},today(d))
   r.status='Annulée';r.cancelledAt=today(d);r.refund=q.refund;r.refundPct=q.refundPct
   const mine=(b.rentals||[]).filter(x=>x.order===o.id)
   if(mine.every(x=>x.status==='Annulée')){
@@ -719,10 +743,13 @@ export function client(auth,action){
    {start:newEnd,end:newEnd,qty:r.qty})
   if(!avail.ok)throw Error('Prolongation impossible : le lendemain est déjà réservé ou bloqué.')
   const extra=(prod.location.rateUnit==='heure'?prod.location.priceHour:prod.location.priceDay||prod.price)*r.qty
-  r.end=newEnd;r.total+=extra;r.extended=(r.extended||0)+1;r.paid=(r.paid||0)+extra
-  o.total+=extra;o.subtotal=(o.subtotal||o.total)+extra;o.paid=(o.paid||0)+extra
-  o.payments.push({id:crypto.randomUUID(),amount:extra,method:'Simulation — prolongation',
-   status:'Validé',date:new Date(Date.now()+10800000).toISOString().slice(0,10),reference:'SIM-PROLONGATION',proof:null,note:'Prolongation location simulée, aucun transfert réel.'})
+  // Prolongation facturée, jamais auto-payée : le jour ajouté crée un
+  // reste à régler, payé ensuite en simulation ou affiché comme dû.
+  r.end=newEnd;r.total+=extra;r.extended=(r.extended||0)+1
+  r.acompte=Math.round(r.total*(r.acomptePct??prod.location.acomptePct??30)/100)
+  r.extensionDue=(r.extensionDue||0)+extra
+  o.total+=extra;o.subtotal=(o.subtotal||o.total-extra)+extra
+  if(o.status==='Livrée')o.status='En attente'
   const booking=(o.bookings||[]).find(x=>x.pid===r.pid);if(booking)booking.end=newEnd
  }
  }else if((action.op==='demoRenew'||action.op==='demoInstallSlot')&&auth){
@@ -771,7 +798,14 @@ export function client(auth,action){
   if(account){if(!o.accounts.some(x=>x.id===account.id))o.accounts.push({id:account.id,mode:account.mode,label:account.label,holder:account.holder,number:account.number})
   o.method={id:account.id,mode:account.mode,label:account.label,holder:account.holder,number:account.number}}
  if(!account)throw Error('Aucun compte de démonstration disponible')
- const target=action.op==='demoPay'?o.total:o.paid+Math.max(1,Math.floor((o.total-o.paid)/2))
+ settleLocation(d)
+ const orderRentals=(ensure(s).rentals||[]).filter(r=>r.order===o.id&&r.status!=='Annulée')
+ const acomptePrev=orderRentals.length
+  ?Math.min(o.total,(o.total-orderRentals.reduce((n,r)=>n+(r.total||0),0))+orderRentals.reduce((n,r)=>n+(r.acompte||0),0))
+  :0
+ const target=action.op==='demoPay'?o.total
+  :orderRentals.length&&o.paid<acomptePrev?acomptePrev
+  :o.paid+Math.max(1,Math.floor((o.total-o.paid)/2))
  const verify=(entry,amount)=>apply(d,manager,{op:'verifyPayment',sid:s.id,id:o.id,entry,amount,decision:'Confirmer',checked:'on',token:crypto.randomUUID()})
  const pendingEntry=(o.payments||[]).find(x=>x.state==='À vérifier')
  if(pendingEntry)verify(pendingEntry.id,pendingEntry.amount)
@@ -807,7 +841,7 @@ export function client(auth,action){
    l.name=l.name.replace(/·.*$/,'· '+quote.duration+' × 1 '+quote.unit)
    o.bookings=(o.bookings||[]).filter(x=>x.pid!==l.pid)
    o.bookings.push({name:s.products.find(x=>x.id===l.pid).name,start:sel.start,end:sel.end,
-    deposit:quote.deposit,qty:l.qty,pid:l.pid,acompte:quote.acompte})
+    deposit:quote.deposit,qty:l.qty,pid:l.pid,acompte:quote.acompte,total:quote.total})
   }
   if(delta){o.subtotal=(o.subtotal||o.total)+delta;o.total+=delta}
  }
