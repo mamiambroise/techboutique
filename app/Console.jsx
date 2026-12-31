@@ -243,7 +243,7 @@ export function GlobalSearch({db,go}){
  const results=searchPlatform(db,q)
  return <><div className="search"><Search size={18}/>
   <input placeholder="Boutique, Admin, ticket, publicité, facture…" value={q} onChange={e=>setQ(e.target.value)}/></div>
-  {q.trim()&&list(results,r=><div className="row"><div><strong>{r.kind} · {r.title}</strong><small>{r.detail}</small></div>
-   <div className="end"><button type="button" className="link" onClick={()=>go(r.nav,r.query)}>Ouvrir</button></div></div>,
-   'Aucun résultat pour cette recherche.')}</>
+  {q.trim()&&(results.length?results.map((r,i)=><div className="row" key={i}><div><strong>{r.kind} · {r.title}</strong><small>{r.detail}</small></div>
+   <div className="end"><button type="button" className="link" onClick={()=>go(r.nav,r.query)}>Ouvrir</button></div></div>)
+   :<p className="nothing">Aucun résultat pour cette recherche.</p>)}</>
 }

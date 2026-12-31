@@ -15,7 +15,8 @@ const entry=`
 import React from 'react'
 import {renderToString} from 'react-dom/server'
 import {Console,ConsoleBoundary,Notices,labels} from './app/Console.jsx'
-import {makeData,migrateData,repairSimData} from './app/simulations.js'
+import App from './app/page.jsx'
+import {makeData,migrateData,repairSimData,asSuperadmin} from './app/simulations.js'
 import {view} from './app/api/store/engine.js'
 import {searchPlatform,todoQueue} from './app/superadmin-studio.js'
 
@@ -159,6 +160,35 @@ check('gros volume tableau de bord plafonné',()=>{
   if(h.length>300000)throw Error('rendu non plafonné : '+tab+' '+h.length+' octets')
  }
 })
+
+// Ouverture complète ?demo=superadmin&pret=1 : l'application entière
+// (coquille page.jsx + tableau de bord Console) rendue avec la vraie
+// vue asSuperadmin(), données fraîches puis anciennes. C'est ce
+// rendu qui plantait dans le navigateur (badge Paiements lisant
+// s.orders alors que la vue plateforme a shops: []), alors que la
+// Console seule passait.
+{
+ const fakeLocal=init=>{const map=new Map(Object.entries(init||{}))
+  return {getItem:k=>map.has(k)?map.get(k):null,setItem:(k,v)=>map.set(k,String(v)),
+   removeItem:k=>map.delete(k),key:i=>[...map.keys()][i]??null,get length(){return map.size},map}}
+ const openApp=(name,storage)=>check(name,()=>{
+  globalThis.localStorage=storage
+  const db=asSuperadmin()()
+  if(!db.root||db.shops.length)throw Error('vue plateforme inattendue')
+  const html=renderToString(<App initialDb={db}/>)
+  for(const t of ['Tableau de bord','Simulation Superadmin','À traiter','Boutiques','Paiements'])
+   if(!html.includes(t))throw Error('texte absent du tableau de bord : '+t)
+ })
+ openApp('ouverture complète données fraîches',fakeLocal())
+ const old=oldEra(9);delete old.office
+ openApp('ouverture complète anciennes données',fakeLocal({
+  'tb.shops.v9':JSON.stringify(old)}))
+ const huge=oldEra(9);huge.office={seeded:true,
+  audit:Array.from({length:3000},(_,i)=>({id:'a'+i,op:'verify',email:'superadmin@demo.invalid',at:new Date().toISOString(),target:'TB-'+i,reason:'essai'}))}
+ openApp('ouverture complète anciennes données gonflées',fakeLocal({
+  'tb.shops.v9':JSON.stringify(huge)}))
+}
+
 console.log(JSON.stringify(results))
 `
 
@@ -183,6 +213,7 @@ const consoleSrc=readFileSync(new URL('./app/Console.jsx',import.meta.url),'utf8
 assert.ok(consoleSrc.includes('queue.slice(0,50)'),'file À traiter plafonnée au rendu')
 assert.ok(consoleSrc.includes('RENDER_CAP'),'tableaux Console plafonnés au rendu')
 assert.ok(page.includes('yieldPaint'),'ouverture progressive avant chargement des anciennes données')
+assert.ok(page.includes("t==='Paiements'&&s&&"),'badge Paiements protégé sans boutique (vue plateforme)')
 assert.ok(page.includes('fresh.rev!==db.rev'),'vérification périodique par révision, sans sérialisation géante')
 
-console.log('OK • Superadmin rendu React : '+results.length+' rendus (19 rubriques × anciennes données v9 partielles/corrompues et migrations), produits TEST NUM-008 à NUM-011 préservés, frontière d’erreur claire, annonce dédupliquée')
+console.log('OK • Superadmin rendu React : '+results.length+' rendus (19 rubriques × anciennes données v9 partielles/corrompues et migrations, ouverture complète app+tableau de bord données fraîches et anciennes), produits TEST NUM-008 à NUM-011 préservés, frontière d’erreur claire, annonce dédupliquée')
