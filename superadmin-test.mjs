@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs'
 import {makeData,migrateData,repairSimData,asSuperadmin,asShop,client,reset,SIM_VERSION} from './app/simulations.js'
 import {apply,view} from './app/api/store/engine.js'
 import {setup,snapshot,publicError} from './app/api/store/office.js'
-import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES} from './app/superadmin-studio.js'
+import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES,canonicalRequests} from './app/superadmin-studio.js'
 
 const root={userId:'demo_platform',email:'superadmin@demo.invalid'}
 const run=(d,op,a={},u=root)=>apply(d,u,{op,token:crypto.randomUUID(),...a})
@@ -457,9 +457,91 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
  assert.ok(page.includes('db?.root?undefined'),'actions plateforme sans sid forcé')
  assert.ok(page.includes('publicError'),'erreurs affichées en français simple')
  assert.ok(consoleSrc.includes('Voir toutes les boutiques'),'répertoire : voir tout')
- assert.ok(consoleSrc.includes('fiches affichées sur'),'répertoire : plafonnement annoncé')
+ assert.ok(consoleSrc.includes("'fiche affichée','fiches affichées'"),'répertoire : plafonnement annoncé avec accord')
  assert.ok(!consoleSrc.includes('{dash.active} active(s)'),'accord/espace boutiques actives')
  assert.equal(consoleSrc.split('addShop').length-1,3,'bouton Créer une boutique sans doublon tableau de bord')
+}
+
+// --- Finitions : accords, espaces, références, cohérences ---
+{
+ const consoleSrc=readFileSync(new URL('./app/Console.jsx',import.meta.url),'utf8')
+ const pageSrc=readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
+ // Aucun pluriel codé « (s) », aucune révision technique, décimale française
+ assert.ok(!consoleSrc.includes('(s)'),'aucun pluriel « (s) » dans la Console')
+ assert.ok(!consoleSrc.includes('Révision'),'aucune mention de révision technique')
+ assert.ok(!consoleSrc.includes('toFixed(2)'),'pas de décimale anglaise 0.00 Mo')
+ assert.ok(consoleSrc.includes("toLocaleString('fr-FR'"),'stockage en format français 0,00 Mo')
+ for(const pair of ["'ouverture','ouvertures'","'ticket ouvert','tickets ouverts'",
+  "'urgent','urgents'","'publicité à valider','publicités à valider'",
+  "'facture échue','factures échues'","'facture en attente','factures en attente'",
+  "'boutique','boutiques'","'jour','jours'"])
+  assert.ok(consoleSrc.includes(pair),'accord singulier/pluriel : '+pair)
+ // Espaces garantis par chaînes uniques (invitation, fiches, en-tête)
+ assert.ok(consoleSrc.includes("'Invitation de simulation pour '+x.demoInvite.email+' : code '"),
+  'invitation sans mots collés')
+ assert.ok(consoleSrc.includes("+' sur '+count(stores.length"),'fiches affichées avec espaces')
+ assert.ok(pageSrc.includes("</b>{' · '}<span"),'en-tête TECHBOUTIQUE · Superadmin avec séparateur')
+ // Boutique acceptée suspendue : statut expliqué, jamais muet
+ assert.ok(consoleSrc.includes('Suspendue · à activer'),'statut à activer explicite')
+ assert.ok(consoleSrc.includes('en attente d’activation par le Superadmin'),
+  'explication de la suspension après acceptation')
+ assert.ok(consoleSrc.includes('Admin désigné, invitation en attente'),
+  'admin désigné distingué de l’admin confirmé')
+ // Journal : nom de sauvegarde, jamais UUID
+ assert.ok(consoleSrc.includes('auditTarget'),'journal sans identifiant technique')
+
+ // Références TB-DEMO répétées : renumérotées, paiements resynchronisés
+ const dup=makeData(),o=setup(dup)
+ o.bills=[
+  {id:'b1',sid:'mode',shop:'Mode',no:'TB-DEMO-0001',plan:'Starter',period:'Mensuel',amount:15000,base:15000,status:'À payer',due:'2027-01-10',date:'2027-01-03'},
+  {id:'b2',sid:'resto',shop:'Resto',no:'TB-DEMO-0001',plan:'Business',period:'Mensuel',amount:30000,base:30000,status:'Payée',due:'2027-01-10',date:'2027-01-03'},
+  {id:'b3',sid:'techzone',shop:'TECHZONE',no:'TB-DEMO-0001',plan:'Premium',period:'Mensuel',amount:50000,base:50000,status:'À payer',due:'2027-01-10',date:'2027-01-03'}]
+ o.payments=o.bills.map((b,i)=>({id:'p'+i,sid:b.sid,bill:b.id,no:'TB-DEMO-0001',
+  amount:b.amount,channel:'MVola',ref:'REF-'+i,status:'Validé',date:'2027-01-03',checked:'2027-01-03'}))
+ setup(dup)
+ assert.equal(new Set(o.bills.map(b=>b.no)).size,3,'numéros de factures uniques après réparation')
+ assert.equal(new Set(o.payments.map(x=>x.no)).size,3,'références paiements uniques')
+ for(const pay of o.payments)
+  assert.equal(pay.no,o.bills.find(b=>b.id===pay.bill).no,'paiement resynchronisé sur sa facture')
+
+ // Pixel Express : doublon déjà traité absent du tableau de bord et de la file
+ const px=makeData()
+ px.requests.push(
+  {id:'px1',user:'u_px',email:'pixel@demo.invalid',name:'Pixel Express',town:'Fianarantsoa',plan:'Business',period:'Mensuel',status:'En attente',date:'2027-01-01',detail:'Photo'},
+  {id:'px2',user:'u_px',email:'pixel@demo.invalid',name:'Pixel Express',town:'Fianarantsoa',plan:'Business',period:'Mensuel',status:'Acceptée',date:'2027-01-01',detail:'Photo'})
+ const pv=view(px,root)
+ assert.equal(pv.requests.filter(x=>x.name==='Pixel Express').length,1,'demande Pixel dédupliquée')
+ assert.equal(pv.requests.find(x=>x.name==='Pixel Express').status,'Acceptée','version traitée conservée')
+ assert.ok(!todoQueue(pv).some(x=>x.title.includes('Pixel Express')),'Pixel absent de la file À traiter')
+ assert.equal(dashboard(pv).requests,pv.requests.filter(x=>x.status==='En attente').length,
+  'compteur demandes cohérent avec la liste')
+ assert.equal(canonicalRequests(px.requests).filter(x=>x.name==='Pixel Express').length,1)
+ repairSimData(px)
+ assert.equal(px.requests.filter(x=>x.name==='Pixel Express').length,1,'réparation locale Pixel')
+ assert.equal(px.requests.find(x=>x.name==='Pixel Express').status,'Acceptée')
+ // Total ancien incohérent : la liste complète fait foi
+ const stale={...pv,totals:{...pv.totals,requestsWaiting:99,
+  listSizes:{...pv.totals.listSizes,requests:pv.requests.length}}}
+ assert.equal(dashboard(stale).requests,dashboard(pv).requests,'total périmé ignoré si liste complète')
+ // Décision propagée aux doublons en attente
+ const px2=makeData()
+ px2.requests.push(
+  {id:'py1',user:'u_py',email:'pixel2@demo.invalid',name:'Pixel Deux',town:'X',plan:'Business',period:'Mensuel',status:'En attente',date:'2027-01-01',detail:'Photo'},
+  {id:'py2',user:'u_py',email:'pixel2@demo.invalid',name:'Pixel Deux',town:'X',plan:'Business',period:'Mensuel',status:'En attente',date:'2027-01-01',detail:'Photo'})
+ run(px2,'review',{id:'py1',yes:false,reason:'Dossier incomplet'})
+ assert.ok(px2.requests.filter(x=>x.name==='Pixel Deux').every(x=>x.status==='Refusée'),
+  'décision propagée aux doublons')
+
+ // Journal de restauration : nom de la sauvegarde, pas d’UUID
+ reset()
+ const write=asSuperadmin()
+ let w=write({op:'backup',name:'Sauvegarde finitions test'})
+ const copy=w.copies[0]
+ w=write({op:'restore',id:copy.id})
+ const restoreEntry=w.audit.find(x=>x.op==='restore')
+ assert.ok(restoreEntry.target.includes('Sauvegarde finitions test'),
+  'journal restauration avec nom : '+restoreEntry.target)
+ assert.ok(!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(restoreEntry.target),'pas d’UUID au journal')
 }
 
 console.log('OK • Superadmin A-Z : vue sans interne, tableau de bord, file À traiter, création guidée, demandes, cycle de vie, forfaits/factures/paiements, publicités, promotions, notifications, tickets, personnel, journal, sauvegardes, recherche, persistance et migration')

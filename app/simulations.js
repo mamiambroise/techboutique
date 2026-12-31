@@ -895,7 +895,16 @@ export function repairSimData(d){
   return out
  }
  const reqBefore=d.requests.length
- d.requests=dedupe(d.requests,x=>x.email?x.email+'~'+x.name:x.id)
+ // Doublon de demande déjà traité : garder la version décidée,
+ // jamais la copie restée « en attente » (Pixel Express).
+ {const rank=s=>s==='Acceptée'||s==='Refusée'?3:s==='À compléter'?2:1,byKey=new Map(),out=[]
+  for(const x of d.requests){if(!x||typeof x!=='object'){changed=true;continue}
+   const k=x.email&&x.name?String(x.email).toLowerCase()+'~'+String(x.name).toLowerCase():null
+   if(!k){out.push(x);continue}
+   const cur=byKey.get(k)
+   if(!cur){byKey.set(k,x);out.push(x)}
+   else{changed=true;if(rank(x.status)>rank(cur.status)){out[out.indexOf(cur)]=x;byKey.set(k,x)}}}
+  d.requests=out}
  if(d.requests.length!==reqBefore)changed=true
  d.buyers=dedupe(d.buyers,x=>x.uid||x.id)
  for(const shop of d.shops){
@@ -956,7 +965,10 @@ export function repairSimData(d){
   // un seul exemplaire par clé naturelle, même si seeded est déjà vrai.
   for(const [field,key] of [['notes',x=>String(x.title||'')+'~'+String(x.text||'')],
    ['promos',x=>String(x.title||'')+'~'+String(x.end||'')+'~'+String(x.discount||'')],
-   ['bills',x=>x.no||x.id],['payments',x=>x.ref||x.id],
+   // Factures : ne pas dédupliquer par numéro (d'anciens doublons
+   // TB-DEMO-0001 feraient disparaître des factures) ; setup()
+   // renumérote les numéros répétés et resynchronise les paiements.
+   ['payments',x=>x.ref||x.id],
    ['ads',x=>x.title?(x.sid||'')+'~'+x.title+'~'+(x.start||'')+'~'+(x.end||''):x.id],
    ['tickets',x=>x.title?(x.sid||'')+'~'+x.title+'~'+(Array.isArray(x.messages)?x.messages.map(m=>m?.text||'').join('|'):''):x.id],
    ['team',x=>x.email||x.id],['profiles',x=>x.email||x.id]]){
@@ -977,6 +989,11 @@ export function repairSimData(d){
   if(Array.isArray(d.office.copies))for(const c of d.office.copies)
    if(c&&c.snap&&c.snap.v!==4){delete c.snap;changed=true}
   if(Array.isArray(d.office.releases)&&d.office.releases.length>100){d.office.releases=d.office.releases.slice(0,100);changed=true}
+  // Journal : remplacer un identifiant de sauvegarde par son nom.
+  if(Array.isArray(d.office.audit)&&Array.isArray(d.office.copies))
+   for(const entry of d.office.audit){
+    const copy=d.office.copies.find(c=>c&&c.id===entry?.target)
+    if(copy&&copy.name){entry.target='« '+copy.name+' »';changed=true}}
  }
  const seededBefore=!!d.office?.seeded
  seedPlatform(d)

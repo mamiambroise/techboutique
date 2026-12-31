@@ -92,6 +92,24 @@ export function setup(d){
   x.date=dateStr(x.date);x.expiry=dateStr(x.expiry);x.active=x.active===true}
  for(const x of o.audit){for(const k of ['id','op','email','at','target','reason'])x[k]=str(x[k])}
  for(const x of o.copies){x.id=str(x.id);x.name=str(x.name,'Sauvegarde');x.at=str(x.at);x.rev=num(x.rev)}
+ // Références de factures uniques : d'anciennes données pouvaient
+ // répéter le même numéro (TB-DEMO-0001) sur plusieurs factures et
+ // paiements. Renuméroter les doublons en gardant le préfixe, puis
+ // resynchroniser le numéro porté par chaque paiement.
+ {const used=new Set(),nextNo=no=>{const m=String(no||'').match(/^(.*?)(\d+)$/),prefix=m?m[1]:'TB-',width=m?m[2].length:4
+   let n=m?Number(m[2])+1:1,candidate=prefix+String(n).padStart(width,'0')
+   while(used.has(candidate)){n++;candidate=prefix+String(n).padStart(width,'0')}
+   return candidate}
+  for(const b of o.bills){if(!b.no||used.has(b.no))b.no=nextNo(b.no);used.add(b.no)}
+  const byId=new Map(o.bills.map(b=>[b.id,b])),payUsed=new Set()
+  for(const p of o.payments){const b=byId.get(p.bill)
+   if(b)p.no=b.no
+   else if(!p.no||payUsed.has(p.no)){let candidate=p.no||'TB-0001'
+    const m=candidate.match(/^(.*?)(\d+)$/);let n=m?Number(m[2])+1:1
+    candidate=(m?m[1]:'TB-')+String(n).padStart(m?m[2].length:4,'0')
+    while(payUsed.has(candidate)||used.has(candidate)){n++;candidate=(m?m[1]:'TB-')+String(n).padStart(m?m[2].length:4,'0')}
+    p.no=candidate}
+   payUsed.add(p.no)}}
  for(const x of o.releases){x.id=str(x.id);x.version=str(x.version);x.text=str(x.text);x.date=dateStr(x.date)}
  return o
 }
@@ -131,7 +149,17 @@ function capList(list,priority,cap=VIEW_CAP){
 export function officeView(d,u){
  const o=setup(d),t=today(d),perms=rights(d,u),can=i=>perms.includes(i),boss=root(d,u)
  const directory=d.shops.map(s=>entry(d,s,t)),fin=can(6)||can(7)
- const allRequests=(Array.isArray(d.requests)?d.requests:[]).filter(x=>x&&typeof x==='object')
+ const rawRequests=(Array.isArray(d.requests)?d.requests:[]).filter(x=>x&&typeof x==='object')
+ // Demandes canoniques : un doublon déjà traité (même e-mail + même
+ // nom) ne compte plus comme en attente, ni dans les totaux ni
+ // dans la liste affichée.
+ const allRequests=(()=>{const rank=s=>s==='Acceptée'||s==='Refusée'?3:s==='À compléter'?2:1,byKey=new Map(),out=[]
+  for(const x of rawRequests){const k=x.email&&x.name?String(x.email).toLowerCase()+'~'+String(x.name).toLowerCase():null
+   if(!k){out.push(x);continue}
+   const cur=byKey.get(k)
+   if(!cur){byKey.set(k,x);out.push(x)}
+   else if(rank(x.status)>rank(cur.status)){out[out.indexOf(cur)]=x;byKey.set(k,x)}}
+  return out})()
  // Totaux exacts en une passe, avant plafonnement des listes.
  const totals={requestsWaiting:0,requestsIncomplete:0,paymentsWaiting:0,
   ticketsOpen:0,ticketsUrgent:0,adsWaiting:0,billsOverdue:0,billsOverdueAmount:0,
@@ -224,6 +252,12 @@ export function manage(d,u,a,makeShop){
  if(op==='clarify'){q.reason=motif;q.status='À compléter'}
  else if(a.yes===true){need(q.user&&q.user!==d.owner);add(q,q.user);q.reason=motif;q.status='Acceptée'}
  else{q.reason=motif;q.status='Refusée'}
+  // Doublons anciens de la même demande : même décision partout,
+  // pour qu'aucune copie ne reste « en attente » après traitement.
+  for(const dup of d.requests)if(dup!==q&&dup.email&&q.email&&
+   String(dup.email).toLowerCase()===String(q.email).toLowerCase()&&
+   String(dup.name).toLowerCase()===String(q.name).toLowerCase()&&dup.status==='En attente'){
+   dup.status=q.status;dup.reason=q.reason}
  target+=' · '+q.status;break}
  case 'offer':{
  const old=a.id&&find(o.offers,a.id),name=old?old.name:required(a.name,45)
@@ -240,7 +274,9 @@ export function manage(d,u,a,makeShop){
  let promo=a.promo&&find(o.promos,a.promo);if(promo)check(live(promo,t)&&(!promo.plan||promo.plan===p.name),'Promotion indisponible')
  const net=Math.round(base*(100-(promo?.discount||0))/100)
  check(net>0,'Pour une gratuité, utilisez la période d’essai.')
- let no='TB-'+t.slice(0,4)+'-'+String(o.bills.length+1).padStart(5,'0')
+  const seq=o.bills.reduce((m,b)=>{const mm=String(b.no||'').match(/(\d+)$/);return Math.max(m,mm?Number(mm[1]):0)},0)+1
+  let no='TB-'+t.slice(0,4)+'-'+String(seq).padStart(5,'0')
+  while(o.bills.some(b=>b.no===no))no='TB-'+t.slice(0,4)+'-'+String(Number(no.slice(-5))+1).padStart(5,'0')
  o.bills.unshift({id:id(),sid:s.id,shop:s.name,issuer:o.config.name,contact:o.config.support,no,date:t,due:date(a.due),plan:p.name,period:freq,amount:net,base,promo:promo?.title||'',status:'À payer'});target=no;break}
  case 'voidBill':{let b=find(o.bills,a.id);check(b.status==='À payer'&&!o.payments.some(x=>x.bill===b.id&&x.status==='En attente'));b.reason=required(r);b.status='Annulée';target=b.no;break}
  case 'submitPay':case 'pay':{
@@ -283,7 +319,7 @@ export function manage(d,u,a,makeShop){
  need(boss);check(['Indian/Antananarivo','UTC','Europe/Paris','Indian/Reunion','Asia/Shanghai'].includes(a.zone));let media=asset(a,u,o.config.logo);check(!media||/\.(png|jpg|webp)$/.test(media))
  Object.assign(o.config,{name:required(a.name,40),logo:media,zone:a.zone,currency:required(a.currency,5),lang:required(a.lang),remind:amount(a.remind,90),support:txt(a.support),terms:txt(a.terms,5000),privacy:txt(a.privacy,5000),maintenance:a.maintenance===true,notice:txt(a.notice,500)});break}
  case 'release':o.config.version=required(a.version,40);o.releases.unshift({id:id(),version:o.config.version,text:required(a.text,800),date:t});break
- case 'backup':need(boss&&u.copy);o.copies.unshift(u.copy);break
+ case 'backup':need(boss&&u.copy);o.copies.unshift(u.copy);target='« '+(u.copy.name||'Sauvegarde')+' »';break
  case 'restore':{
  need(boss&&u.restore?.v===4);let z=u.restore
  check(Array.isArray(z.shops)&&Array.isArray(z.offers),'Sauvegarde illisible')
@@ -293,6 +329,9 @@ export function manage(d,u,a,makeShop){
  check([...plansAfter.values()].every(plan=>z.offers.some(p=>p.name===plan))&&new Set(namesAfter.values()).size===d.shops.length,'Restauration incompatible avec les boutiques actuelles')
  for(let k of ['config','offers','notes','promos','ads','releases'])o[k]=z[k]
  for(const {y,x} of restored){Object.assign(y,x);track(y,'Restauration')}
+  // Journal lisible : le nom de la sauvegarde, jamais son identifiant.
+  const copy=o.copies.find(c=>c.id===a.id)
+  target='« '+(copy?.name||u.restoreName||'Sauvegarde de la plateforme')+' »'
  break}
  default:need(false)
  }

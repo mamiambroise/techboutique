@@ -129,6 +129,20 @@ export const shopStatus=(x,t)=>x.archived?'Archivée':!x.active?'Suspendue':
  x.expiry&&x.expiry<t?(x.available?'Délai de grâce':'Expirée'):x.trial?'Essai':'Active'
 
 const objs=a=>(Array.isArray(a)?a:[]).filter(x=>x&&typeof x==='object')
+// Demandes canoniques : un doublon ancien (même e-mail + même nom)
+// déjà traité ne doit plus réapparaître « en attente » dans le
+// tableau de bord ni dans la file À traiter.
+export function canonicalRequests(list){
+ const rank=s=>s==='Acceptée'||s==='Refusée'?3:s==='À compléter'?2:1,byKey=new Map(),out=[]
+ for(const x of objs(list)){
+  const k=x.email&&x.name?String(x.email).toLowerCase()+'~'+String(x.name).toLowerCase():null
+  if(!k){out.push(x);continue}
+  const cur=byKey.get(k)
+  if(!cur){byKey.set(k,x);out.push(x)}
+  else if(rank(x.status)>rank(cur.status)){out[out.indexOf(cur)]=x;byKey.set(k,x)}
+ }
+ return out
+}
 const dat=x=>typeof x==='string'&&/^20\d\d-\d\d-\d\d/.test(x)?x:''
 export function dashboard(v){
  const t=dat(v.today)||'2000-01-01',stores=objs(v.directory)
@@ -140,6 +154,12 @@ export function dashboard(v){
  const sum=a=>a.reduce((n,x)=>n+(Number(x.amount)||0),0)
  // Totaux exacts fournis par la vue plafonnée, sinon calcul direct.
  const tot=v.totals&&typeof v.totals==='object'?v.totals:null
+ // Cohérence file/tableau de bord : quand la liste fournie est
+ // complète (non plafonnée), elle fait foi plutôt qu'un total
+ // ancien ; les totaux ne servent que pour les listes plafonnées.
+ const complete=(key,list)=>!tot?.listSizes||tot.listSizes[key]===list.length
+ const reqs=canonicalRequests(v.requests),pays=objs(v.payments),ticks=objs(v.tickets),adsList=objs(v.ads),billsList=objs(v.bills)
+ const pick=(key,list,totalValue,computed)=>tot&&!complete(key,list)?totalValue:computed
  return {
   total:stores.length,
   active:stores.filter(x=>shopStatus(x,t)==='Active'||shopStatus(x,t)==='Essai').length,
@@ -147,18 +167,18 @@ export function dashboard(v){
   archived:stores.filter(x=>x.archived).length,
   grace:stores.filter(x=>shopStatus(x,t)==='Délai de grâce').length,
   expired:stores.filter(x=>shopStatus(x,t)==='Expirée').length,
-  requests:tot?tot.requestsWaiting:objs(v.requests).filter(x=>x.status==='En attente').length,
-  requestsIncomplete:tot?tot.requestsIncomplete:objs(v.requests).filter(x=>x.status==='À compléter').length,
+  requests:pick('requests',objs(v.requests),tot?.requestsWaiting,reqs.filter(x=>x.status==='En attente').length),
+  requestsIncomplete:pick('requests',objs(v.requests),tot?.requestsIncomplete,reqs.filter(x=>x.status==='À compléter').length),
   renewals7:soon,renewals7Count:soon.length,
-  paymentsWaiting:tot?tot.paymentsWaiting:objs(v.payments).filter(x=>x.status==='En attente').length,
-  ticketsOpen:tot?tot.ticketsOpen:objs(v.tickets).filter(x=>['Ouvert','En cours'].includes(x.status)).length,
-  ticketsUrgent:tot?tot.ticketsUrgent:objs(v.tickets).filter(x=>['Ouvert','En cours'].includes(x.status)&&x.priority==='Urgente').length,
-  adsWaiting:tot?tot.adsWaiting:objs(v.ads).filter(x=>x.status==='En attente').length,
-  billsOverdue:tot?tot.billsOverdue:overdue.length,billsOverdueAmount:tot?tot.billsOverdueAmount:sum(overdue),
-  unpaidCount:tot?tot.unpaidCount:unpaid.length,unpaidAmount:tot?tot.unpaidAmount:sum(unpaid),
-  revenueMonth:tot?tot.revenueMonth:sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,7)))),
-  revenueYear:tot?tot.revenueYear:sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,4)))),
-  revenueTotal:tot?tot.revenueTotal:sum(paid),
+  paymentsWaiting:pick('payments',pays,tot?.paymentsWaiting,pays.filter(x=>x.status==='En attente').length),
+  ticketsOpen:pick('tickets',ticks,tot?.ticketsOpen,ticks.filter(x=>['Ouvert','En cours'].includes(x.status)).length),
+  ticketsUrgent:pick('tickets',ticks,tot?.ticketsUrgent,ticks.filter(x=>['Ouvert','En cours'].includes(x.status)&&x.priority==='Urgente').length),
+  adsWaiting:pick('ads',adsList,tot?.adsWaiting,adsList.filter(x=>x.status==='En attente').length),
+  billsOverdue:pick('bills',billsList,tot?.billsOverdue,overdue.length),billsOverdueAmount:pick('bills',billsList,tot?.billsOverdueAmount,sum(overdue)),
+  unpaidCount:pick('bills',billsList,tot?.unpaidCount,unpaid.length),unpaidAmount:pick('bills',billsList,tot?.unpaidAmount,sum(unpaid)),
+  revenueMonth:pick('payments',pays,tot?.revenueMonth,sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,7))))),
+  revenueYear:pick('payments',pays,tot?.revenueYear,sum(paid.filter(x=>(x.checked||'').startsWith(t.slice(0,4))))),
+  revenueTotal:pick('payments',pays,tot?.revenueTotal,sum(paid)),
   byType:SHOP_TYPES.map(([code,label])=>[code,label,stores.filter(x=>(x.shopType||'autre')===code).length])
    .filter(([, ,n])=>n>0),
   byPlan:[...new Set(stores.map(x=>x.plan))].map(p=>[p,stores.filter(x=>x.plan===p).length]),
@@ -183,7 +203,7 @@ export function todoQueue(v){
  for(const x of objs(v.payments))if(x.status==='En attente')
   items.push({kind:'payment',id:x.id,urgency:85,title:'Paiement à vérifier '+x.no,
    detail:name(x.sid)+' · '+x.channel+' · réf. '+x.ref,nav:'Paiements'})
- for(const x of objs(v.requests))if(x.status==='En attente')
+ for(const x of canonicalRequests(v.requests))if(x.status==='En attente')
   items.push({kind:'request',id:x.id,urgency:75,title:'Demande de boutique : '+x.name,
    detail:x.town+' · forfait '+x.plan,nav:'Demandes'})
  for(const x of objs(v.ads))if(x.status==='En attente')
