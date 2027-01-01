@@ -24,9 +24,34 @@ export const shopTypeLabel=code=>SHOP_TYPES.find(([k])=>k===code)?.[1]||'Boutiqu
 // Idempotent : ne sème qu'une fois, ne touche jamais aux produits ni
 // à la gestion interne des boutiques, seulement leurs métadonnées.
 // ------------------------------------------------------------------
+// Améliorations 3 à 7 : données de démonstration ajoutées aussi aux
+// anciennes données déjà ensemencées, sans doublon ni perte.
+export const DEFAULT_TEMPLATES=[
+ {title:'Renouvellement abonnement',text:'Bonjour, votre abonnement arrive à échéance. Vous pouvez renouveler depuis votre espace boutique, rubrique Abonnement, puis déclarer le paiement avec sa référence. Nous vérifierons avant activation. Merci.'},
+ {title:'Publicité en cours de validation',text:'Bonjour, votre publicité est bien reçue et en cours de validation. Nous vous répondrons ici dès la décision prise. Merci de votre patience.'},
+ {title:'Demande de précision',text:'Bonjour, pour vous aider au mieux, pouvez-vous préciser votre question et, si besoin, joindre une capture ? Merci.'}]
+export const REFUSAL_REASONS=['Visuel illisible ou incomplet','Texte non conforme aux règles du marché','Prix ou promotion trompeur','Emplacement déjà réservé sur la période','Autre motif (préciser dans le journal)']
+function seedExtras(d,o){
+ const t=officeToday(d),id=()=>crypto.randomUUID()
+ if(!o.templates.length)o.templates=DEFAULT_TEMPLATES.map(x=>({id:id(),...x}))
+ if(!o.security.sessions.length)o.security.sessions=[
+  {id:id(),label:'Ce téléphone (simulation)',agent:'Navigateur de démonstration',at:new Date().toISOString(),last:new Date().toISOString(),current:true,revoked:false},
+  {id:id(),label:'Ordinateur du bureau (simulation)',agent:'Navigateur de démonstration',at:new Date(Date.now()-86400000).toISOString(),last:new Date(Date.now()-3600000).toISOString(),current:false,revoked:false},
+  {id:id(),label:'Ancienne tablette (simulation)',agent:'Navigateur de démonstration',at:new Date(Date.now()-20*86400000).toISOString(),last:new Date(Date.now()-20*86400000).toISOString(),current:false,revoked:false}]
+ if(!o.security.alerts.length)o.security.alerts=[
+  {id:id(),at:new Date(Date.now()-3600000).toISOString(),text:'Connexion Superadmin depuis l’ordinateur du bureau (simulation).',read:false},
+  {id:id(),at:new Date(Date.now()-20*86400000).toISOString(),text:'Connexion depuis un nouvel appareil : ancienne tablette (simulation).',read:true}]
+ if(!o.ads.some(x=>x.status==='Refusée'))o.ads.push({id:id(),sid:'mode',title:'Ancienne promo Mode boutique (démo)',place:'Sous le catalogue',
+  start:plus(t,-30),end:plus(t,-16),rate:0,status:'Refusée',active:false,media:'',views:0,clicks:0,reason:'Visuel illisible ou incomplet',
+  history:[{at:new Date(Date.now()-30*86400000).toISOString(),action:'Refusée',reason:'Visuel illisible ou incomplet',rate:0,by:'superadmin@demo.invalid'}]})
+ const overdue=o.bills.find(x=>x.status==='À payer'&&x.due<t)
+ if(overdue&&!o.reminders.some(x=>x.bill===overdue.id))o.reminders.push({id:id(),bill:overdue.id,sid:overdue.sid,shop:overdue.shop,
+  no:overdue.no,amount:overdue.amount,at:new Date(Date.now()-86400000).toISOString(),by:'superadmin@demo.invalid',
+  channel:'Simulation — aucun envoi réel',text:'Relance de démonstration pour la facture '+overdue.no+' (aucun envoi réel).'})
+}
 export function seedPlatform(d){
  const o=setup(d)
- if(o.seeded)return d
+ if(o.seeded){seedExtras(d,o);return d}
  if(!Array.isArray(d.shops))d.shops=[]
  if(!Array.isArray(d.requests))d.requests=[]
  // Ré-ensemencement après perte du drapeau seeded (anciennes données
@@ -117,6 +142,7 @@ export function seedPlatform(d){
  o.profiles=dedupe(o.profiles,x=>x.email||x.id)
  o.promos=dedupe(o.promos,x=>x.title||x.id)
  o.notes=dedupe(o.notes,x=>x.title||x.id)
+ seedExtras(d,o)
  o.seeded=true
  return d
 }
@@ -266,5 +292,83 @@ const AUDIT_LABELS={create:'Boutique créée',acceptAdmin:'Admin entré en fonct
  promo:'Promotion modifiée',note:'Annonce modifiée',reply:'Réponse assistance',
  answer:'Réponse d’une boutique',ask:'Ticket ouvert',staff:'Personnel plateforme modifié',
  block:'Agent bloqué ou débloqué',profile:'Profil modifié',config:'Paramètres modifiés',
- backup:'Sauvegarde créée',restore:'Sauvegarde restaurée',release:'Version annoncée'}
+ backup:'Sauvegarde créée',restore:'Sauvegarde restaurée',release:'Version annoncée',
+ remind:'Relance impayé préparée',bulkRemind:'Relances impayés en lot',bulkExtend:'Prolongation en lot',
+ bulkSuspend:'Suspension en lot',template:'Modèle de réponse modifié',adPricing:'Prix des emplacements publicitaires',
+ renewAd:'Publicité renouvelée',revokeSession:'Session modifiée',loginAlerts:'Alertes de connexion modifiées',
+ mfaSim:'Double authentification (simulation)'}
 export const auditLabel=op=>AUDIT_LABELS[op]||op
+
+// ------------------------------------------------------------------
+// Améliorations 3 à 7 : calculs purs, métadonnées seulement.
+// ------------------------------------------------------------------
+export function renewalForecast(v,months=6){
+ const t=dat(v.today)||'2000-01-01',offers=new Map(objs(v.offers).map(o=>[o.name,o])),out=[]
+ for(let i=0;i<months;i++){
+  const base=new Date(Date.UTC(+t.slice(0,4),+t.slice(5,7)-1+i,1)),key=base.toISOString().slice(0,7)
+  const due=objs(v.directory).filter(x=>!x.archived&&dat(x.expiry)&&x.expiry.startsWith(key))
+  const amount=due.reduce((n,x)=>{const o=offers.get(x.plan);return n+(Number(x.period==='Annuel'?o?.yearly:o?.monthly)||0)},0)
+  out.push({month:key,label:base.toLocaleDateString('fr-FR',{month:'long',year:'numeric',timeZone:'UTC'}),
+   count:due.length,amount,shops:due.map(x=>x.name)})
+ }
+ return out
+}
+export function atRiskShops(v){
+ const t=dat(v.today)||'2000-01-01',overdue=new Set(objs(v.bills).filter(x=>x.status==='À payer'&&x.due<t).map(x=>x.sid))
+ const out=[]
+ for(const x of objs(v.directory)){
+  if(x.archived)continue
+  const reasons=[];let score=0
+  if(overdue.has(x.id)){reasons.push('facture échue');score+=40}
+  const st=shopStatus(x,t)
+  if(st==='Expirée'){reasons.push('abonnement expiré');score+=40}
+  else if(st==='Délai de grâce'){reasons.push('délai de grâce en cours');score+=35}
+  else if(dat(x.expiry)&&x.expiry>=t&&x.expiry<=plus(t,14)){reasons.push('échéance sous 14 jours');score+=20}
+  if(dat(x.lastActivity)&&x.lastActivity<plus(t,-30)){reasons.push('inactive depuis plus de 30 jours');score+=15}
+  if(st==='Suspendue'){reasons.push('suspendue');score+=10}
+  if(score)out.push({id:x.id,name:x.name,plan:x.plan,expiry:x.expiry,status:st,score,reasons})
+ }
+ return out.sort((a,b)=>b.score-a.score||String(a.expiry).localeCompare(String(b.expiry)))
+}
+export const reminderText=(b,shop)=>'Bonjour '+(shop||b.shop||'')+', votre facture '+b.no+' de '+
+ (Number(b.amount)||0).toLocaleString('fr-FR')+' Ar arrive à échéance le '+
+ String(b.due||'').split('-').reverse().join('/')+
+ '. Merci de régler depuis votre espace boutique ou de nous contacter. — TECHBOUTIQUE (simulation, aucun envoi réel)'
+export function adReport(v){
+ const names=new Map(objs(v.directory).map(x=>[x.id,x.name])),byShop=new Map()
+ for(const x of objs(v.ads)){
+  const cur=byShop.get(x.sid)||{sid:x.sid,shop:names.get(x.sid)||'Plateforme',ads:0,views:0,clicks:0,rate:0,refused:0}
+  cur.ads++;cur.views+=Number(x.views)||0;cur.clicks+=Number(x.clicks)||0
+  if(x.status==='Validée')cur.rate+=Number(x.rate)||0
+  if(x.status==='Refusée')cur.refused++
+  byShop.set(x.sid,cur)
+ }
+ return [...byShop.values()].map(x=>({...x,ctr:x.views?Math.round(x.clicks/x.views*1000)/10:0}))
+  .sort((a,b)=>b.views-a.views)
+}
+export const adDuration=x=>dat(x.start)&&dat(x.end)?
+ Math.max(0,Math.round((Date.parse(x.end)-Date.parse(x.start))/86400000)+1):0
+export function ticketDelay(x,nowMs=Date.now()){
+ const msgs=objs(x.messages).filter(m=>m.at),first=msgs[0]
+ if(!first)return {waitingHours:0,firstResponseHours:null}
+ const start=Date.parse(first.at),reply=msgs.find(m=>m.side!=='Boutique')
+ return {waitingHours:Math.max(0,Math.round((nowMs-start)/360000)/10),
+  firstResponseHours:reply?Math.max(0,Math.round((Date.parse(reply.at)-start)/360000)/10):null}
+}
+export function ticketHistoryByShop(v){
+ const names=new Map(objs(v.directory).map(x=>[x.id,x.name])),by=new Map()
+ for(const x of objs(v.tickets)){
+  const cur=by.get(x.sid)||{sid:x.sid,shop:names.get(x.sid)||'Plateforme',total:0,open:0,urgent:0}
+  cur.total++;if(['Ouvert','En cours'].includes(x.status))cur.open++
+  if(x.priority==='Urgente'&&['Ouvert','En cours'].includes(x.status))cur.urgent++
+  by.set(x.sid,cur)
+ }
+ return [...by.values()].sort((a,b)=>b.open-a.open||b.total-a.total)
+}
+export const billsCsvRows=v=>[['Facture','Boutique','Forfait','Période','Émise le','Échéance','Montant Ar','Statut'],
+ ...objs(v.bills).map(x=>[x.no,x.shop,x.plan,x.period,x.date,x.due,x.amount,x.status])]
+export const paymentsCsvRows=v=>{const names=new Map(objs(v.directory).map(x=>[x.id,x.name]))
+ return [['Date','Boutique','Facture','Moyen','Montant Ar','Référence','Statut','Vérification'],
+ ...objs(v.payments).map(x=>[x.date,names.get(x.sid)||x.sid,x.no,x.channel,x.amount,x.ref,x.status,x.checked||''])]}
+export const auditCsvRows=v=>[['Date','Compte','Opération','Cible','Motif'],
+ ...objs(v.audit).map(x=>[x.at,x.email,auditLabel(x.op),x.target,x.reason])]

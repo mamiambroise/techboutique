@@ -82,3 +82,34 @@ d'aperçu sert une page légère autonome avant le bundle de gestion
 Retest navigateur : d'abord `?demo=superadmin&diagnostic=1`
 (lire le journal : tailles réelles des clés, archives éventuelles),
 puis `?demo=superadmin`. Couvert par `superadmin-diagnostic-test.mjs`.
+
+## Améliorations 3 à 7 (2027-01-01)
+
+En simulation, sans aucun envoi ni paiement réel :
+
+3. **Argent plateforme** : exports factures et paiements en CSV et
+   PDF, relance d'impayé avec texte prêt à copier (unitaire et en
+   lot, journalisée), prévision des renouvellements sur six mois,
+   boutiques à risque de non-renouvellement avec raisons.
+4. **Aide aux boutiques** : modèles de réponses modifiables et
+   utilisables en un geste, délai de première réponse ou d'attente
+   par ticket, historique des tickets par boutique, annonces ciblées
+   par type de boutique avec aperçu avant envoi et nombre de
+   boutiques concernées.
+5. **Publicité** : prix et durée par emplacement modifiables,
+   durée affichée, renouvellement en un geste, rapport vues/clics/
+   taux de clic et montants par boutique, motifs de refus prêts,
+   historique des validations, refus et renouvellements.
+6. **Sécurité visible** : sessions actives de démonstration et
+   révocation, double authentification guidée en simulation (tout
+   code à six chiffres, aucun secret réel), alertes de connexion
+   activables, journal exportable en CSV et PDF en français simple.
+7. **Confort** : actions en lot (prolonger, suspendre, relancer)
+   avec sélection, motif et confirmation, atomiques ; filtres
+   sauvegardés par rubrique sur l'appareil ; raccourcis téléphone
+   sur le tableau de bord ; mode sombre/clair.
+
+Toutes les écritures sont journalisées, persistées après
+rechargement, et un échec ne laisse aucune mutation partielle.
+Vérifié par `superadmin-test.mjs` (section améliorations 3 à 7) et
+le rendu React de `superadmin-render-test.mjs`.

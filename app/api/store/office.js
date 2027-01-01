@@ -40,7 +40,7 @@ const num=(v,fallback=0)=>Number.isFinite(Number(v))&&v!==''&&v!=null?Number(v):
 const dateStr=v=>typeof v==='string'&&/^20\d\d-\d\d-\d\d/.test(v)&&!isNaN(Date.parse(v.slice(0,10)))?v.slice(0,10):''
 const strList=v=>Array.isArray(v)?v.map(x=>str(x)).filter(Boolean):[]
 export function setup(d){
- const defaults={config:{name:'TECHBOUTIQUE',currency:'Ar',lang:'Français',zone:'Indian/Antananarivo',remind:7,version:'5.0',channels:['MVola','Orange Money','Airtel Money','Virement','Espèces']},offers:['Starter','Business','Premium'].map((name,i)=>({id:name,name,active:true,staff:[2,10,0][i],products:0,trial:0,monthly:null,yearly:null,features:['Revendeurs','Internet','Rapports']})),team:[],profiles:[],bills:[],payments:[],tickets:[],ads:[],promos:[],notes:[],history:[],audit:[],copies:[],releases:[]}
+ const defaults={config:{name:'TECHBOUTIQUE',currency:'Ar',lang:'Français',zone:'Indian/Antananarivo',remind:7,version:'5.0',channels:['MVola','Orange Money','Airtel Money','Virement','Espèces'],adPlaces:[{place:'En tête du marché',rate:50000,days:14},{place:'Sous le catalogue',rate:20000,days:14}]},offers:['Starter','Business','Premium'].map((name,i)=>({id:name,name,active:true,staff:[2,10,0][i],products:0,trial:0,monthly:null,yearly:null,features:['Revendeurs','Internet','Rapports']})),team:[],profiles:[],bills:[],payments:[],tickets:[],ads:[],promos:[],notes:[],history:[],audit:[],copies:[],releases:[],reminders:[],templates:[],security:{sessions:[],alerts:[],mfa:false,alertOnLogin:true}}
  if(!d.office||typeof d.office!=='object'||Array.isArray(d.office))d.office=defaults
  const o=d.office
  o.config={...defaults.config,...(o.config&&typeof o.config==='object'&&!Array.isArray(o.config)?o.config:{})}
@@ -52,11 +52,13 @@ export function setup(d){
  c.remind=Math.min(90,Math.max(0,Math.round(num(c.remind,7))))
  if(!['Indian/Antananarivo','UTC','Europe/Paris','Indian/Reunion','Asia/Shanghai'].includes(c.zone))c.zone='Indian/Antananarivo'
  c.channels=strList(c.channels);if(!c.channels.length)c.channels=[...defaults.config.channels]
+ c.adPlaces=(Array.isArray(c.adPlaces)?c.adPlaces:[]).filter(x=>x&&typeof x==='object'&&str(x.place)).map(x=>({place:str(x.place),rate:num(x.rate),days:Math.min(365,Math.max(1,Math.round(num(x.days,14))))}))
+ if(!c.adPlaces.length)c.adPlaces=structuredClone(defaults.config.adPlaces)
  if(typeof c.version!=='string'||!c.version||c.version==='4.0')c.version='5.0'
  if(!Array.isArray(o.offers)||!o.offers.length)o.offers=defaults.offers
  o.offers=o.offers.filter(x=>x&&typeof x==='object'&&typeof x.name==='string'&&x.name)
  if(!o.offers.length)o.offers=defaults.offers
- for(const key of ['team','profiles','bills','payments','tickets','ads','promos','notes','history','audit','copies','releases']){
+ for(const key of ['team','profiles','bills','payments','tickets','ads','promos','notes','history','audit','copies','releases','reminders','templates']){
   if(!Array.isArray(o[key]))o[key]=[]
   o[key]=o[key].filter(x=>x&&typeof x==='object'&&!Array.isArray(x))
  }
@@ -83,11 +85,11 @@ export function setup(d){
   x.messages=(Array.isArray(x.messages)?x.messages:[]).filter(m=>m&&typeof m==='object')
    .map(m=>({at:str(m.at),text:str(m.text),side:str(m.side,'Assistance')}))}
  for(const x of o.ads){for(const k of ['id','sid','title','place','media','status','reason'])x[k]=str(x[k])
-  x.start=dateStr(x.start);x.end=dateStr(x.end);x.rate=num(x.rate);x.views=num(x.views);x.clicks=num(x.clicks);x.active=x.active===true}
+  x.start=dateStr(x.start);x.end=dateStr(x.end);x.rate=num(x.rate);x.views=num(x.views);x.clicks=num(x.clicks);x.active=x.active===true;x.history=(Array.isArray(x.history)?x.history:[]).filter(h=>h&&typeof h==='object').map(h=>({at:str(h.at),action:str(h.action),reason:str(h.reason),rate:num(h.rate),by:str(h.by)}))}
  for(const x of o.promos){x.id=str(x.id);x.title=str(x.title);x.plan=str(x.plan)
   x.start=dateStr(x.start);x.end=dateStr(x.end);x.discount=num(x.discount);x.active=x.active===true}
  for(const x of o.notes){x.id=str(x.id);x.title=str(x.title);x.kind=str(x.kind,'Information');x.text=str(x.text)
-  x.start=dateStr(x.start);x.end=dateStr(x.end);x.targets=strList(x.targets);x.active=x.active===true}
+  x.start=dateStr(x.start);x.end=dateStr(x.end);x.targets=strList(x.targets);x.targetType=str(x.targetType);x.active=x.active===true}
  for(const x of o.history){for(const k of ['id','sid','action','plan','period','by','reason'])x[k]=str(x[k])
   x.date=dateStr(x.date);x.expiry=dateStr(x.expiry);x.active=x.active===true}
  for(const x of o.audit){for(const k of ['id','op','email','at','target','reason'])x[k]=str(x[k])}
@@ -110,6 +112,14 @@ export function setup(d){
     while(payUsed.has(candidate)||used.has(candidate)){n++;candidate=(m?m[1]:'TB-')+String(n).padStart(m?m[2].length:4,'0')}
     p.no=candidate}
    payUsed.add(p.no)}}
+ for(const x of o.reminders){for(const k of ['id','bill','sid','shop','no','at','by','text','channel'])x[k]=str(x[k]);x.amount=num(x.amount)}
+ for(const x of o.templates){x.id=str(x.id);x.title=str(x.title);x.text=str(x.text)}
+ if(!o.security||typeof o.security!=='object'||Array.isArray(o.security))o.security={sessions:[],alerts:[],mfa:false,alertOnLogin:true}
+ o.security.sessions=(Array.isArray(o.security.sessions)?o.security.sessions:[]).filter(x=>x&&typeof x==='object')
+  .map(x=>({id:str(x.id),label:str(x.label,'Appareil'),agent:str(x.agent),at:str(x.at),last:str(x.last),current:x.current===true,revoked:x.revoked===true}))
+ o.security.alerts=(Array.isArray(o.security.alerts)?o.security.alerts:[]).filter(x=>x&&typeof x==='object')
+  .map(x=>({id:str(x.id),at:str(x.at),text:str(x.text),read:x.read===true}))
+ o.security.mfa=o.security.mfa===true;o.security.alertOnLogin=o.security.alertOnLogin!==false
  for(const x of o.releases){x.id=str(x.id);x.version=str(x.version);x.text=str(x.text);x.date=dateStr(x.date)}
  return o
 }
@@ -166,7 +176,7 @@ export function officeView(d,u){
   unpaidCount:0,unpaidAmount:0,revenueMonth:0,revenueYear:0,revenueTotal:0,
   listSizes:{requests:allRequests.length,bills:o.bills.length,payments:o.payments.length,
    tickets:o.tickets.length,ads:o.ads.length,audit:o.audit.length,history:o.history.length,
-   notes:o.notes.length,promos:o.promos.length,copies:o.copies.length,team:o.team.length}}
+   notes:o.notes.length,promos:o.promos.length,copies:o.copies.length,team:o.team.length,reminders:o.reminders.length,templates:o.templates.length}}
  for(const x of allRequests){if(x.status==='En attente')totals.requestsWaiting++
   else if(x.status==='À compléter')totals.requestsIncomplete++}
  for(const x of o.payments){if(x.status==='En attente')totals.paymentsWaiting++
@@ -195,8 +205,10 @@ export function officeView(d,u){
   history:capList(o.history),audit:capList(o.audit),
   // Contenu de sauvegarde jamais dans la vue réelle (poids et
   // confidentialité) ; la simulation le garde pour le téléchargement.
-  copies:capList(o.copies,null,20).map(x=>u.includeCopySnap?x:{id:x.id,name:x.name,at:x.at,rev:x.rev})}
- for(const [key,allow] of Object.entries({team:can(13),releases:can(17),bills:fin,payments:fin,tickets:can(11),ads:can(8),promos:can(9)||fin,notes:can(10),history:can(5),audit:can(15),copies:can(16)}))r[key]=allow?capped[key]:[]
+  copies:capList(o.copies,null,20).map(x=>u.includeCopySnap?x:{id:x.id,name:x.name,at:x.at,rev:x.rev}),
+  reminders:capList(o.reminders,null,200),templates:capList(o.templates,null,100)}
+ for(const [key,allow] of Object.entries({team:can(13),releases:can(17),bills:fin,payments:fin,tickets:can(11),ads:can(8),promos:can(9)||fin,notes:can(10),history:can(5),audit:can(15),copies:can(16),reminders:fin,templates:can(11)}))r[key]=allow?capped[key]:[]
+ if(can(14)||boss)r.security=o.security
  if(can(11))r.agents=o.team.filter(m=>m.active&&Array.isArray(m.rights)&&m.rights.includes(11)).map(x=>x.email)
  return r
 }
@@ -210,7 +222,7 @@ export function publicInfo(d,u){
  promos:o.promos.filter(x=>live(x,t)),ads:o.ads.filter(x=>live(x,t)&&active(x)&&x.status==='Validée').map(({id,sid,title,media,place,end})=>({id,sid,title,media,place,end,visible:true})),
  bills:o.bills.filter(mine),payments:o.payments.filter(mine),tickets:o.tickets.filter(mine),campaigns:o.ads.filter(mine)}
 }
-export const ops={create:1,editStore:1,lifecycle:1,review:2,clarify:2,assignAdmin:3,offer:4,platform:5,extend:5,bill:7,voidBill:7,pay:6,verify:6,channels:6,campaign:8,moderate:8,promo:9,note:10,reply:11,staff:13,block:13,backup:16,restore:16,config:17,release:17,profile:18}
+export const ops={create:1,editStore:1,lifecycle:1,review:2,clarify:2,assignAdmin:3,offer:4,platform:5,extend:5,bill:7,voidBill:7,pay:6,verify:6,channels:6,campaign:8,moderate:8,promo:9,note:10,reply:11,staff:13,block:13,backup:16,restore:16,config:17,release:17,profile:18,remind:7,bulkRemind:7,bulkExtend:5,bulkSuspend:1,template:11,adPricing:8,renewAd:8,revokeSession:14,loginAlerts:14,mfaSim:14}
 const client=['ask','answer','submitPay','submitAd','complete']
 export const handled=op=>Object.hasOwn(ops,op)||client.includes(op)
 const asset=(a,u,previous)=>{let v=txt(a.media,130);if(v&&v!==previous)need(v===u.upload);return v}
@@ -297,9 +309,12 @@ export function manage(d,u,a,makeShop){
  need(s);let old=a.id&&find(o.ads,a.id);if(op==='submitAd')need(!old)
  let media=asset(a,u,old?.media);check(!media||!media.endsWith('.pdf'))
  save('ads',{...windowed(),media,sid:s.id,place:required(a.place),rate:op==='campaign'?amount(a.rate):0,status:op==='campaign'?'Validée':'En attente',reason:''});break}
- case 'moderate':{let x=find(o.ads,a.id);const motif=a.yes?r:required(r),tarif=amount(a.rate||0);x.reason=motif;x.status=a.yes?'Validée':'Refusée';x.active=!!a.yes;x.rate=tarif;target=x.title;break}
+ case 'moderate':{let x=find(o.ads,a.id);const motif=a.yes?r:required(r),tarif=amount(a.rate||0);x.reason=motif;x.status=a.yes?'Validée':'Refusée';x.active=!!a.yes;x.rate=tarif;x.history=[...(x.history||[]),{at:now(),action:x.status,reason:motif,rate:tarif,by:who}];target=x.title+' · '+x.status;break}
  case 'promo':check(+a.discount>=1);save('promos',{...windowed(),plan:a.plan?plan(a.plan).name:'',discount:amount(a.discount,99)});break
- case 'note':{check(Array.isArray(a.targets));save('notes',{...windowed(),text:required(a.text,1200),kind:required(a.kind),targets:a.targets.map(i=>find(d.shops,i).id)});break}
+ case 'note':{const type=txt(a.targetType,40);let targets
+ if(type&&type!=='toutes'){check(['numerique','mode','techzone','location','resto','autre'].includes(type),'Type de boutique inconnu');targets=d.shops.filter(y=>(y.shopType||'autre')===type).map(y=>y.id)}
+ else{check(Array.isArray(a.targets));targets=a.targets.map(i=>find(d.shops,i).id)}
+ save('notes',{...windowed(),text:required(a.text,1200),kind:required(a.kind),targets,targetType:type});break}
  case 'ask':o.tickets.unshift({id:id(),sid:s.id,title:required(a.title),priority:required(a.priority),kind:required(a.kind),status:'Ouvert',messages:[{at:now(),text:required(a.text,1500),side:'Boutique'}]});break
  case 'reply':case 'answer':{
  let x=find(o.tickets,a.id);target=x.title
@@ -333,6 +348,48 @@ export function manage(d,u,a,makeShop){
   const copy=o.copies.find(c=>c.id===a.id)
   target='« '+(copy?.name||u.restoreName||'Sauvegarde de la plateforme')+' »'
  break}
+ case 'remind':case 'bulkRemind':{
+  const ids=op==='remind'?[a.id]:(Array.isArray(a.ids)?a.ids:[])
+  check(ids.length>=1&&ids.length<=100,'Choisissez au moins une facture à relancer')
+  const bills=ids.map(i=>find(o.bills,i))
+  for(const b of bills)check(b.status==='À payer','Seules les factures à payer peuvent être relancées : '+b.no)
+  for(const b of bills)o.reminders.unshift({id:id(),bill:b.id,sid:b.sid,shop:b.shop,no:b.no,amount:b.amount,at:now(),by:who,
+   channel:'Simulation — aucun envoi réel',text:txt(a.text,900)||('Bonjour '+b.shop+', votre facture '+b.no+' de '+b.amount.toLocaleString('fr-FR')+' Ar arrive à échéance le '+b.due.split('-').reverse().join('/')+'. Merci de régler ou de nous contacter. — TECHBOUTIQUE (simulation, aucun envoi réel)')})
+  target=bills.map(b=>b.no).join(', ');break}
+ case 'bulkExtend':case 'bulkSuspend':{
+  const ids=Array.isArray(a.ids)?a.ids:[]
+  check(ids.length>=1&&ids.length<=100,'Choisissez au moins une boutique')
+  const shops=ids.map(i=>find(d.shops,i)),motif=required(r)
+  if(op==='bulkExtend'){const days=amount(a.days,3650);check(days>0,'Nombre de jours incorrect')
+   for(const y of shops)check(!y.archived,'Boutique archivée dans la sélection : '+y.name)
+   for(const y of shops){y.expiry=plus(y.expiry>=t?y.expiry:t,days);track(y,'Prolongation en lot')}
+   target=shops.length+' '+(shops.length>1?'boutiques prolongées':'boutique prolongée')+' de '+days+' jours'}
+  else{for(const y of shops)check(y.active&&!y.archived,'Seules les boutiques actives peuvent être suspendues en lot : '+y.name)
+   for(const y of shops){y.active=false;track(y,'Suspendre en lot')}
+   target=shops.length+' '+(shops.length>1?'boutiques suspendues':'boutique suspendue')}
+  break}
+ case 'template':{
+  if(a.remove){const x=find(o.templates,a.id);o.templates=o.templates.filter(y=>y.id!==x.id);target='Modèle supprimé : '+x.title}
+  else{const title=required(a.title,120),text=required(a.text,1500);save('templates',{title,text});target='Modèle : '+title}
+  break}
+ case 'adPricing':{
+  const place=required(a.place,80),rate=amount(a.rate),days=amount(a.days,365);check(days>=1,'Durée incorrecte')
+  const cur=o.config.adPlaces.find(x=>x.place===place)
+  if(cur)Object.assign(cur,{rate,days});else o.config.adPlaces.push({place,rate,days})
+  target=place+' · '+rate.toLocaleString('fr-FR')+' Ar / '+days+' jours';break}
+ case 'renewAd':{
+  let x=find(o.ads,a.id);const days=amount(a.days,365);check(days>=1,'Durée incorrecte')
+  const tarif=a.rate==null||a.rate===''?x.rate:amount(a.rate)
+  x.end=plus(x.end>=t?x.end:t,days);x.rate=tarif;x.status='Validée';x.active=true;x.reason=''
+  x.history=[...(x.history||[]),{at:now(),action:'Renouvelée',reason:r,rate:tarif,by:who}]
+  target=x.title+' · renouvelée jusqu’au '+x.end.split('-').reverse().join('/');break}
+ case 'revokeSession':{
+  need(boss);const x=find(o.security.sessions,a.id);check(!x.current,'La session actuelle ne peut pas être révoquée ici')
+  x.revoked=a.yes!==false;target=(x.revoked?'Session révoquée : ':'Session réautorisée : ')+x.label;break}
+ case 'loginAlerts':need(boss);o.security.alertOnLogin=a.active===true;target='Alertes de connexion '+(o.security.alertOnLogin?'activées':'désactivées');break
+ case 'mfaSim':{
+  need(boss&&u.demoSim===true);check(/^\d{6}$/.test(String(a.code||'')),'Saisissez le code à six chiffres de votre application (simulation)')
+  o.security.mfa=a.yes!==false;target='Double authentification (simulation) '+(o.security.mfa?'activée':'désactivée');break}
  default:need(false)
  }
  log(d,u,op,target,r)

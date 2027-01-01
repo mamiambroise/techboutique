@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs'
 import {makeData,migrateData,repairSimData,asSuperadmin,asShop,client,reset,SIM_VERSION} from './app/simulations.js'
 import {apply,view} from './app/api/store/engine.js'
 import {setup,snapshot,publicError} from './app/api/store/office.js'
-import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES,canonicalRequests} from './app/superadmin-studio.js'
+import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES,canonicalRequests,renewalForecast,atRiskShops,reminderText,adReport,adDuration,ticketDelay,ticketHistoryByShop,billsCsvRows,paymentsCsvRows,auditCsvRows,REFUSAL_REASONS} from './app/superadmin-studio.js'
 
 const root={userId:'demo_platform',email:'superadmin@demo.invalid'}
 const run=(d,op,a={},u=root)=>apply(d,u,{op,token:crypto.randomUUID(),...a})
@@ -542,6 +542,90 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
  assert.ok(restoreEntry.target.includes('Sauvegarde finitions test'),
   'journal restauration avec nom : '+restoreEntry.target)
  assert.ok(!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(restoreEntry.target),'pas d’UUID au journal')
+}
+
+
+// --- Améliorations 3 à 7 ---
+{
+ const sim2=asSuperadmin();let v2=sim2()
+ // 3. Argent : prévision, risque, exports, relances
+ const fc=renewalForecast(v2);assert.equal(fc.length,6,'prévision 6 mois')
+ assert.ok(fc.every(x=>x.label&&x.count>=0&&x.amount>=0))
+ const risk=atRiskShops(v2);assert.ok(risk.length>=1,'boutiques à risque détectées')
+ assert.ok(risk[0].reasons.length>=1&&risk[0].score>=risk.at(-1).score,'risque trié')
+ assert.ok(billsCsvRows(v2).length>1&&paymentsCsvRows(v2).length>1&&auditCsvRows(v2).length>1,'exports CSV')
+ const unpaidBill=v2.bills.find(x=>x.status==='À payer');assert.ok(unpaidBill)
+ assert.ok(reminderText(unpaidBill).includes(unpaidBill.no)&&reminderText(unpaidBill).includes('aucun envoi réel'))
+ const beforeRem=v2.reminders.length
+ v2=sim2({op:'remind',id:unpaidBill.id});assert.equal(v2.reminders.length,beforeRem+1,'relance préparée')
+ assert.ok(v2.audit.some(x=>x.op==='remind'),'relance journalisée')
+ assert.throws(()=>sim2({op:'remind',id:v2.bills.find(x=>x.status==='Payée').id}),/à payer/,'relance facture payée refusée')
+ v2=sim2({op:'bulkRemind',ids:v2.bills.filter(x=>x.status==='À payer').map(x=>x.id)})
+ assert.ok(v2.audit.some(x=>x.op==='bulkRemind'),'relances en lot journalisées')
+ // 4. Aide : modèles, délais, historique, annonce ciblée
+ assert.ok(v2.templates.length>=3,'modèles de réponses semés')
+ v2=sim2({op:'template',title:'Modèle test 3-7',text:'Bonjour, voici la réponse de test.'})
+ const tpl=v2.templates.find(x=>x.title==='Modèle test 3-7');assert.ok(tpl)
+ const tick=v2.tickets[0]
+ v2=sim2({op:'reply',id:tick.id,text:tpl.text,priority:tick.priority,status:'En cours',agent:''})
+ assert.ok(v2.tickets.find(x=>x.id===tick.id).messages.some(m=>m.text===tpl.text),'réponse modèle envoyée')
+ assert.ok(ticketDelay(v2.tickets.find(x=>x.id===tick.id)).waitingHours>=0)
+ assert.ok(ticketHistoryByShop(v2).length>=1,'historique tickets par boutique')
+ v2=sim2({op:'template',id:tpl.id,remove:true});assert.ok(!v2.templates.some(x=>x.id===tpl.id),'modèle supprimé')
+ v2=sim2({op:'note',title:'Annonce resto test',start:v2.today,end:v2.today,active:true,kind:'Information',
+  text:'Message pour les restaurants.',targetType:'resto',targets:[]})
+ const note=v2.notes.find(x=>x.title==='Annonce resto test');assert.ok(note)
+ assert.ok(note.targets.length>=1&&note.targets.every(id=>v2.directory.find(x=>x.id===id)?.shopType==='resto'),
+  'annonce ciblée par type seulement')
+ // 5. Publicité : prix, durée, rapport, renouvellement, refus historique
+ assert.ok(v2.config.adPlaces.length>=2,'prix des emplacements')
+ v2=sim2({op:'adPricing',place:'En tête du marché',rate:60000,days:21})
+ assert.equal(v2.config.adPlaces.find(x=>x.place==='En tête du marché').rate,60000)
+ const ad=v2.ads.find(x=>x.status==='En attente');assert.ok(ad)
+ v2=sim2({op:'moderate',id:ad.id,yes:false,reason:REFUSAL_REASONS[0],rate:0})
+ const refused=v2.ads.find(x=>x.id===ad.id)
+ assert.equal(refused.status,'Refusée');assert.ok(refused.history.some(h=>h.action==='Refusée'&&h.reason===REFUSAL_REASONS[0]),'historique du refus')
+ const liveAd=v2.ads.find(x=>x.status==='Validée');const endBefore=liveAd.end
+ assert.ok(adDuration(liveAd)>0,'durée publicité')
+ v2=sim2({op:'renewAd',id:liveAd.id,days:14,rate:55000,reason:'Renouvellement test'})
+ const renewed=v2.ads.find(x=>x.id===liveAd.id)
+ assert.ok(renewed.end>endBefore&&renewed.rate===55000&&renewed.history.some(h=>h.action==='Renouvelée'),'publicité renouvelée')
+ assert.ok(adReport(v2).every(x=>x.shop&&x.ctr>=0),'rapport pub par boutique')
+ // 6. Sécurité : sessions, alertes, double authentification simulation
+ assert.ok(v2.security.sessions.length>=2,'sessions de démonstration')
+ const other=v2.security.sessions.find(x=>!x.current&&!x.revoked);assert.ok(other)
+ v2=sim2({op:'revokeSession',id:other.id,yes:true})
+ assert.ok(v2.security.sessions.find(x=>x.id===other.id).revoked,'session révoquée')
+ assert.throws(()=>sim2({op:'revokeSession',id:v2.security.sessions.find(x=>x.current).id,yes:true}),/actuelle/)
+ v2=sim2({op:'loginAlerts',active:false});assert.equal(v2.security.alertOnLogin,false)
+ v2=sim2({op:'loginAlerts',active:true});assert.equal(v2.security.alertOnLogin,true)
+ assert.throws(()=>sim2({op:'mfaSim',code:'12',yes:true}),/six chiffres/)
+ v2=sim2({op:'mfaSim',code:'123456',yes:true});assert.equal(v2.security.mfa,true,'double authentification simulation')
+ assert.ok(v2.audit.some(x=>x.op==='mfaSim'),'sécurité journalisée')
+ // 7. Confort : actions en lot atomiques
+ const two=v2.directory.filter(x=>!x.archived).slice(0,2),expBefore=two.map(x=>x.expiry)
+ v2=sim2({op:'bulkExtend',ids:two.map(x=>x.id),days:30,reason:'Prolongation lot test'})
+ for(const [i,x] of two.entries())assert.ok(v2.directory.find(y=>y.id===x.id).expiry>=(expBefore[i]||''),'prolongation en lot')
+ assert.ok(v2.audit.some(x=>x.op==='bulkExtend'))
+ const activeTwo=v2.directory.filter(x=>x.active&&!x.archived).slice(0,2)
+ assert.throws(()=>sim2({op:'bulkSuspend',ids:[...activeTwo.map(x=>x.id),'introuvable'],reason:'Test'}),
+  /introuvable/,'lot invalide refusé')
+ assert.ok(activeTwo.every(x=>sim2().directory.find(y=>y.id===x.id).active),'échec en lot sans mutation partielle')
+ v2=sim2({op:'bulkSuspend',ids:activeTwo.map(x=>x.id),reason:'Suspension lot test'})
+ assert.ok(activeTwo.every(x=>!v2.directory.find(y=>y.id===x.id).active),'suspension en lot')
+ assert.ok(v2.audit.some(x=>x.op==='bulkSuspend'))
+ // Aucun interne, même après toutes les écritures
+ const ser=JSON.stringify(sim2())
+ for(const leak of ['Romazava','"orders"','"contacts"','"members"','"documents"'])
+  assert.ok(!ser.includes(leak),'fuite interne après améliorations : '+leak)
+ // Garde-fous interface
+ const consoleSrc=readFileSync(new URL('./app/Console.jsx',import.meta.url),'utf8')
+ for(const marker of ['Prévision des renouvellements','Boutiques à risque de non-renouvellement',
+  'Relancer tous les impayés','Exporter les factures CSV','Exporter en PDF','Modèles de réponses',
+  'Historique par boutique','Aperçu avant envoi','Ciblage par type de boutique','Prix des emplacements',
+  'Rapport par boutique','Motif du refus','Sessions actives','Alertes de connexion','Raccourcis',
+  'Actions en lot','tb.sa.filter.','Mode sombre / clair','Exporter le journal CSV'])
+  assert.ok(consoleSrc.includes(marker),'interface améliorations : '+marker)
 }
 
 console.log('OK • Superadmin A-Z : vue sans interne, tableau de bord, file À traiter, création guidée, demandes, cycle de vie, forfaits/factures/paiements, publicités, promotions, notifications, tickets, personnel, journal, sauvegardes, recherche, persistance et migration')

@@ -1,6 +1,6 @@
 'use client'
 import React,{useState,useEffect,useRef} from 'react'
-import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES,shopTypeLabel,shopStatus} from './superadmin-studio.js'
+import {dashboard,todoQueue,searchPlatform,auditLabel,SHOP_TYPES,shopTypeLabel,shopStatus,renewalForecast,atRiskShops,reminderText,adReport,adDuration,ticketDelay,ticketHistoryByShop,billsCsvRows,paymentsCsvRows,auditCsvRows,REFUSAL_REASONS} from './superadmin-studio.js'
 import {Store,LayoutDashboard,ClipboardList,UserRoundCheck,Layers,CalendarDays,Wallet,ReceiptText,Megaphone,Tags,Bell,MessagesSquare,ChartColumn,Users,ShieldCheck,History,DatabaseBackup,Settings,UserRound,Plus,Clock3,Search,Check,Download,Building2,TriangleAlert} from 'lucide-react'
 export const labels=['Tableau de bord','Boutiques','Demandes','Administrateurs','Offres et forfaits','Abonnements','Paiements','Facturation','Publicités','Promotions','Notifications','Assistance','Statistiques','Personnel','Sécurité','Journal des activités','Sauvegardes','Paramètres','Mon profil']
 const translations={
@@ -43,6 +43,22 @@ function pdf(b,p){
  const pos=doc.length;doc+='xref\n0 6\n0000000000 65535 f \n'+offsets.map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+pos+'\n%%EOF'
  download((p?'Recu-':'Facture-')+b.no+'.pdf',new Blob([Uint8Array.from(doc,c=>c.charCodeAt(0))],{type:'application/pdf'}))
 }
+function pdfLines(title,lines){
+ const clean=x=>String(x).replace(/[’‘]/g,"'").replace(/[\u202f\u00a0]/g,' ').replace(/[^\x20-\x7e\xa0-\xff]/g,' ').replace(/[\\()]/g,'\\$&')
+ let stream='',y=760
+ const line=(txt,size=11)=>{stream+='0.08 0.17 0.29 rg BT /F1 '+size+' Tf 48 '+y+' Td ('+clean(txt).slice(0,110)+') Tj ET\n';y-=size+7}
+ line(title,17);line('TECHBOUTIQUE · Superadmin · '+new Date().toLocaleDateString('fr-FR'),11);y-=8
+ for(const l of lines.slice(0,38)){if(y<60)break;line(l,10)}
+ if(lines.length>38)line('… et '+(lines.length-38)+' '+(lines.length-38>1?'lignes':'ligne')+' dans l’export CSV.',10)
+ let doc='%PDF-1.4\n',offsets=[]
+ const obj=body=>{offsets.push(doc.length);doc+=offsets.length+' 0 obj\n'+body+'\nendobj\n'}
+ obj('<< /Type /Catalog /Pages 2 0 R >>');obj('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')
+ obj('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>')
+ obj('<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream')
+ obj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+ const pos=doc.length;doc+='xref\n0 6\n0000000000 65535 f \n'+offsets.map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+pos+'\n%%EOF'
+ download(title.replaceAll(' ','-')+'.pdf',new Blob([doc],{type:'application/pdf'}))
+}
 const auditNames=new Proxy({},{get:(_,op)=>auditLabel(op)})
 const count=(n,singular,plural)=>n+' '+(n>1?plural:singular)
 function badge(t,ok=true){return <span className={'chip '+(ok?'':'amber')}>{t}</span>}
@@ -62,12 +78,15 @@ export function Console({db:raw,active,api}){
   directory:arr(raw?.directory),requests:arr(raw?.requests),offers:arr(raw?.offers),
   bills:arr(raw?.bills),payments:arr(raw?.payments),tickets:arr(raw?.tickets),ads:arr(raw?.ads),
   promos:arr(raw?.promos),notes:arr(raw?.notes),history:arr(raw?.history),audit:arr(raw?.audit),
-  copies:arr(raw?.copies),releases:arr(raw?.releases),team:arr(raw?.team),plans:arr(raw?.plans),
+  copies:arr(raw?.copies),releases:arr(raw?.releases),team:arr(raw?.team),plans:arr(raw?.plans),reminders:arr(raw?.reminders),templates:arr(raw?.templates),
   agents:arr(raw?.agents)}
  const {form,list,nav,search,match}=api
  const tr=t=>translate(d,t),f=(k,t,...rest)=>api.fld(k,tr(t),...rest),box=(t,...args)=>api.section(tr(t),...args),row=(t,...args)=>api.row(tr(t),...args),btn=(t,...args)=>api.btn(tr(t),...args),link=(t,...args)=>api.link(tr(t),...args),metrics=a=>api.metrics(a.map(([icon,label,...etc])=>[icon,tr(label),...etc]))
- const i=labels.indexOf(active),c=d.config,t=d.today,zone=c.zone,can=n=>d.perms.includes(n),stores=d.directory,shops=stores.map(x=>[x.id,x.name]),name=id=>stores.find(x=>x.id===id)?.name||'Plateforme',plansNow=d.plans||[],sec={devices:arr(d.security?.devices),events:arr(d.security?.events),mfa:d.security?.mfa,setupKey:d.security?.setupKey,recovery:d.security?.recovery}
+ const i=labels.indexOf(active),c=d.config,t=d.today,zone=c.zone,can=n=>d.perms.includes(n),stores=d.directory,shops=stores.map(x=>[x.id,x.name]),name=id=>stores.find(x=>x.id===id)?.name||'Plateforme',plansNow=d.plans||[],sec={devices:arr(d.security?.devices),events:arr(d.security?.events),mfa:d.security?.mfa,setupKey:d.security?.setupKey,recovery:d.security?.recovery,sessions:arr(d.security?.sessions),alerts:arr(d.security?.alerts),alertOnLogin:d.security?.alertOnLogin!==false}
  const [month,M]=useState(t.slice(0,7)),[filter,F]=useState('')
+ const [selected,SEL]=useState([])
+ useEffect(()=>{try{F(localStorage.getItem('tb.sa.filter.'+i)||'')}catch{}SEL([])},[i])
+ const saveFilter=v=>{F(v);try{localStorage.setItem('tb.sa.filter.'+i,v)}catch{}}
  const show=(title,body)=>form(title,'',body),act=(label,op,body,params={},style='ghost',submit='Enregistrer')=>btn(label,()=>form(label,op,body,params,undefined,submit),style)
  const create=(label,op,body)=>act(label,op,body,{},''),reason=area('reason','Motif','',true,600),target=x=>({sid:x.id}),key=x=>({id:x.id})
  const opt=(x={})=><>{f('plan','Forfait',[...new Set([x.plan,...plansNow].filter(Boolean))],x.plan)}{f('period','Fréquence',plans,x.period)}</>
@@ -98,21 +117,35 @@ export function Console({db:raw,active,api}){
   if(item.kind==='payment'){const x=d.payments.find(y=>y.id===item.id);if(!x)return null
    return <>{act('Valider','verify',<><p>{x.no} · {x.channel} · {x.ref} · {money(x.amount)}</p><label className="check"><input type="checkbox" required/>Montant et référence vérifiés sur le relevé</label></>,{id:x.id,yes:true},'','Confirmer le paiement')}{act('Rejeter','verify',reason,{id:x.id,yes:false})}</>}
   if(item.kind==='ad'){const x=d.ads.find(y=>y.id===item.id);if(!x)return null
-   return <>{act('Valider','moderate',f('rate','Tarif convenu en Ar','number',0),{id:x.id,yes:true})}{act('Refuser','moderate',reason,{id:x.id,yes:false})}</>}
+   return <>{act('Valider','moderate',f('rate','Tarif convenu en Ar','number',arr(c.adPlaces).find(p=>p.place===x.place)?.rate||0),{id:x.id,yes:true})}{act('Refuser','moderate',f('reason','Motif du refus',REFUSAL_REASONS),{id:x.id,yes:false})}</>}
   return link('Ouvrir',()=>{nav(item.nav);api.Q(item.title.split(' : ').at(-1))})
  }
  const stats=metrics([[Building2,'Boutiques',stores.length,count(stores.filter(x=>typeof x.joined==='string'&&x.joined.startsWith(month)).length,'ouverture','ouvertures')+' ce mois'],[Check,'En activité',stores.filter(x=>x.available).length,(()=>{const n=stores.filter(x=>status(x)==='Suspendue').length;return n+(n>1?' suspendues':' suspendue')})()],[Clock3,'Échéances',soon.length,(()=>{const n=stores.filter(x=>status(x)==='Expirée').length;return n+(n>1?' expirées':' expirée')})()],fin?[Wallet,'Revenus du mois',money(income(month)).replace(' Ar',' '+c.currency),money(income(month.slice(0,4))).replace(' Ar',' '+c.currency)+' sur l’année']:[Layers,'Forfaits',d.plans.length,'Offres actives']])
  const bill=x=>act('Émettre une facture','bill',<>{sid(x)}{opt(x)}{f('due','Échéance','date',add(t,7))}{f('promo','Promotion',[['','Aucune'],...d.promos.filter(p=>p.active&&p.start<=t&&p.end>=t).map(p=>[p.id,p.title+' · '+p.discount+' %'])],'',false)}<p>Le montant est calculé selon les tarifs enregistrés. La validation du paiement active le forfait et prolonge la durée.</p></>,{},'','Émettre')
  const payment=b=>act('Saisir un paiement','pay',transaction(f,b,c.channels),{},'','Soumettre au contrôle')
  const exportMoney=()=>btn('Exporter en CSV',()=>csv('Paiements',[['Date','Boutique','Facture','Moyen','Montant Ar','Référence','Statut','Vérification'],...d.payments.map(x=>[x.date,name(x.sid),x.no,x.channel,x.amount,x.ref,x.status,x.checked])]),'ghost')
+ const exportBills=btn('Exporter les factures CSV',()=>csv('Factures-plateforme',billsCsvRows(d)),'ghost')
+ const exportPaymentsPdf=btn('Exporter en PDF',()=>pdfLines('Paiements de la plateforme',paymentsCsvRows(d).slice(1).map(r=>r.join(' · '))),'ghost')
+ const exportBillsPdf=btn('Exporter en PDF',()=>pdfLines('Factures de la plateforme',billsCsvRows(d).slice(1).map(r=>r.join(' · '))),'ghost')
+ const forecast=renewalForecast(d),risk=atRiskShops(d)
+ const bulkBar=<div className="toolbar"><span>{count(selected.length,'boutique sélectionnée','boutiques sélectionnées')}</span>
+  {selected.length>0&&can(5)&&act('Prolonger en lot','bulkExtend',<><p>Prolonger {selected.map(id=>name(id)).join(', ')}.</p>{f('days','Nombre de jours','number',30)}{reason}</>,{ids:selected},'','Confirmer la prolongation')}
+  {selected.length>0&&can(1)&&act('Suspendre en lot','bulkSuspend',<><p className="warning">Suspendre {selected.map(id=>name(id)).join(', ')} ? Elles seront invisibles pour les clients. Leurs données internes ne sont ni lues ni modifiées.</p>{reason}</>,{ids:selected},'','Confirmer la suspension')}
+  {selected.length>0&&link('Tout désélectionner',()=>SEL([]))}</div>
+ const selectBox=x=><label className="check"><input type="checkbox" checked={selected.includes(x.id)} onChange={e=>SEL(e.target.checked?[...selected,x.id]:selected.filter(y=>y!==x.id))}/>Sélectionner</label>
  const dateRange=x=><>{f('title','Titre','text',x.title)}{f('start','Début','date',x.start||t)}{f('end','Fin incluse','date',x.end||add(t,7))}{yes('active','Activer la diffusion',x.active??true)}</>
  const when=x=>!x.active?'En pause':x.end<t?'Terminée':x.start>t?'Programmée':'En cours'
  const time=x=>date(x.start)+' – '+date(x.end)
- const choose=(arr)=><select aria-label="Filtrer" value={filter} onChange={e=>F(e.target.value)}><option value="">Tous les statuts</option>{arr.map(v=><option key={v}>{v}</option>)}</select>
+ const choose=(arr)=><select aria-label="Filtrer" value={filter} onChange={e=>saveFilter(e.target.value)}><option value="">Tous les statuts</option>{arr.map(v=><option key={v}>{v}</option>)}</select>
  const banner=<p className="warning">{d.demo?'Simulation Superadmin : données fictives locales à ce navigateur, aucun paiement réel, aucun interne de boutique.':'Espace réel de la plateforme : métadonnées des boutiques seulement, jamais leur gestion interne.'}</p>
  const globalSearch=box('Recherche globale',<GlobalSearch db={d} go={(navLabel,q)=>{nav(navLabel);api.Q(q)}}/>)
  if(i===0||i===12)return <>{banner}{c.maintenance&&<p className="warning">Maintenance active. Les clients et boutiques ne peuvent pas utiliser le site. {can(17)&&link('Paramètres',()=>nav(labels[17]))}</p>}{stats}
- {i===0&&<>{globalSearch}<div className="tiles">
+ {i===0&&<>{globalSearch}{box('Raccourcis',<div className="toolbar">
+ {link('À traiter',()=>nav(labels[0]))}{can(7)&&link('Relances impayés',()=>nav(labels[7]))}
+ {can(8)&&link('Publicités',()=>nav(labels[8]))}{can(11)&&link('Assistance',()=>nav(labels[11]))}
+ {can(14)&&link('Sécurité',()=>nav(labels[14]))}{can(15)&&link('Journal',()=>nav(labels[15]))}
+ <button type="button" className="link" onClick={()=>{document.body.classList.toggle('night');try{localStorage.setItem('tb.night',document.body.classList.contains('night')?'1':'0')}catch{}}}>Mode sombre / clair</button>
+ </div>)}<div className="tiles">
   <article><h3>Boutiques</h3><b>{dash.active}{' '}{dash.active>1?'actives':'active'}</b><small>{dash.requests}{' '}{dash.requests>1?'demandes':'demande'} en attente · {dash.suspended}{' '}{dash.suspended>1?'suspendues':'suspendue'} · {dash.grace} en délai de grâce</small><div className="toolbar">{link('Voir les boutiques',()=>nav(labels[1]))}{link('Voir les demandes',()=>nav(labels[2]))}</div></article>
   <article><h3>Renouvellements sous 7 jours</h3><b>{dash.renewals7Count}</b><small>{dash.renewals7.slice(0,10).map(x=>x.name+' · '+date(x.expiry)).join(' ; ')||'Aucune échéance proche'}</small><div className="toolbar">{link('Voir les abonnements',()=>nav(labels[5]))}</div></article>
   <article><h3>Paiements à vérifier</h3><b>{dash.paymentsWaiting}</b><small>{count(dash.billsOverdue,'facture échue','factures échues')+' · '+money(dash.billsOverdueAmount)}</small><div className="toolbar">{link('Vérifier les paiements',()=>nav(labels[6]))}</div></article>
@@ -126,38 +159,95 @@ export function Console({db:raw,active,api}){
  {i===0&&box('Répertoire des boutiques',<>{list(stores.slice(-5).reverse(),x=>row(x.name,[x.town,shopTypeLabel(x.shopType),x.plan,x.period].join(' · '),badge(statusLabel(x),x.available),can(1)&&link('Fiche',()=>{nav(labels[1]);api.Q(x.name)})))}{stores.length>5&&<p><small>{count(5,'fiche affichée','fiches affichées')+' sur '+count(stores.length,'boutique','boutiques')+'.'}</small></p>}</>,link('Voir toutes les boutiques',()=>nav(labels[1])))}
  {i===12&&<div className="columns">{box('Répartition par forfait',list([...new Set(stores.map(x=>x.plan))],p=>row(p,'',stores.filter(x=>x.plan===p).length)),btn('Exporter',()=>csv('Boutiques',[['Boutique','Ville','Type','Formule','État','Fin'],...stores.map(x=>[x.name,x.town,shopTypeLabel(x.shopType),x.plan,status(x),x.expiry])]),'ghost'))}{fin&&box('Encaissements de '+month.slice(0,4),Array.from({length:12},(_,i)=>{let k=month.slice(0,5)+String(i+1).padStart(2,'0');return <div key={k}>{row(k,'',money(income(k)))}</div>}),exportMoney())}</div>}
  {box('Échéances à surveiller',list(soon.slice(0,50),x=>row(x.name,date(x.expiry),badge(status(x),x.available),sub(x)),'Aucun abonnement expiré ou à échéance dans les '+c.remind+' prochains jours.'))}</>
- if([1,3,5].includes(i))return table(i===1?'Répertoire des boutiques':i===3?'Comptes administrateurs':'Contrats et renouvellements',stores.filter(x=>!filter||status(x)===filter),x=>card(x.name,[x.town,shopTypeLabel(x.shopType),x.plan,x.period,date(x.expiry),x.lastActivity?'dernière activité '+date(x.lastActivity):'',((x.storageUsed||0)/1e6).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' Mo de fichiers'].filter(Boolean).join(' · '),badge(statusLabel(x),x.available),<>
- {i!==5&&assign(x)}{i!==3&&sub(x)}
+ if([1,3,5].includes(i))return <>{i===5&&<>{box('Prévision des renouvellements',<>{list(forecast,x=>row(x.label,count(x.count,'boutique','boutiques')+(x.shops.length?' · '+x.shops.slice(0,6).join(', '):''),money(x.amount)),'Aucune échéance prévue.')}
+ <small>Estimation selon les tarifs des forfaits, hors promotions. Simulation : aucun paiement réel.</small></>)}
+ {box('Boutiques à risque de non-renouvellement',list(risk.slice(0,50),x=>row(x.name,x.reasons.join(' · ')+' · échéance '+date(x.expiry),badge(x.status,x.score<35),link('Ouvrir',()=>{nav(labels[5]);api.Q(x.name)})),'Aucune boutique à risque détectée.'))}</>}
+ {(i===1||i===5)&&box('Actions en lot',<>{bulkBar}<small>Cochez des boutiques dans la liste, puis prolongez ou suspendez en une fois, avec motif et confirmation.</small></>)}
+ {table(i===1?'Répertoire des boutiques':i===3?'Comptes administrateurs':'Contrats et renouvellements',stores.filter(x=>!filter||status(x)===filter),x=>card(x.name,[x.town,shopTypeLabel(x.shopType),x.plan,x.period,date(x.expiry),x.lastActivity?'dernière activité '+date(x.lastActivity):'',((x.storageUsed||0)/1e6).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' Mo de fichiers'].filter(Boolean).join(' · '),badge(statusLabel(x),x.available),<>
+ {(i===1||i===5)&&selectBox(x)}{i!==5&&assign(x)}{i!==3&&sub(x)}
  {i===1&&<>{act('Modifier la fiche','editStore',<>{f('name','Nom','text',x.name)}{f('town','Ville','text',x.town)}{f('address','Adresse','text',x.address,false)}{f('phone','Téléphone','tel',x.phone,false)}</>,target(x))}
  {(x.archived?['Désarchiver']:x.active?['Suspendre','Archiver']:['Activer','Archiver']).map(a=><React.Fragment key={a}>{act(a,'lifecycle',<><p>{x.name} · {a}. {a==='Désarchiver'?'Une réactivation sera ensuite nécessaire.':''}</p>{a==='Suspendre'&&<p className="warning">La boutique sera invisible pour les clients jusqu’à sa réactivation. Ses données internes ne sont ni lues ni modifiées.</p>}{a==='Archiver'&&<p className="warning">Archivage : la boutique ferme pour les clients. Vous pourrez la désarchiver, puis la réactiver.</p>}{reason}</>,{...target(x),action:a},'link','Confirmer')}</React.Fragment>)}</>}
  {i===5&&<>{!x.archived&&act('Prolonger','extend',<>{f('days','Nombre de jours','number',7)}{reason}</>,target(x))}{can(7)&&!x.archived&&bill({...x,sid:x.id})}{link('Historique',()=>show(x.name,list(d.history.filter(h=>h.sid===x.id).slice(0,100),h=>row(h.action,date(h.date)+' · '+h.by+' · '+h.reason,h.plan,date(h.expiry)),'Aucun changement enregistré depuis la version 4.')))}</>}
- </>,i!==5?<><b>{x.demoInvite?'Admin désigné, invitation en attente':x.assigned?'Admin confirmé':x.adminEmail?'En attente d’acceptation':'Admin à désigner'}</b>{statusNote(x)&&<small>{statusNote(x)}</small>}<small>{[x.adminEmail,x.phone,x.address].filter(Boolean).join(' · ')}</small>{x.demoInvite&&<small>{'Invitation de simulation pour '+x.demoInvite.email+' : code '+x.demoInvite.code+', expire le '+date(x.demoInvite.expires)+'. Aucun e-mail envoyé.'}</small>}</>:<small>{'Grâce de '+count(x.grace,'jour','jours')}</small>),i===1&&addShop,'Aucune boutique trouvée',choose(['Active','Essai','Suspendue','Archivée','Expirée','Délai de grâce']))
+ </>,i!==5?<><b>{x.demoInvite?'Admin désigné, invitation en attente':x.assigned?'Admin confirmé':x.adminEmail?'En attente d’acceptation':'Admin à désigner'}</b>{statusNote(x)&&<small>{statusNote(x)}</small>}<small>{[x.adminEmail,x.phone,x.address].filter(Boolean).join(' · ')}</small>{x.demoInvite&&<small>{'Invitation de simulation pour '+x.demoInvite.email+' : code '+x.demoInvite.code+', expire le '+date(x.demoInvite.expires)+'. Aucun e-mail envoyé.'}</small>}</>:<small>{'Grâce de '+count(x.grace,'jour','jours')}</small>),i===1&&addShop,'Aucune boutique trouvée',choose(['Active','Essai','Suspendue','Archivée','Expirée','Délai de grâce']))}</>
  if(i===2)return table('Demandes d’ouverture',d.requests.slice().reverse().filter(x=>!filter||filter===x.status),x=>card(x.name,x.email+' · '+x.town+' · '+x.plan+' · '+x.period+' · '+date(x.date),badge(x.status,x.status==='Acceptée'),x.status==='En attente'&&<>{act('Accepter','review',<p>Créer {x.name} et attribuer la gestion à {x.email} ? Sans essai, la boutique restera suspendue jusqu’à son activation.</p>,{...key(x),yes:true},'','Créer')}{act('Demander un complément','clarify',reason,key(x))}{act('Refuser','review',reason,{...key(x),yes:false})}</>,<><p>{x.detail}</p><Media src={x.proof}/><small>{x.reason}</small></>),null,'Aucune demande',choose(['En attente','À compléter','Acceptée','Refusée']))
  if(i===4){
  const edit=x=>act(x.id?'Configurer':'Créer un forfait','offer',<>{x.id?<h3>{x.name}</h3>:f('name','Nom')}{f('monthly','Tarif mensuel en Ar','number',x.monthly)}{f('yearly','Tarif annuel en Ar','number',x.yearly)}{f('trial','Essai en jours','number',x.trial||0)}<small>Indiquez 0 pour un plafond illimité.</small>{f('storageMB','Stockage numérique en Mo','number',x.storageMB||({Starter:2000,Business:10000,Premium:50000}[x.name]||500))}{f('staff','Personnel','number',x.staff||0)}{f('products','Produits','number',x.products||0)}{multi('features','Options',['Revendeurs','Internet','Rapports','Dépôts','Importations'],x.features)}{yes('active','Ouvert aux nouvelles souscriptions',x.active??true)}</>,key(x),x.id?'ghost':'')
  return <>{box('Catalogue des offres',<p>Les plafonds s’appliquent aux nouveaux ajouts. Les tarifs restent à définir avant votre première facture.</p>,edit({}))}<div className="tiles">{list(d.offers,x=><article>{badge(x.active?'Disponible':'Retiré',x.active)}<h3>{x.name}</h3>{row('Mensuel','',money(x.monthly))}{row('Annuel','',money(x.yearly))}<p>{x.staff||'Illimité'} · Personnel<br/>{x.products||'Illimité'} · Produits<br/>{x.trial} jours d’essai</p><small>{arr(x.features).join(' · ')}</small><div className="toolbar">{edit(x)}</div></article>)}</div></>}
- if(i===6)return <>{box('Encaissements de la plateforme',<><p>{money(sum(paid))} validés · {wait} à vérifier</p><small>Contrôlez la référence sur le relevé de l’opérateur avant de valider. Cette saisie ne déclenche aucun transfert.</small><div className="toolbar">{unpaid.length>0&&payment(unpaid)}{exportMoney()}</div></>,act('Moyens de paiement','channels',<>{multi('channels','Modes acceptés',['MVola','Orange Money','Airtel Money','Virement','Espèces'],arr(c.channels))}{area('instructions','Coordonnées de règlement à afficher aux boutiques',c.instructions,false,900)}</>))}
+ if(i===6)return <>{box('Encaissements de la plateforme',<><p>{money(sum(paid))} validés · {wait} à vérifier</p><small>Contrôlez la référence sur le relevé de l’opérateur avant de valider. Cette saisie ne déclenche aucun transfert.</small><div className="toolbar">{unpaid.length>0&&payment(unpaid)}{exportMoney()}{exportPaymentsPdf}{exportBills}</div></>,act('Moyens de paiement','channels',<>{multi('channels','Modes acceptés',['MVola','Orange Money','Airtel Money','Virement','Espèces'],arr(c.channels))}{area('instructions','Coordonnées de règlement à afficher aux boutiques',c.instructions,false,900)}</>))}
  {table('Suivi des paiements',d.payments.filter(x=>!filter||x.status===filter),x=>card(x.no+' · '+name(x.sid),[x.ref,x.channel,date(x.date),x.by,x.agent,x.reason].filter(Boolean).join(' · '),badge(x.status,x.status==='Validé'),x.status==='En attente'?<>{act('Valider','verify',<><p>{x.no} · {x.channel} · {x.ref} · {money(x.amount)}</p><p>Je confirme la réception sur le relevé. Cette action activera la boutique et renouvellera son abonnement.</p><label className="check"><input type="checkbox" required/>Montant et référence vérifiés</label></>,{...key(x),yes:true},'','Confirmer le paiement')}{act('Rejeter','verify',reason,{...key(x),yes:false})}</>:x.status==='Validé'&&link('Reçu PDF',()=>pdf(d.bills.find(b=>b.id===x.bill),x)),<b>{money(x.amount)}</b>),null,'Aucun paiement',choose(['En attente','Validé','Rejeté']))}</>
- if(i===7)return <>{box('Solde à recouvrer',<h2>{money(sum(unpaid))} · {count(unpaid.length,'facture en attente','factures en attente')}</h2>,bill())}
- {table('Factures',d.bills.filter(x=>!filter||filter===x.status),x=>card(x.no+' · '+x.shop,x.plan+' · '+x.period+' · Échéance '+date(x.due)+' · '+money(x.amount),badge(x.status==='À payer'&&x.due<t?'En retard':x.status,x.status==='Payée'),<>{btn(<><Download size={16}/> Facture PDF</>,()=>pdf(x),'ghost')}{x.paid&&link('Reçu PDF',()=>pdf(x,d.payments.find(y=>y.bill===x.id&&y.status==='Validé')))}{x.status==='À payer'&&!d.payments.some(p=>p.bill===x.id&&p.status==='En attente')&&<>{can(6)&&payment([x])}{act('Annuler la facture','voidBill',reason,key(x))}</>}</>),btn('Exporter',()=>csv('Factures',[['Numéro','Boutique','Date','Échéance','Total Ar','Statut'],...d.bills.map(x=>[x.no,x.shop,x.date,x.due,x.amount,x.status])]),'ghost'),'Aucune facture',choose(['À payer','Payée','Annulée']))}</>
+ if(i===7)return <>{box('Solde à recouvrer',<><h2>{money(sum(unpaid))} · {count(unpaid.length,'facture en attente','factures en attente')}</h2>
+ <div className="toolbar">{exportBills}{exportBillsPdf}{exportMoney()}
+ {unpaid.length>0&&act('Relancer tous les impayés','bulkRemind',<><p>Préparer {count(unpaid.length,'relance','relances')} pour : {unpaid.map(x=>x.no+' · '+x.shop).join(', ')}.</p><p className="warning">Simulation : aucun e-mail ni message réel ne sera envoyé. Les textes seront journalisés et prêts à copier.</p></>,{ids:unpaid.map(x=>x.id)},'','Préparer les relances')}</div></>,bill())}
+ {box('Relances préparées',list(d.reminders.slice(0,50),x=>row(x.no+' · '+x.shop,x.text,stamp(x.at,zone)),'Aucune relance préparée pour le moment.'))}
+ {table('Factures',d.bills.filter(x=>!filter||filter===x.status),x=>card(x.no+' · '+x.shop,x.plan+' · '+x.period+' · Échéance '+date(x.due)+' · '+money(x.amount),badge(x.status==='À payer'&&x.due<t?'En retard':x.status,x.status==='Payée'),<>{btn(<><Download size={16}/> Facture PDF</>,()=>pdf(x),'ghost')}{x.paid&&link('Reçu PDF',()=>pdf(x,d.payments.find(y=>y.bill===x.id&&y.status==='Validé')))}{x.status==='À payer'&&<>{act('Relancer','remind',<><p>Texte prêt à envoyer, à copier ou à relire. Simulation : aucun envoi réel.</p>{area('text','Texte de relance',reminderText(x),false,900)}</>,key(x),'ghost','Préparer la relance')}{!d.payments.some(p=>p.bill===x.id&&p.status==='En attente')&&<>{can(6)&&payment([x])}{act('Annuler la facture','voidBill',reason,key(x))}</>}</>}</>),btn('Exporter',()=>csv('Factures',[['Numéro','Boutique','Date','Échéance','Total Ar','Statut'],...d.bills.map(x=>[x.no,x.shop,x.date,x.due,x.amount,x.status])]),'ghost'),'Aucune facture',choose(['À payer','Payée','Annulée']))}</>
  if(i===8){
  let edit=x=>act(x.id?'Modifier':'Créer une campagne','campaign',<>{sid(x)}{adFields(f,x,t)}</>,key(x),x.id?'ghost':'')
- return table('Campagnes et sponsoring',d.ads,x=>card(x.title,[name(x.sid),x.place,time(x),money(x.rate),x.reason].filter(Boolean).join(' · '),badge(x.status==='Validée'?when(x):x.status,x.status==='Validée'&&when(x)==='En cours'),x.status==='Validée'?edit(x):<>{act('Valider','moderate',f('rate','Tarif convenu en Ar','number',0),{...key(x),yes:true})}{act('Refuser','moderate',reason,{...key(x),yes:false})}</>,<><Media src={x.media}/><small>{x.views||0} affichages · {x.clicks||0} clics</small></>),edit({}),'Aucune campagne. Les demandes des boutiques apparaîtront également ici.')}
+ const pricing=arr(c.adPlaces)
+ return <>{box('Prix des emplacements',<>{list(pricing,p=>row(p.place,count(p.days,'jour','jours'),money(p.rate),
+   act('Modifier le prix','adPricing',<><h3>{p.place}</h3>{f('rate','Prix en Ar','number',p.rate)}{f('days','Durée en jours','number',p.days)}</>,{place:p.place})),'Aucun emplacement tarifé.')}
+  <small>Tarifs de démonstration en simulation. Le tarif convenu reste modifiable à la validation.</small></>)}
+ {box('Rapport par boutique',list(adReport(d),x=>row(x.shop,count(x.ads,'publicité','publicités')+' · '+x.views+' affichages · '+x.clicks+' clics · taux de clic '+String(x.ctr).replace('.',',')+' %'+(x.refused?' · '+count(x.refused,'refus','refus'):''),money(x.rate)),'Aucune publicité pour le moment.'))}
+ {table('Campagnes et sponsoring',d.ads,x=>card(x.title,[name(x.sid),x.place,time(x),count(adDuration(x),'jour','jours'),money(x.rate),x.reason].filter(Boolean).join(' · '),badge(x.status==='Validée'?when(x):x.status,x.status==='Validée'&&when(x)==='En cours'),
+  x.status==='Validée'?<>{edit(x)}{act('Renouveler','renewAd',<><p>Prolonger « {x.title} » après le {date(x.end)}.</p>{f('days','Durée en jours','number',pricing.find(p=>p.place===x.place)?.days||14)}{f('rate','Tarif en Ar','number',x.rate||pricing.find(p=>p.place===x.place)?.rate||0)}{area('reason','Note','',false,600)}</>,key(x),'','Confirmer le renouvellement')}</>
+  :x.status==='Refusée'?<>{act('Revalider','moderate',f('rate','Tarif convenu en Ar','number',pricing.find(p=>p.place===x.place)?.rate||0),{...key(x),yes:true})}</>
+  :<>{act('Valider','moderate',f('rate','Tarif convenu en Ar','number',pricing.find(p=>p.place===x.place)?.rate||0),{...key(x),yes:true})}{act('Refuser','moderate',f('reason','Motif du refus',REFUSAL_REASONS),{...key(x),yes:false})}</>,
+  <><Media src={x.media}/><small>{x.views||0} affichages · {x.clicks||0} clics{x.views?' · taux de clic '+String(Math.round(x.clicks/x.views*1000)/10).replace('.',',')+' %':''}</small>
+  {arr(x.history).length>0&&<small>{'Historique : '+arr(x.history).map(h=>h.action+' le '+stamp(h.at,zone)+(h.reason?' — '+h.reason:'')).join(' ; ')}</small>}</>),
+  edit({}),'Aucune campagne. Les demandes des boutiques apparaîtront également ici.',choose(['En attente','Validée','Refusée']))}</>}
  if(i===9||i===10){
- const promo=i===9,edit=x=>act(x.id?'Modifier':promo?'Créer une promotion':'Nouvelle annonce',promo?'promo':'note',<>{dateRange(x)}{promo?<>{f('plan','Forfait',[['','Tous les forfaits'],...plansNow],x.plan,false)}{f('discount','Réduction en % (1 à 99)','number',x.discount)}</>:<>{f('kind','Nature',['Information','Maintenance','Nouvelle fonctionnalité','Rappel'],x.kind)}{area('text','Message',x.text)}{multi('targets','Boutiques ciblées · vide pour tous les utilisateurs',shops,x.targets)}</>}</>,key(x),x.id?'ghost':'')
+ const promo=i===9,edit=x=>act(x.id?'Modifier':promo?'Créer une promotion':'Nouvelle annonce',promo?'promo':'note',promo?<>{dateRange(x)}{f('plan','Forfait',[['','Tous les forfaits'],...plansNow],x.plan,false)}{f('discount','Réduction en % (1 à 99)','number',x.discount)}</>:<NoteFields f={f} area={area} multi={multi} shops={shops} stores={stores} x={x} t={t} add={add}/>,key(x),x.id?'ghost':'',promo?'Enregistrer':'Publier l’annonce')
  return <>{!promo&&box('Rappels automatiques',<p>Affichage dans l’application {'à partir de '+count(c.remind,'jour','jours')+' avant l’échéance'}. Les dates utilisent le fuseau {zone}.</p>)}
- {table(promo?'Remises sur abonnement':'Annonces dans l’application',promo?d.promos:d.notes,x=>card(x.title,time(x)+' · '+(promo?(x.plan||'Tous les forfaits')+' · −'+x.discount+' %':x.kind+' · '+(arr(x.targets).map(name).join(', ')||'Tous')),badge(when(x),when(x)==='En cours'),edit(x),<p>{x.text}</p>),edit({}))}</>}
- if(i===11)return table('Messages des boutiques et signalements',d.tickets.filter(x=>!filter||filter===x.status),x=>card(x.title,[name(x.sid),x.kind,x.priority,x.agent||'Non attribué'].join(' · '),badge(x.status,x.status==='Résolu'),act('Traiter','reply',<>{timeline(x,zone)}{area('text','Réponse','',false)}{f('priority','Priorité',priorities,x.priority)}{f('status','État',['Ouvert','En cours','Résolu','Fermé'],x.status)}{f('agent','Attribution',[['','Équipe assistance'],...d.agents],x.agent,false)}</>,key(x))),null,'Aucun ticket',choose(['Ouvert','En cours','Résolu','Fermé']))
+ {table(promo?'Remises sur abonnement':'Annonces dans l’application',promo?d.promos:d.notes,x=>card(x.title,time(x)+' · '+(promo?(x.plan||'Tous les forfaits')+' · −'+x.discount+' %':x.kind+' · '+(x.targetType&&x.targetType!=='toutes'?'Type : '+shopTypeLabel(x.targetType)+' · ':'')+(arr(x.targets).map(name).join(', ')||'Tous')),badge(when(x),when(x)==='En cours'),edit(x),<p>{x.text}</p>),edit({}))}</>}
+ if(i===11){
+ const replyForm=(x,preset='')=><>{timeline(x,zone)}{area('text','Réponse',preset,false)}{f('priority','Priorité',priorities,x.priority)}{f('status','État',['Ouvert','En cours','Résolu','Fermé'],x.status)}{f('agent','Attribution',[['','Équipe assistance'],...d.agents],x.agent,false)}</>
+ const delayLabel=x=>{const dl=ticketDelay(x);return dl.firstResponseHours!=null?'première réponse en '+String(dl.firstResponseHours).replace('.',',')+' h':'en attente depuis '+String(dl.waitingHours).replace('.',',')+' h'}
+ return <>{box('Modèles de réponses',<>{list(d.templates,x=>row(x.title,x.text,'',
+   <>{act('Modifier','template',<>{f('title','Titre','text',x.title)}{area('text','Texte du modèle',x.text)}</>,key(x))}
+   {act('Supprimer','template',<p>Supprimer le modèle « {x.title} » ?</p>,{...key(x),remove:true},'link','Supprimer')}</>),
+   'Aucun modèle pour le moment.')}
+  <small>Utilisez un modèle depuis le bouton « Répondre avec un modèle » de chaque ticket, puis relisez avant envoi. Simulation : aucun message réel.</small></>,
+  create('Nouveau modèle','template',<>{f('title','Titre')}{area('text','Texte du modèle')}</>))}
+ {box('Historique par boutique',list(ticketHistoryByShop(d),x=>row(x.shop,count(x.total,'ticket','tickets')+' au total · '+count(x.open,'ouvert','ouverts')+(x.urgent?' · '+count(x.urgent,'urgent','urgents'):''),'',
+   link('Voir',()=>api.Q(x.shop))),'Aucun ticket pour le moment.'))}
+ {table('Messages des boutiques et signalements',d.tickets.filter(x=>!filter||filter===x.status),
+  x=>card(x.title,[name(x.sid),x.kind,x.priority,x.agent||'Non attribué',delayLabel(x)].join(' · '),badge(x.status,x.status==='Résolu'),
+   <>{act('Traiter','reply',replyForm(x),key(x))}
+   {d.templates.map(m=><React.Fragment key={m.id}>{act('Modèle : '+m.title,'reply',replyForm(x,m.text),key(x),'link','Envoyer la réponse')}</React.Fragment>)}</>),
+  null,'Aucun ticket',choose(['Ouvert','En cours','Résolu','Fermé']))}</>}
  if(i===13){
  const jobs={'Responsable abonnements':[4,5,6,7],'Agent de validation':[1,2,3],'Comptable':[6,7,12],'Responsable publicitaire':[8,9,10],'Agent d’assistance':[11],'Administrateur technique':[1,10,11,12]}
  const edit=x=>act(x.id?'Modifier les droits':'Ajouter un agent','staff',<><p>Accès par rubrique. Chaque droit autorise la consultation et les actions correspondantes. Paiements et factures partagent leurs données.</p>{x.id?<b>{x.email}</b>:f('email','E-mail du compte privé','email')}<RoleFields jobs={jobs} x={x}/>{yes('active','Compte autorisé',x.active??true)}<small>L’ajout au site privé reste distinct de ces droits.</small></>,key(x),x.id?'ghost':'')
  return table('Personnel de la plateforme',d.team,x=>card(x.email,x.job+' · '+arr(x.rights).map(v=>labels[v]).filter(Boolean).join(', '),badge(!x.active?'Suspendu':Date.parse(x.until)>Date.now()?'Bloqué jusqu’au '+stamp(x.until,zone):'Actif',x.active&&!(Date.parse(x.until)>Date.now())),<>{edit(x)}{act('Blocage temporaire','block',f('hours','Durée en heures · 0 pour débloquer','number',1),key(x))}</>),edit({}),'Vous êtes le seul administrateur de la plateforme.')}
  if(i===14)return <>{box('Double authentification',<><p>{sec.mfa?'Activée pour ce compte.':'Ajoutez une vérification par application d’authentification.'}</p>
- {sec.setupKey?<><p>Ajoutez une clé manuelle de type temporel à votre application. Gardez cette clé privée.</p><code>{sec.setupKey}</code><div className="toolbar">{act('Vérifier le code','enable2',f('code','Code à six chiffres'))}</div></>:sec.mfa?act('Désactiver','disable2',f('code','Nouveau code de l’application')):act('Configurer','start2','Préparez votre application d’authentification.',{},'','Obtenir la clé')}
+ {d.demo?<><ol><li>Installez une application d’authentification sur votre téléphone.</li>
+ <li>Ajoutez un compte TECHBOUTIQUE Superadmin dans l’application.</li>
+ <li>Saisissez le code à six chiffres affiché pour confirmer. Simulation : tout code à six chiffres est accepté, aucun secret réel n’est créé.</li></ol>
+ <div className="toolbar">{sec.mfa
+  ?act('Désactiver (simulation)','mfaSim',f('code','Code à six chiffres'),{yes:false},'','Désactiver')
+  :act('Activer (simulation)','mfaSim',f('code','Code à six chiffres'),{yes:true},'','Activer')}</div></>
+ :sec.setupKey?<><p>Ajoutez une clé manuelle de type temporel à votre application. Gardez cette clé privée.</p><code>{sec.setupKey}</code><div className="toolbar">{act('Vérifier le code','enable2',f('code','Code à six chiffres'))}</div></>:sec.mfa?act('Désactiver','disable2',f('code','Nouveau code de l’application')):act('Configurer','start2','Préparez votre application d’authentification.',{},'','Obtenir la clé')}
  {sec.recovery&&<div className="warning">Conservez ce code de secours hors du site. Il ne sera affiché qu’une fois et désactive la double authentification en cas de récupération.<p>{sec.recovery}</p></div>}</>)}
- {box('Mes appareils',<><small>La révocation bloque ce navigateur à la prochaine requête. La session ChatGPT est gérée séparément.</small>{list(sec.devices.slice(0,50),x=>row(x.current?'Cet appareil':x.revoked?'Révoqué':'Appareil reconnu',x.agent,stamp(x.last||Date.now(),zone),!x.current&&act(x.revoked?'Réautoriser':'Révoquer','device','Confirmer ce changement d’accès pour cet appareil ?',key(x))))}</>)}
- {box('Historique de connexion',list(sec.events.slice(0,100),x=>row(x.action,x.agent,stamp(x.at,zone))))}</>
- if(i===15)return table('Opérations de la plateforme',d.audit,x=>row(auditNames[x.op]||x.op,[x.email,auditTarget(x),x.reason].filter(Boolean).join(' · '),stamp(x.at,zone)),btn('Exporter en CSV',()=>csv('Journal',[['Date UTC','Compte','Opération','Cible','Motif'],...d.audit.map(x=>[x.at,x.email,auditNames[x.op]||x.op,auditTarget(x),x.reason])]),'ghost'),'Les nouvelles actions seront enregistrées ici.')
+ {box('Sessions actives',<>{list((sec.sessions.length?sec.sessions:sec.devices).slice(0,50),x=>row(
+   x.label||(x.current?'Cet appareil':x.revoked?'Révoqué':'Appareil reconnu'),
+   [x.agent,x.current?'session actuelle':'',x.revoked?'révoquée':'active'].filter(Boolean).join(' · '),
+   stamp(x.last||x.at||Date.now(),zone),
+   d.demo&&x.id&&!x.current?act(x.revoked?'Réautoriser':'Révoquer','revokeSession',
+     <p>{x.revoked?'Réautoriser':'Révoquer'} la session « {x.label} » ? {x.revoked?'':'Cet appareil devra se reconnecter.'} Simulation : aucun appareil réel n’est déconnecté.</p>,
+     {id:x.id,yes:!x.revoked},'link','Confirmer')
+   :!d.demo&&!x.current&&act(x.revoked?'Réautoriser':'Révoquer','device','Confirmer ce changement d’accès pour cet appareil ?',key(x))),
+   'Aucune session enregistrée.')}
+  <small>Révoquez toute session que vous ne reconnaissez pas.</small></>)}
+ {box('Alertes de connexion',<><p>{sec.alertOnLogin?'Vous êtes alerté à chaque nouvelle connexion.':'Alertes de connexion désactivées.'}</p>
+  <div className="toolbar">{act(sec.alertOnLogin?'Désactiver les alertes':'Activer les alertes','loginAlerts',
+   <p>{sec.alertOnLogin?'Désactiver':'Activer'} les alertes de connexion ? Simulation : aucun e-mail réel ne sera envoyé.</p>,
+   {active:!sec.alertOnLogin},'','Confirmer')}</div>
+  {list(sec.alerts.slice(0,50),x=>row(x.text,x.read?'Lue':'Nouvelle',stamp(x.at,zone)),'Aucune alerte de connexion.')}
+  {list(sec.events.slice(0,50),x=>row(x.action,x.agent,stamp(x.at,zone)))}</>)}
+ {box('Journal des activités',<p>Qui a fait quoi, quand, en français simple. Exportable depuis la rubrique Journal.</p>,
+  <div className="toolbar">{link('Ouvrir le journal',()=>nav(labels[15]))}
+  {btn('Exporter le journal CSV',()=>csv('Journal',auditCsvRows(d)),'ghost')}
+  {btn('Exporter le journal PDF',()=>pdfLines('Journal des activités',auditCsvRows(d).slice(1).map(r=>r.join(' · '))),'ghost')}</div>)}</>
+ if(i===15)return table('Opérations de la plateforme',d.audit,x=>row(auditNames[x.op]||x.op,[x.email,auditTarget(x),x.reason].filter(Boolean).join(' · '),stamp(x.at,zone)),<><div className="toolbar">{btn('Exporter en CSV',()=>csv('Journal',auditCsvRows({...d,audit:d.audit.map(x=>({...x,target:auditTarget(x)}))})),'ghost')}{btn('Exporter en PDF',()=>pdfLines('Journal des activités',d.audit.map(x=>[stamp(x.at,zone),auditNames[x.op]||x.op,x.email,auditTarget(x),x.reason].filter(Boolean).join(' · '))),'ghost')}</div></>,'Les nouvelles actions seront enregistrées ici.')
  if(i===16)return <>{box('Sauvegarde administrative',<p>Inclut les fiches des boutiques, leurs contrats, les offres, les paramètres et les publications. Les fichiers restent sur le serveur. Les droits, les identités, les paiements, les tickets, les journaux et les données internes ne sont pas restaurés.</p>,create('Créer une sauvegarde','backup',f('name','Nom','text','Sauvegarde du '+date(t))))}
  {box('Points de restauration',list(d.copies,x=>card(x.name,stamp(x.at,zone),badge('Point de restauration'),<>{d.demo&&x.snap?btn('Télécharger le JSON',()=>download('sauvegarde-simulation.json',new Blob([JSON.stringify(x.snap,null,2)],{type:'application/json'})),'ghost'):<a href={'/api/store?copy='+x.id} download>Télécharger le JSON</a>}{act('Restaurer','restore',<><p>{'Cette restauration de « '+x.name+' » remplacera'} les paramètres et les échéances des boutiques existantes à cette date. Les boutiques créées depuis seront conservées. Vérifiez les paiements postérieurs à cette sauvegarde.</p><label className="check"><input type="checkbox" required/>Je confirme cette restauration</label></>,key(x),'ghost','Restaurer')}</>),'Aucune sauvegarde enregistrée.'))}</>
  if(i===17)return <>{box('Identité et préférences',<><Media src={c.logo}/>{row(c.name,c.support,c.zone)}{row('Langue et devise par défaut','Les contrats sont facturés en ariary.',c.lang,c.currency)}{row('Rappels','Avant l’échéance',c.remind+' jours')}{row('Disponibilité',c.notice,badge(c.maintenance?'Maintenance':'Ouvert',!c.maintenance))}<details><summary>Conditions et confidentialité</summary><p>{c.terms}</p><p>{c.privacy}</p></details></>,act('Modifier','config',<>{f('name','Nom','text',c.name)}{fileInput('Logo','image/png,image/jpeg,image/webp',c.logo)}{f('lang','Langue par défaut',langs,c.lang)}{f('currency','Devise des abonnements',['Ar','MGA'],c.currency)}{f('zone','Fuseau horaire',['Indian/Antananarivo','UTC','Europe/Paris','Indian/Reunion','Asia/Shanghai'],zone)}{f('support','Contact assistance','text',c.support,false)}{f('remind','Jours avant rappel','number',c.remind)}{area('terms','Conditions générales',c.terms,false,5000)}{area('privacy','Confidentialité',c.privacy,false,5000)}{yes('maintenance','Couper l’accès des boutiques et clients pour maintenance',c.maintenance)}{area('notice','Message de maintenance',c.notice,false,500)}</>))}
@@ -210,6 +300,21 @@ export class ConsoleBoundary extends React.Component{
 
 // Création de boutique guidée, téléphone d'abord : type, boutique et
 // Admin, forfait, puis aperçu de l'invitation avant création.
+export function NoteFields({f,area,multi,shops,stores,x,t,add}){
+ const [type,setType]=useState(x.targetType||'toutes'),[title,setTitle]=useState(x.title||''),[text,setText]=useState(x.text||'')
+ const targets=type==='toutes'?stores:stores.filter(s=>(s.shopType||'autre')===type)
+ return <><label>Titre<input name="title" value={title} onChange={e=>setTitle(e.target.value)} required maxLength={180}/></label>
+  {f('start','Début','date',x.start||t)}{f('end','Fin incluse','date',x.end||add(t,7))}
+  <label className="check"><input type="checkbox" name="active" defaultChecked={x.active??true}/>Activer la diffusion</label>
+  {f('kind','Nature',['Information','Maintenance','Nouvelle fonctionnalité','Rappel'],x.kind)}
+  <label>Message<textarea name="text" value={text} onChange={e=>setText(e.target.value)} maxLength={1200} rows={4} required/></label>
+  <label>Ciblage par type de boutique<select name="targetType" value={type} onChange={e=>setType(e.target.value)}>
+   <option value="toutes">Toutes les boutiques</option>
+   {SHOP_TYPES.map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label>
+  <section className="box"><h3>Aperçu avant envoi</h3><b>{title||'Titre de l’annonce'}</b><p>{text||'Le message apparaîtra ici.'}</p>
+  <small>{targets.length} {targets.length>1?'boutiques concernées':'boutique concernée'}{type!=='toutes'?' · type '+shopTypeLabel(type):''} : {targets.slice(0,8).map(s=>s.name).join(', ')||'aucune pour le moment'}. Simulation : aucun envoi réel.</small></section>
+  {type==='toutes'&&multi('targets','Ou boutiques précises · vide pour toutes',shops,x.targets)}</>
+}
 export function GuidedCreate({plans,offers,demo,run}){
  const [step,setStep]=useState(1)
  const [v,setV]=useState({shopType:'numerique',name:'',town:'Fianarantsoa',email:'',plan:plans[1]||plans[0]||'Business',period:'Mensuel'})

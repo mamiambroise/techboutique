@@ -1321,7 +1321,7 @@ export function asSuperadmin(){
   // La vue plateforme ne projette que des métadonnées plafonnées.
   const d=data(!a)
   if(a){
-   const u={...superadminUser}
+   const u={...superadminUser,demoSim:true}
    // Sauvegarde/restauration de démonstration : comme la route
    // réelle, le contenu est fourni au moteur par l'appelant.
    // Ici il reste local au navigateur, sans aucun fichier interne.
