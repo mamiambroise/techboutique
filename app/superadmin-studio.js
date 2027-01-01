@@ -197,7 +197,8 @@ export function dashboard(v){
   requestsIncomplete:pick('requests',objs(v.requests),tot?.requestsIncomplete,reqs.filter(x=>x.status==='À compléter').length),
   renewals7:soon,renewals7Count:soon.length,
   paymentsWaiting:pick('payments',pays,tot?.paymentsWaiting,pays.filter(x=>x.status==='En attente').length),
-  ticketsOpen:pick('tickets',ticks,tot?.ticketsOpen,ticks.filter(x=>['Ouvert','En cours'].includes(x.status)).length),
+  ticketsOpen:pick('tickets',ticks,tot?.ticketsOpen,ticks.filter(x=>x.status==='Ouvert').length),
+  ticketsInProgress:pick('tickets',ticks,tot?.ticketsInProgress,ticks.filter(x=>x.status==='En cours').length),
   ticketsUrgent:pick('tickets',ticks,tot?.ticketsUrgent,ticks.filter(x=>['Ouvert','En cours'].includes(x.status)&&x.priority==='Urgente').length),
   adsWaiting:pick('ads',adsList,tot?.adsWaiting,adsList.filter(x=>x.status==='En attente').length),
   billsOverdue:pick('bills',billsList,tot?.billsOverdue,overdue.length),billsOverdueAmount:pick('bills',billsList,tot?.billsOverdueAmount,sum(overdue)),
@@ -358,9 +359,12 @@ export function ticketDelay(x,nowMs=Date.now()){
 export function ticketHistoryByShop(v){
  const names=new Map(objs(v.directory).map(x=>[x.id,x.name])),by=new Map()
  for(const x of objs(v.tickets)){
-  const cur=by.get(x.sid)||{sid:x.sid,shop:names.get(x.sid)||'Plateforme',total:0,open:0,urgent:0}
-  cur.total++;if(['Ouvert','En cours'].includes(x.status))cur.open++
+  const cur=by.get(x.sid)||{sid:x.sid,shop:names.get(x.sid)||'Plateforme',total:0,open:0,inProgress:0,resolved:0,urgent:0,lastAt:'',lastTitle:'',lastStatus:''}
+  cur.total++;if(x.status==='Ouvert')cur.open++;if(x.status==='En cours')cur.inProgress++
+  if(['Résolu','Fermé'].includes(x.status))cur.resolved++
   if(x.priority==='Urgente'&&['Ouvert','En cours'].includes(x.status))cur.urgent++
+  const lastAt=objs(x.messages).map(m=>String(m.at||'')).sort().at(-1)||''
+  if(lastAt>=cur.lastAt){cur.lastAt=lastAt;cur.lastTitle=String(x.title||'');cur.lastStatus=String(x.status||'')}
   by.set(x.sid,cur)
  }
  return [...by.values()].sort((a,b)=>b.open-a.open||b.total-a.total)

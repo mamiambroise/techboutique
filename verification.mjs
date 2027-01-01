@@ -14,7 +14,7 @@ function checkPlatform(who){
  assert.deepEqual(payload.shops,[])
  assert(!('catalog' in payload || 'orders' in payload || 'types' in payload))
  assert(!JSON.stringify(payload).includes('Tenda'))
- for(const row of payload.directory)for(const k of Object.keys(row))assert(['active','adminEmail','assigned','expired','expiry','id','name','period','plan','town','available','trial','grace','phone','archived','address','joined','storageUsed','shopType','lastActivity','demoInvite'].includes(k))
+ for(const row of payload.directory)for(const k of Object.keys(row))assert(['active','adminEmail','assigned','expired','expiry','id','name','period','plan','town','available','trial','grace','phone','archived','address','joined','storageUsed','shopType','lastActivity','demoInvite','suspensionReason','suspendedAt'].includes(k))
  for(let op of ['product','import','order','sale','count','member','open','expense','dealer','task','ad','resolve','acceptAdmin','contact','reserve','request','cost','sync'])assert.throws(()=>act(who,op),/Accès refusé/)
 }
 checkPlatform(platform)

@@ -35,7 +35,7 @@ assert.throws(()=>run(d,'sale',{sid:'mode',lines:[]}),/Accès refusé/)
 const dash=dashboard(v)
 assert.equal(dash.total,6);assert.equal(dash.suspended,1)
 assert.equal(dash.requests,2);assert.equal(dash.requestsIncomplete,1)
-assert.equal(dash.paymentsWaiting,1);assert.equal(dash.ticketsOpen,3)
+assert.equal(dash.paymentsWaiting,1);assert.equal(dash.ticketsOpen,2,'tickets ouverts seulement');assert.equal(dash.ticketsInProgress,1,'tickets en cours séparés')
 assert.equal(dash.ticketsUrgent,1);assert.equal(dash.adsWaiting,1)
 assert.equal(dash.billsOverdue,1);assert.ok(dash.billsOverdueAmount>0)
 assert.ok(dash.renewals7Count>=1,'Kanto Digital arrive à échéance sous 7 jours')
@@ -142,6 +142,8 @@ run(d,'moderate',{id:ad.id,yes:true,rate:25000})
 assert.equal(ad.status,'Validée');assert.equal(ad.rate,25000)
 run(d,'campaign',{sid:'resto',title:'Campagne plateforme',place:'En tête du marché',
  start:v.today,end:'2027-12-31',rate:40000,active:true})
+assert.equal(setup(d).ads[0].status,'En attente','campagne créée en attente de validation')
+run(d,'moderate',{id:setup(d).ads[0].id,yes:true,rate:40000})
 assert.equal(setup(d).ads[0].status,'Validée')
 
 // --- Promotions, notifications, tickets, personnel ---
@@ -559,8 +561,16 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
  const beforeRem=v2.reminders.length
  v2=sim2({op:'remind',id:unpaidBill.id});assert.equal(v2.reminders.length,beforeRem+1,'relance préparée')
  assert.ok(v2.audit.some(x=>x.op==='remind'),'relance journalisée')
+ assert.throws(()=>sim2({op:'remind',id:unpaidBill.id}),/Relance déjà préparée/,'doublon de relance averti')
+ assert.equal(sim2().reminders.length,beforeRem+1,'doublon refusé sans mutation')
+ v2=sim2({op:'remind',id:unpaidBill.id,confirmDuplicate:true})
+ assert.equal(v2.reminders.length,beforeRem+2,'doublon confirmé explicitement')
+ assert.ok(v2.reminders[0].text===reminderText(unpaidBill),'texte relance unitaire harmonisé')
  assert.throws(()=>sim2({op:'remind',id:v2.bills.find(x=>x.status==='Payée').id}),/à payer/,'relance facture payée refusée')
- v2=sim2({op:'bulkRemind',ids:v2.bills.filter(x=>x.status==='À payer').map(x=>x.id)})
+ assert.throws(()=>sim2({op:'bulkRemind',ids:v2.bills.filter(x=>x.status==='À payer').map(x=>x.id)}),
+  /Relance déjà préparée/,'doublon relance en lot averti')
+ v2=sim2({op:'bulkRemind',ids:v2.bills.filter(x=>x.status==='À payer').map(x=>x.id),confirmDuplicate:true})
+ assert.ok(v2.reminders.slice(0,v2.bills.filter(x=>x.status==='À payer').length).every(x=>x.text.includes('Merci de régler depuis votre espace boutique')),'textes relance en lot harmonisés')
  assert.ok(v2.audit.some(x=>x.op==='bulkRemind'),'relances en lot journalisées')
  // 4. Aide : modèles, délais, historique, annonce ciblée
  assert.ok(v2.templates.length>=3,'modèles de réponses semés')
@@ -571,6 +581,8 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
  assert.ok(v2.tickets.find(x=>x.id===tick.id).messages.some(m=>m.text===tpl.text),'réponse modèle envoyée')
  assert.ok(ticketDelay(v2.tickets.find(x=>x.id===tick.id)).waitingHours>=0)
  assert.ok(ticketHistoryByShop(v2).length>=1,'historique tickets par boutique')
+ assert.ok(ticketHistoryByShop(v2).every(x=>'resolved' in x&&'inProgress' in x&&'lastTitle' in x),'historique enrichi')
+ {const dd=dashboard(v2);assert.ok(dd.ticketsInProgress>=1,'compteur en cours après passage en cours')}
  v2=sim2({op:'template',id:tpl.id,remove:true});assert.ok(!v2.templates.some(x=>x.id===tpl.id),'modèle supprimé')
  v2=sim2({op:'note',title:'Annonce resto test',start:v2.today,end:v2.today,active:true,kind:'Information',
   text:'Message pour les restaurants.',targetType:'resto',targets:[]})
@@ -585,6 +597,15 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
  v2=sim2({op:'moderate',id:ad.id,yes:false,reason:REFUSAL_REASONS[0],rate:0})
  const refused=v2.ads.find(x=>x.id===ad.id)
  assert.equal(refused.status,'Refusée');assert.ok(refused.history.some(h=>h.action==='Refusée'&&h.reason===REFUSAL_REASONS[0]),'historique du refus')
+ // Campagne créée par le Superadmin : en attente, refus accessible
+ v2=sim2({op:'campaign',sid:'mode',title:'Campagne test refus',place:'Sous le catalogue',
+  start:v2.today,end:v2.today,rate:20000,active:true})
+ const createdAd=v2.ads.find(x=>x.title==='Campagne test refus')
+ assert.ok(createdAd&&createdAd.status==='En attente'&&createdAd.active===false,'campagne créée en attente')
+ assert.equal(dashboard(v2).adsWaiting,v2.ads.filter(x=>x.status==='En attente').length,'compteur pubs en attente exact')
+ v2=sim2({op:'moderate',id:createdAd.id,yes:false,reason:REFUSAL_REASONS[1]})
+ assert.equal(v2.ads.find(x=>x.id===createdAd.id).status,'Refusée','refus campagne créée avec motif prêt')
+ assert.ok(v2.ads.find(x=>x.id===createdAd.id).history.some(h=>h.reason===REFUSAL_REASONS[1]))
  const liveAd=v2.ads.find(x=>x.status==='Validée');const endBefore=liveAd.end
  assert.ok(adDuration(liveAd)>0,'durée publicité')
  v2=sim2({op:'renewAd',id:liveAd.id,days:14,rate:55000,reason:'Renouvellement test'})
@@ -613,6 +634,8 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
  assert.ok(activeTwo.every(x=>sim2().directory.find(y=>y.id===x.id).active),'échec en lot sans mutation partielle')
  v2=sim2({op:'bulkSuspend',ids:activeTwo.map(x=>x.id),reason:'Suspension lot test'})
  assert.ok(activeTwo.every(x=>!v2.directory.find(y=>y.id===x.id).active),'suspension en lot')
+ assert.ok(activeTwo.every(x=>v2.directory.find(y=>y.id===x.id).suspensionReason==='Suspension lot test'),'motif de suspension sur la fiche')
+ assert.ok(activeTwo.every(x=>v2.directory.find(y=>y.id===x.id).suspendedAt),'date de suspension sur la fiche')
  assert.ok(v2.audit.some(x=>x.op==='bulkSuspend'))
  // Aucun interne, même après toutes les écritures
  const ser=JSON.stringify(sim2())
@@ -626,6 +649,22 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
   'Rapport par boutique','Motif du refus','Sessions actives','Alertes de connexion','Raccourcis',
   'Actions en lot','tb.sa.filter.','Mode sombre / clair','Exporter le journal CSV'])
   assert.ok(consoleSrc.includes(marker),'interface améliorations : '+marker)
+ // Défauts test navigateur 3 à 7 : garde-fous source
+ assert.ok(consoleSrc.includes("d.ads.filter(x=>!filter||x.status===filter)"),'filtre publicités En attente exact')
+ assert.ok(consoleSrc.includes("pricing.find(p=>p.place===x.place)?.rate??x.rate"),'renouvellement au tarif courant')
+ assert.ok(consoleSrc.includes('Créer une campagne (en attente de validation)'),'campagne créée en attente annoncée')
+ assert.ok(consoleSrc.includes('Motif de suspension : '),'motif de suspension affiché sur la fiche')
+ assert.ok(consoleSrc.includes('Boutiques suspendues affichées en premier'),'répertoire tableau de bord à jour')
+ assert.ok(consoleSrc.includes('confirmDuplicate'),'confirmation doublon de relance')
+ assert.ok(!consoleSrc.includes('Répondre avec un modèle'),'aide modèles cite un bouton existant')
+ assert.ok(consoleSrc.includes('bouton « Modèle : … »'),'aide modèles correcte')
+ assert.equal((consoleSrc.match(/Exporter les factures CSV/g)||[]).length,1,'un seul export factures CSV')
+ assert.equal((consoleSrc.match(/Exporter les paiements CSV/g)||[]).length,1,'un seul export paiements CSV')
+ assert.ok(!consoleSrc.includes("csv('Factures',[['Numéro'"),'export factures en double supprimé')
+ const pageSrc=readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
+ assert.ok(pageSrc.includes('tb.sa.search.'),'recherche sauvegardée par rubrique')
+ const cssSrc=readFileSync(new URL('./app/globals.css',import.meta.url),'utf8')
+ assert.ok(cssSrc.includes('.night .studio>.studioTop'),'bandeau supérieur lisible en mode sombre')
 }
 
 console.log('OK • Superadmin A-Z : vue sans interne, tableau de bord, file À traiter, création guidée, demandes, cycle de vie, forfaits/factures/paiements, publicités, promotions, notifications, tickets, personnel, journal, sauvegardes, recherche, persistance et migration')

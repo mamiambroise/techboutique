@@ -27,6 +27,7 @@ export default function App({initialDb}={}){
  const [accounts,selectDemo]=state(null),[slow,setSlow]=state(false),[bootStep,setBootStep]=state('')
  const demo=React.useRef(null),restart=React.useRef(null)
  const [typeFilter,filterType]=state('')
+ const pageRef=React.useRef('Accueil')
  const [navFilter,NF]=state(''),[signIn,SI]=state(''),[db,D]=state(initialDb),[page,setPage]=state('Accueil'),[sid,S]=state(''),[query,Q]=state(''),[modal,F]=state(null),[busy,B]=state(false),[err,E]=state(''),[menu,U]=state(false),[cat,C]=state(''),[cart,K]=state([]),[month,T]=state(''),[notice,N]=state(''),[product,P]=state(''),[kind,H]=state(''),[selection,L]=state('')
  const toast=t=>{N(t);setTimeout(()=>N(''),3500)}
  async function run(op,a={},to){
@@ -38,7 +39,7 @@ export default function App({initialDb}={}){
  const chosenShop=localStorage.getItem('tb.shop')||'',shopQuery=chosenShop?'?shop='+encodeURIComponent(chosenShop):'',csrf=document.cookie.split(';').map(v=>v.trim()).find(v=>v.startsWith('tb-csrf='))?.slice(8)||''
  let res=await fetch('/api/store'+shopQuery,op?{method:'POST',headers:{'content-type':'application/json','X-Techboutique':'1','x-csrf-token':csrf},body:JSON.stringify({...a,op,rev:db.rev,sid:a.sid||db?.activeShopId||db?.shops?.find(x=>x.id===sid)?.id||db?.shops?.[0]?.id,token:crypto.randomUUID()})}:{cache:'no-store'}),x=await res.json()
  if(!res.ok){if(x.market||res.status===401&&!new URLSearchParams(location.search).has('gestion')){location.replace('/marche.html');return}if(res.status===403){D(undefined);K([]);F(null)}if(res.status===401){SI(x.signIn||'');D(undefined);F(null);K([])}if(res.status===409){let y=await (await fetch('/api/store'+shopQuery)).json();if(y.shops){F(null);K([]);D(y)}}throw Error(x.error)}
- SI('');D(x);if(x.activeShopId){S(x.activeShopId);localStorage.setItem('tb.shop',x.activeShopId)}if(x.nativeInvites?.length)E('Invitation à transmettre à '+x.nativeInvites.map(i=>i.email+' ('+i.shopName+', '+i.role+') : jeton '+i.inviteToken+' — à usage unique, expire dans 7 jours.').join(' · '));if(x.root&&!db?.root)setPage(labels[0]);else if(db?.locked&&x.shops?.length)setPage('Accueil');else if(!x.root&&!db&&!x.shops.length)setPage('Marché');if(op){F(null);K([]);if(to)nav(to);toast('Enregistré')}
+ SI('');D(x);if(x.activeShopId){S(x.activeShopId);localStorage.setItem('tb.shop',x.activeShopId)}if(x.nativeInvites?.length)E('Invitation à transmettre à '+x.nativeInvites.map(i=>i.email+' ('+i.shopName+', '+i.role+') : jeton '+i.inviteToken+' — à usage unique, expire dans 7 jours.').join(' · '));if(x.root&&!db?.root){pageRef.current=labels[0];setPage(labels[0])}else if(db?.locked&&x.shops?.length){pageRef.current='Accueil';setPage('Accueil')}else if(!x.root&&!db&&!x.shops.length){pageRef.current='Marché';setPage('Marché')};if(op){F(null);K([]);if(to)nav(to);toast('Enregistré')}
  }catch(e){E(String(e?.message||'').includes('JSON')||String(e?.message||'').includes('Failed to fetch')?'Serveur indisponible. Actualisez la page.':publicError(e))}finally{B(false)}
  }
  effect(()=>{
@@ -72,7 +73,7 @@ export default function App({initialDb}={}){
  const data=demo.current()
  setBootStep('Étape 4/4 : affichage du tableau de bord…')
  await yieldPaint()
- clearTimeout(watchdog);setPage(labels[0]);D(data)
+ clearTimeout(watchdog);pageRef.current=labels[0];setPage(labels[0]);try{Q(localStorage.getItem('tb.sa.search.'+labels[0])||'')}catch{}D(data)
  }).catch(demoFail);return ()=>clearTimeout(watchdog)
  }
  if(params.get('demo')==='admin'){
@@ -84,11 +85,11 @@ export default function App({initialDb}={}){
  await yieldPaint()
  const data=demo.current()
  clearTimeout(watchdog);S(code)
- setPage('Produits');D(data)
+ pageRef.current='Produits';setPage('Produits');D(data)
  }).catch(demoFail);return ()=>clearTimeout(watchdog)
  }
  clearTimeout(watchdog)
- if(params.get('boutique')){setPage('Marché');P(params.get('boutique'))}
+ if(params.get('boutique')){pageRef.current='Marché';setPage('Marché');P(params.get('boutique'))}
  run()
  },[])
  effect(()=>{
@@ -113,7 +114,8 @@ export default function App({initialDb}={}){
  document.addEventListener('visibilitychange',verify)
  return ()=>{stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',verify)}
  },[db,modal,busy,cart,page])
- function nav(t){filterType('');NF('');setPage(t);Q('');C('');K([]);P('');F(null);U(false);E('');window.scrollTo(0,0)}
+ function setQuery(v){Q(v);try{localStorage.setItem('tb.sa.search.'+pageRef.current,v)}catch{}}
+ function nav(t){try{localStorage.setItem('tb.sa.search.'+pageRef.current,query)}catch{}filterType('');NF('');pageRef.current=t;setPage(t);try{Q(localStorage.getItem('tb.sa.search.'+t)||'')}catch{Q('')}C('');K([]);P('');F(null);U(false);E('');window.scrollTo(0,0)}
  if(accounts)return <DemoLogin options={accounts} reset={restart.current}/>
  if(!db){const demoMode=typeof location!=='undefined'&&['admin','superadmin'].includes(new URLSearchParams(location.search).get('demo'));return <main className="gate"><section><span className="ico"><Store size={23}/></span><h1>TECHBOUTIQUE</h1>{demoMode&&(err||slow)?<><p>{err||'Ouverture de la simulation plus longue que prévu, anciennes données locales en cours de réparation…'}</p><button className="signin" onClick={()=>location.reload()}>Réessayer</button><button className="ghost" onClick={async()=>{try{const m=await import('./simulations.js');m.reset()}catch{}location.reload()}}>Réinitialiser les essais</button><p>Réinitialiser ne touche que les données fictives de simulation de ce navigateur, aucun compte réel.</p><p>Comptes de simulation : Admin boutique, Superadmin (plateforme) et client Mialy.</p><a className="link" href="/?demo=superadmin&diagnostic=1">Diagnostic Superadmin : voir et réparer les données locales</a><a className="link" href="/?demo=superadmin">Ouvrir le Superadmin (simulation)</a><a className="link" href="/?demo=admin">Choisir un autre compte de simulation</a></>:err?<><p>{err}</p>{<a className="signin" href="/compte.html">Se connecter à TECHBOUTIQUE</a>}<button className="ghost" disabled={busy} onClick={()=>run()}>Réessayer</button><p>Sur Android, si la connexion se bloque dans l’application, copiez le lien et ouvrez-le dans Chrome, puis connectez-vous avec votre compte TECHBOUTIQUE.</p><button className="link" onClick={async()=>{try{await navigator.clipboard.writeText(location.origin+'/');E('Lien copié. Ouvrez Chrome et collez-le dans la barre d’adresse.')}catch{E(location.origin+'/')}}}>Copier le lien de la boutique</button></>:<p>{bootStep||'Ouverture de votre espace…'}</p>}</section></main>}
  if(db.locked)return <main className="gate"><form onSubmit={e=>{e.preventDefault();run('unlock',{code:e.currentTarget.code.value.trim()})}}><ShieldCheck/><h2>Vérification du compte</h2>{fld('code','Code temporaire ou de secours')}<p>{err}</p><button disabled={busy}>Vérifier</button></form></main>
@@ -142,7 +144,7 @@ export default function App({initialDb}={}){
  function edit(p={}){E('');F({op:'product',product:p})}
  function ticket(m){if(m.type==='Vente'&&!m.flag)return form('Vente','',doc(s,m));form('Opération '+m.id.slice(0,8),m.flag&&admin?'resolve':'',<>{row(m.type,date(m.date)+' · '+(m.person||m.agent),money(m.total))}{m.lines?.map((x,i)=><div key={i}>{row(x.name,(x.qty??'?')+' × '+money(x.price),money(x.qty*x.price))}</div>)}{m.flag&&<p className="warning">{m.flag}</p>}{m.flag&&admin&&<>{fld('decision','Décision',m.type==='Incomplet'?[['0','Classer sans vente'],['1','Compléter la vente de câble']]:[['0','Conserver les 48 000 Ar'],['1','Recalculer à 62 500 Ar']])}{m.type==='Incomplet'&&<>{num('qty','Longueur en m','',false)}{num('price','Prix unitaire','',false)}</>}{txt('reason','Justification')}</>}{admin&&m.type==='Vente'&&m.lines.length===1&&m.lines[0].cost==null&&action('Préciser le coût','cost',num('cost','Coût unitaire historique en Ar'),{id:m.id},'ghost')}<p>{m.reason}</p></>,{id:m.id})}
  function recent(a){return list(a,m=>row(m.lines?.map(x=>x.name).join(', ')||m.person||m.type,date(m.date)+' · '+(m.flag||m.pay||m.type),money(m.total),link('Détail',()=>ticket(m))))}
- const search=<div className="search"><Search size={18}/><input placeholder="Rechercher…" value={query} onChange={e=>Q(e.target.value)}/></div>,match=x=>{const q=query.trim().toLowerCase();if(!q)return true;const hit=v=>(typeof v==='string'||typeof v==='number')&&String(v).toLowerCase().includes(q);return Object.values(x||{}).some(v=>hit(v)||(Array.isArray(v)&&v.slice(0,20).some(y=>hit(y)||hit(y?.name)||hit(y?.title))))}
+ const search=<div className="search"><Search size={18}/><input placeholder="Rechercher…" value={query} onChange={e=>setQuery(e.target.value)}/></div>,match=x=>{const q=query.trim().toLowerCase();if(!q)return true;const hit=v=>(typeof v==='string'||typeof v==='number')&&String(v).toLowerCase().includes(q);return Object.values(x||{}).some(v=>hit(v)||(Array.isArray(v)&&v.slice(0,20).some(y=>hit(y)||hit(y?.name)||hit(y?.title))))}
  const picker=<input className="month" type="month" value={cur} onChange={e=>T(e.target.value)}/>
  function home(){
  let days=Array.from({length:new Date(+cur.slice(0,4),+cur.slice(5),0).getDate()},(_,i)=>sum(ms.filter(x=>+x.date.slice(8)===i+1),m=>m.total))
@@ -199,7 +201,7 @@ export default function App({initialDb}={}){
  return section('Données de '+s.name,<><p>Les exports contiennent des informations internes. Conservez-les en lieu sûr.</p><div className="toolbar">{btn('Export boutique JSON',()=>download('boutique.json',s))}{btn('Journal CSV',()=>download('ventes.csv','\ufeff'+csv),'ghost')}{btn('Modèle produits',()=>download('produits.json',{products:[{name:'Article exemple',cat:'Accessoires',price:1000,qty:5,kind:'Physique',unit:'pièce'}]}),'ghost')}</div><label>Importer de nouveaux produits JSON<input type="file" onChange={e=>file(e,false)}/></label><p>L’import concerne le catalogue uniquement. Il ne restaure pas les comptes ni les transactions.</p></>)}
  function android(){return <>{section('Vente hors connexion',<><p>Réservez un lot à la pièce avant la coupure. Téléchargez-le sur un seul téléphone puis ouvrez-le dans l’APK TECHBOUTIQUE. Vendez en espèces et exportez le bilan final depuis le téléphone.</p><label>Renvoyer le bilan final JSON<input type="file" onChange={e=>file(e,true)}/></label></>,action('Réserver un lot','reserve',[fld('pid','Article',ps.filter(p=>p.kind==='Physique'&&p.unit==='pièce'&&!p.unknown&&p.qty>0&&p.price>0).map(x=>[x.id,x.name+' · '+x.qty])),num('qty','Quantité')]))}
  {section('Lots réservés',list(s.batches,x=>row(x.name,x.qty+' pièces · '+x.email,x.closed?x.sold+' vendues':x.email===db.user.toLowerCase()?<>{link('Télécharger',()=>download('lot-'+x.id.slice(0,6)+'.json',{id:x.id,pid:x.pid,name:x.name,qty:x.qty,price:x.price,shop:s.name}))}{action('Saisir le bilan','sync',num('sold','Ventes en espèces sur '+x.qty+' pièces. Zéro libère le lot.'),{id:x.id},'link')}</>:'En cours')))}</>}
- const api={Q,fld,form,section,row,list,metrics,btn,link,nav,search,match,run}
+ const api={Q:setQuery,fld,form,section,row,list,metrics,btn,link,nav,search,match,run}
  const trade=Object.fromEntries(['Support plateforme','Discussion interne','Paiements','Commandes','Règlements','Planning','Messagerie','Fichiers et photos'].map(key=>[key,()=><Commerce key={key} s={s} active={key} db={db} api={api}/>]))
  const pages={'Mon abonnement':()=> <Portal db={db} s={s} api={api}/>,Accueil:home,Ventes:vente,Produits:products,Inventaire:stock,Caisse:caisse,Contacts:contacts,Services:services,Rapports:report,Équipe:team,Marché:market,...trade,Données:data,Android:android}
  let active=groups.some(([k,items])=>items.includes(page))?page:db.root?labels[0]:'Marché'

@@ -141,7 +141,8 @@ function entry(d,s,t){const expiry=dateStr(s.expiry)
  expiry,active:s.active===true,expired:!!expiry&&expiry<t,adminEmail:str(s.adminEmail),
  assigned:!!s.owner&&s.owner!==d.owner,joined:dateStr(s.joined),archived:s.archived===true,
  grace:num(s.grace),trial:s.trial===true,phone:str(s.phone),address:str(s.address),
- available:open(s,t),shopType:str(s.shopType,'autre')||'autre',lastActivity:dateStr(s.lastActivity),demoInvite:invite}}
+ available:open(s,t),shopType:str(s.shopType,'autre')||'autre',lastActivity:dateStr(s.lastActivity),demoInvite:invite,
+ suspensionReason:str(s.suspensionReason),suspendedAt:dateStr(s.suspendedAt)}}
 const projectRequest=x=>({id:str(x.id),name:str(x.name),town:str(x.town),plan:str(x.plan),period:str(x.period),
  email:str(x.email),status:str(x.status,'En attente'),date:dateStr(x.date),reason:str(x.reason),proof:str(x.proof),detail:str(x.detail)})
 // Listes de la vue plateforme plafonnées : avec des milliers
@@ -172,7 +173,7 @@ export function officeView(d,u){
   return out})()
  // Totaux exacts en une passe, avant plafonnement des listes.
  const totals={requestsWaiting:0,requestsIncomplete:0,paymentsWaiting:0,
-  ticketsOpen:0,ticketsUrgent:0,adsWaiting:0,billsOverdue:0,billsOverdueAmount:0,
+  ticketsOpen:0,ticketsInProgress:0,ticketsUrgent:0,adsWaiting:0,billsOverdue:0,billsOverdueAmount:0,
   unpaidCount:0,unpaidAmount:0,revenueMonth:0,revenueYear:0,revenueTotal:0,
   listSizes:{requests:allRequests.length,bills:o.bills.length,payments:o.payments.length,
    tickets:o.tickets.length,ads:o.ads.length,audit:o.audit.length,history:o.history.length,
@@ -185,7 +186,7 @@ export function officeView(d,u){
    if(String(x.checked||'').startsWith(t.slice(0,7)))totals.revenueMonth+=amt}}
  for(const x of o.bills)if(x.status==='À payer'){totals.unpaidCount++;totals.unpaidAmount+=num(x.amount)
   if(x.due&&x.due<t){totals.billsOverdue++;totals.billsOverdueAmount+=num(x.amount)}}
- for(const x of o.tickets)if(['Ouvert','En cours'].includes(x.status)){totals.ticketsOpen++
+ for(const x of o.tickets)if(['Ouvert','En cours'].includes(x.status)){if(x.status==='Ouvert')totals.ticketsOpen++;else totals.ticketsInProgress++
   if(x.priority==='Urgente')totals.ticketsUrgent++}
  for(const x of o.ads)if(x.status==='En attente')totals.adsWaiting++
  let r={user:email(u),root:true,principal:boss,job:boss?'Superadmin':staff(d,u).job,shops:[],perms,today:t,totals,profile:o.profiles.find(p=>p.email===email(u)),plans:o.offers.filter(x=>x.active).map(x=>x.name),
@@ -256,7 +257,10 @@ export function manage(d,u,a,makeShop){
  case 'assignAdmin':need(s&&(!s.owner||s.owner===d.owner)&&!s.archived);s.adminEmail=admin(a.email);s.owner=null;break
  case 'editStore':{need(s);let name=required(a.name,120);unique(name,s.id);Object.assign(s,{name,town:required(a.town),address:txt(a.address),phone:txt(a.phone)});break}
  case 'lifecycle':need(s);check(['Activer','Suspendre','Archiver','Désarchiver'].includes(a.action));required(r)
- s.archived=a.action==='Archiver';s.active=a.action==='Activer';track(s,a.action);target=s.name+' · '+a.action;break
+ s.archived=a.action==='Archiver';s.active=a.action==='Activer'
+ if(a.action==='Suspendre'||a.action==='Archiver'){s.suspensionReason=r;s.suspendedAt=t}
+ if(a.action==='Activer'){s.suspensionReason='';s.suspendedAt=''}
+ track(s,a.action);target=s.name+' · '+a.action;break
  case 'complete':case 'clarify':case 'review':{
  let q=find(d.requests,a.id);target=q.name
  if(op==='complete'){need(q.user===u.userId&&q.status==='À compléter');q.detail=required(a.detail,700);q.proof=asset(a,u,q.proof)||q.proof;q.status='En attente';break}
@@ -308,8 +312,13 @@ export function manage(d,u,a,makeShop){
  case 'campaign':case 'submitAd':{
  need(s);let old=a.id&&find(o.ads,a.id);if(op==='submitAd')need(!old)
  let media=asset(a,u,old?.media);check(!media||!media.endsWith('.pdf'))
- save('ads',{...windowed(),media,sid:s.id,place:required(a.place),rate:op==='campaign'?amount(a.rate):0,status:op==='campaign'?'Validée':'En attente',reason:''});break}
- case 'moderate':{let x=find(o.ads,a.id);const motif=a.yes?r:required(r),tarif=amount(a.rate||0);x.reason=motif;x.status=a.yes?'Validée':'Refusée';x.active=!!a.yes;x.rate=tarif;x.history=[...(x.history||[]),{at:now(),action:x.status,reason:motif,rate:tarif,by:who}];target=x.title+' · '+x.status;break}
+ // Une campagne nouvellement créée (par le Superadmin comme par une
+ // boutique) commence « En attente » : la validation et le refus
+ // avec motif prêt restent accessibles avant diffusion. Modifier
+ // une campagne existante conserve son statut.
+ save('ads',{...windowed(),media,sid:s.id,place:required(a.place),rate:op==='campaign'?amount(a.rate):0,
+  active:old?a.active===true:false,status:old?old.status:'En attente',reason:old?.reason||''});break}
+ case 'moderate':{let x=find(o.ads,a.id);const motif=a.yes?r:required(r),tarif=a.yes?amount(a.rate||0):x.rate;x.reason=motif;x.status=a.yes?'Validée':'Refusée';x.active=!!a.yes;x.rate=tarif;x.history=[...(x.history||[]),{at:now(),action:x.status,reason:motif,rate:tarif,by:who}];target=x.title+' · '+x.status;break}
  case 'promo':check(+a.discount>=1);save('promos',{...windowed(),plan:a.plan?plan(a.plan).name:'',discount:amount(a.discount,99)});break
  case 'note':{const type=txt(a.targetType,40);let targets
  if(type&&type!=='toutes'){check(['numerique','mode','techzone','location','resto','autre'].includes(type),'Type de boutique inconnu');targets=d.shops.filter(y=>(y.shopType||'autre')===type).map(y=>y.id)}
@@ -353,8 +362,12 @@ export function manage(d,u,a,makeShop){
   check(ids.length>=1&&ids.length<=100,'Choisissez au moins une facture à relancer')
   const bills=ids.map(i=>find(o.bills,i))
   for(const b of bills)check(b.status==='À payer','Seules les factures à payer peuvent être relancées : '+b.no)
+  // Doublon de relance : avertir et exiger une confirmation
+  // explicite au lieu d'empiler silencieusement les mêmes textes.
+  const already=bills.filter(b=>o.reminders.some(x=>x.bill===b.id))
+  if(already.length&&!a.confirmDuplicate)check(false,'Relance déjà préparée pour '+already.map(b=>b.no).join(', ')+'. Cochez la confirmation pour préparer une nouvelle relance.')
   for(const b of bills)o.reminders.unshift({id:id(),bill:b.id,sid:b.sid,shop:b.shop,no:b.no,amount:b.amount,at:now(),by:who,
-   channel:'Simulation — aucun envoi réel',text:txt(a.text,900)||('Bonjour '+b.shop+', votre facture '+b.no+' de '+b.amount.toLocaleString('fr-FR')+' Ar arrive à échéance le '+b.due.split('-').reverse().join('/')+'. Merci de régler ou de nous contacter. — TECHBOUTIQUE (simulation, aucun envoi réel)')})
+   channel:'Simulation — aucun envoi réel',text:txt(a.text,900)||('Bonjour '+b.shop+', votre facture '+b.no+' de '+b.amount.toLocaleString('fr-FR')+' Ar arrive à échéance le '+b.due.split('-').reverse().join('/')+'. Merci de régler depuis votre espace boutique ou de nous contacter. — TECHBOUTIQUE (simulation, aucun envoi réel)')})
   target=bills.map(b=>b.no).join(', ');break}
  case 'bulkExtend':case 'bulkSuspend':{
   const ids=Array.isArray(a.ids)?a.ids:[]
@@ -365,7 +378,7 @@ export function manage(d,u,a,makeShop){
    for(const y of shops){y.expiry=plus(y.expiry>=t?y.expiry:t,days);track(y,'Prolongation en lot')}
    target=shops.length+' '+(shops.length>1?'boutiques prolongées':'boutique prolongée')+' de '+days+' jours'}
   else{for(const y of shops)check(y.active&&!y.archived,'Seules les boutiques actives peuvent être suspendues en lot : '+y.name)
-   for(const y of shops){y.active=false;track(y,'Suspendre en lot')}
+   for(const y of shops){y.active=false;y.suspensionReason=motif;y.suspendedAt=t;track(y,'Suspendre en lot')}
    target=shops.length+' '+(shops.length>1?'boutiques suspendues':'boutique suspendue')}
   break}
  case 'template':{

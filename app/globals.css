@@ -115,3 +115,12 @@ summary{cursor:pointer}
 .wizSteps button small{display:block;font-size:11px;margin-top:2px}
 .wizFoot .warning,.warning{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.45}
 .modePhotoInput{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+
+/* Bandeau supérieur lisible en mode sombre, jamais tronqué */
+.studio>.studioTop{padding:10px 3%;background:#d1f8ec;flex-wrap:wrap;overflow-wrap:anywhere;min-width:0}
+.studio>.studioTop>*{min-width:0;overflow-wrap:anywhere}
+.night .studio>.studioTop{background:#17352f;color:#eafff7}
+.night .studioTop b{color:#8ff0d2}
+.night .studioTop span{color:#cfe8df}
+.night .studioTop a{color:#8ff0d2;text-decoration:underline}
+@media(max-width:800px){.studio .studioTop span{display:block;width:100%;order:3}}
