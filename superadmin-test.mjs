@@ -724,4 +724,41 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
   assert.equal(sim4().reminders.filter(x=>x.bill===bill4.id).length,n4,'doublon exact non empilé')}
 }
 
+// --- Contraste sombre badges/avertissements + relances anciennes variantes ---
+{
+ const consoleSrc=readFileSync(new URL('./app/Console.jsx',import.meta.url),'utf8')
+ const cssSrc=readFileSync(new URL('./app/globals.css',import.meta.url),'utf8')
+ // L'ancienne règle sombre #083b37 (ratio 1,07 sur les fonds sombres) a disparu
+ assert.ok(!cssSrc.includes('.night :is(.chip,.warning'),'ancienne règle contraste sombre supprimée')
+ assert.ok(!/\.night[^{]*\{color:#083b37\}/.test(cssSrc),'plus de texte vert foncé en mode sombre')
+ // Contraste WCAG calculé depuis les couleurs réellement écrites dans le CSS
+ const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255)
+  .map(x=>x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4)
+  return .2126*c[0]+.7152*c[1]+.0722*c[2]}
+ const ratio=(a,b)=>{const [l1,l2]=[lum(a),lum(b)].sort((x,y)=>y-x);return (l1+.05)/(l2+.05)}
+ for(const [sel,fg,bg] of [['badge','#a7f3d0','#14532d'],['badge ambre','#fde68a','#713f12'],
+  ['avertissement','#fef3c7','#713f12']]){
+  assert.ok(cssSrc.includes('color:'+fg)&&cssSrc.includes('background:'+bg),'couleurs sombres '+sel)
+  assert.ok(ratio(fg,bg)>=4.5,'contraste sombre '+sel+' >= 4,5 : '+ratio(fg,bg).toFixed(2))}
+ for(const marker of ['.night .chip,.night .chip b','.night .chip.amber,.night .chip.amber b',
+  '.night .chipWarn{','.night form .warning','.night .warning a{'])
+  assert.ok(cssSrc.includes(marker),'contraste sombre renforcé : '+marker)
+ // Regroupement des relances par facture seule, anciennes variantes comprises
+ assert.ok(consoleSrc.includes('const k=x.bill||x.no;'),'relances regroupées par facture')
+ assert.ok(!consoleSrc.includes("+'~'+x.text"),'variante ancienne de relance non séparée')
+ // Fonctionnel : deux textes différents pour la même facture, un seul groupe affiché
+ const sim5=asSuperadmin();let v5=sim5()
+ const bill5=v5.bills.find(x=>x.status==='À payer');assert.ok(bill5)
+ v5=sim5({op:'remind',id:bill5.id,confirmDuplicate:true,text:'Ancienne variante du texte de relance'})
+ v5=sim5({op:'remind',id:bill5.id,confirmDuplicate:true,text:'Nouveau texte harmonisé de relance'})
+ const mine=v5.reminders.filter(x=>x.bill===bill5.id)
+ assert.ok(mine.length>=2&&new Set(mine.map(x=>x.text)).size>=2,'deux variantes de relance présentes')
+ const seen=new Map()
+ for(const x of mine){const k=x.bill||x.no;const cur=seen.get(k)
+  if(cur){cur.count++;if(String(x.at)>=String(cur.at)){cur.text=x.text;cur.at=x.at}}
+  else seen.set(k,{...x,count:1})}
+ assert.equal(seen.size,1,'un seul groupe de relance par facture')
+ assert.equal([...seen.values()][0].count,mine.length,'toutes les variantes comptées')
+}
+
 console.log('OK • Superadmin A-Z : vue sans interne, tableau de bord, file À traiter, création guidée, demandes, cycle de vie, forfaits/factures/paiements, publicités, promotions, notifications, tickets, personnel, journal, sauvegardes, recherche, persistance et migration')

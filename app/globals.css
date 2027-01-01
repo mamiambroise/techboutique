@@ -77,7 +77,7 @@ summary{cursor:pointer}
 @media(max-width:370px){.switches svg,.kindGrid .pict{display:none}.wizSteps button{font-size:12px}}
 .demoLogin{margin:7vh auto;padding:24px;max-width:800px}.demoLogin h1{color:#006b60;margin-bottom:22px}.demoLogin .switches{grid-template-columns:repeat(2,minmax(0,1fr));margin:24px 0}.demoLogin a{color:#075d55;text-decoration:none;font-weight:650}.demoLogin .switches a{background:#fff;border:1px solid #dbe5ef;display:flex;gap:14px;align-items:center;border-radius:16px;padding:24px;box-shadow:0 4px 10px #13244108}.demoLogin .switches a:hover{border-color:teal}
 .ownShop{display:block;color:#9eefd7;background:#203856;border-radius:10px;padding:11px;margin-bottom:12px;overflow-wrap:anywhere}
-.studio .studioTop{margin:0}.states8{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr));margin:14px 0}.states8 span,.settle{background:#eff5f9;border-radius:11px;padding:13px;font-size:14px;overflow-wrap:anywhere}.states8 b{display:block;margin-top:4px;color:#006457}.settle{margin:12px 0;background:#e7f5f1}.settle a{display:block;margin:9px 0}.line8{border-top:1px solid #dce5ef;padding:16px 0}.order8 .toolbar{margin:14px 0 0}.order8,.line8{overflow-wrap:anywhere}.order8 .heading{flex-wrap:wrap}.order8 .toolbar:empty{display:none}body.night,.night .console,.night main{background:#101b2b;color:#e8f1f6}.night :is(header,section,article,.modal,.gate form,.card,.sheet,.search,.box,.studioTop){background-color:#192a40;color:#f4f7fd;border-color:#38506b}.night :is(input,select,textarea,.ghost,.states8 span,.settle,.link,.tab,.filters button.ghost){background-color:#243c53;color:#edfaff;border-color:#405b73}.night :is(small,p,.sub,label,.heading,h1,h2,h3,td,th){color:#d4e4ef}.night :is(.chip,.warning,.chip b,.warning p){color:#083b37}.night :is(.row,.line8){border-color:#405b73}
+.studio .studioTop{margin:0}.states8{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr));margin:14px 0}.states8 span,.settle{background:#eff5f9;border-radius:11px;padding:13px;font-size:14px;overflow-wrap:anywhere}.states8 b{display:block;margin-top:4px;color:#006457}.settle{margin:12px 0;background:#e7f5f1}.settle a{display:block;margin:9px 0}.line8{border-top:1px solid #dce5ef;padding:16px 0}.order8 .toolbar{margin:14px 0 0}.order8,.line8{overflow-wrap:anywhere}.order8 .heading{flex-wrap:wrap}.order8 .toolbar:empty{display:none}body.night,.night .console,.night main{background:#101b2b;color:#e8f1f6}.night :is(header,section,article,.modal,.gate form,.card,.sheet,.search,.box,.studioTop){background-color:#192a40;color:#f4f7fd;border-color:#38506b}.night :is(input,select,textarea,.ghost,.states8 span,.settle,.link,.tab,.filters button.ghost){background-color:#243c53;color:#edfaff;border-color:#405b73}.night :is(small,p,.sub,label,.heading,h1,h2,h3,td,th){color:#d4e4ef}/* badges/avertissements sombres : voir bloc contraste en fin de fichier (l'ancienne règle #083b37 écrasait les couleurs claires, ratio 1,07) */.night :is(.row,.line8){border-color:#405b73}
 @media(max-width:800px){.demoLogin .switches{grid-template-columns:1fr}.studio .studioTop span{display:none}.studio .studioTop{justify-content:space-between;font-size:14px}.order8 .toolbar button{flex:1 1 42%;min-height:44px}.console header .right{gap:4px}.console header .right .chip{display:none}.console header .right button{padding:8px}.console header>div{min-width:0;overflow-wrap:anywhere}.console header>div.right{flex-shrink:0}.states8{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .dialog9{display:flex;flex-direction:column;gap:10px;margin:16px 0}.dialog9>div{align-self:flex-start;max-width:84%;padding:12px 17px;background:#edf3f8;color:#153453;border-radius:15px 15px 15px 3px;overflow-wrap:anywhere}.dialog9>div.mine9{align-self:flex-end;border-radius:15px 15px 3px 15px;background:#007365;color:#fff}.dialog9 p,.dialog9 small{color:inherit!important;margin:4px 0}.dialog9 small{opacity:.85}.dialog9 b{font-size:13px}.console progress{width:100%;accent-color:#007365}
 
@@ -155,3 +155,19 @@ summary{cursor:pointer}
 .night .search input{background:transparent;color:#edfaff}
 .night .tiles article :is(h3,b,small){color:#e8f1f6}
 .night code{color:#8ff0d2}
+
+/* Contraste mode sombre vérifié (ratios WCAG calculés) :
+   badge #a7f3d0 sur #14532d = 7,1 ; badge ambre #fde68a sur #713f12 = 7,0 ;
+   avertissement #fef3c7 sur #713f12 = 7,8. Sélecteurs renforcés pour
+   battre toute règle héritée, y compris dans les modales (form .warning). */
+.night .chip,.night .chip b,.night .chip small{color:#a7f3d0}
+.night .chip{background:#14532d;border:1px solid #2f7d4f}
+.night .chip.amber,.night .chip.amber b,.night .chip.amber small{color:#fde68a}
+.night .chip.amber{background:#713f12;border:1px solid #a16207}
+.night .chipWarn{background:#713f12;color:#fde68a}
+.night .warning,.night form .warning,.night .warning :is(p,small,label,b,span){color:#fef3c7}
+.night .warning{background:#713f12;border:1px solid #a16207}
+.night .warning a{color:#fde68a;text-decoration:underline}
+.night .storeline .blocked{background:#713f12;color:#fef3c7}
+.night .demo{background:#14532d;color:#d1fae5}
+.night .demo a{color:#a7f3d0;text-decoration:underline}
