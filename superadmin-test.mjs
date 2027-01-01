@@ -644,13 +644,13 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
  // Garde-fous interface
  const consoleSrc=readFileSync(new URL('./app/Console.jsx',import.meta.url),'utf8')
  for(const marker of ['Prévision des renouvellements','Boutiques à risque de non-renouvellement',
-  'Relancer tous les impayés','Exporter les factures CSV','Exporter en PDF','Modèles de réponses',
+  'Relancer tous les impayés','Exporter toutes les factures (CSV)','Exporter tout le journal (PDF)','Modèles de réponses',
   'Historique par boutique','Aperçu avant envoi','Ciblage par type de boutique','Prix des emplacements',
   'Rapport par boutique','Motif du refus','Sessions actives','Alertes de connexion','Raccourcis',
-  'Actions en lot','tb.sa.filter.','Mode sombre / clair','Exporter le journal CSV'])
+  'Actions en lot','tb.sa.filter.','Mode sombre / clair','Exporter tout le journal (CSV)'])
   assert.ok(consoleSrc.includes(marker),'interface améliorations : '+marker)
  // Défauts test navigateur 3 à 7 : garde-fous source
- assert.ok(consoleSrc.includes("d.ads.filter(x=>!filter||x.status===filter)"),'filtre publicités En attente exact')
+ assert.ok(consoleSrc.includes("d.ads.filter(x=>!filter||adState(x)===filter)"),'filtre publicités état exact')
  assert.ok(consoleSrc.includes("pricing.find(p=>p.place===x.place)?.rate??x.rate"),'renouvellement au tarif courant')
  assert.ok(consoleSrc.includes('Créer une campagne (en attente de validation)'),'campagne créée en attente annoncée')
  assert.ok(consoleSrc.includes('Motif de suspension : '),'motif de suspension affiché sur la fiche')
@@ -658,13 +658,70 @@ assert.ok(page.includes('demoFail'),'message clair si ouverture simulation impos
  assert.ok(consoleSrc.includes('confirmDuplicate'),'confirmation doublon de relance')
  assert.ok(!consoleSrc.includes('Répondre avec un modèle'),'aide modèles cite un bouton existant')
  assert.ok(consoleSrc.includes('bouton « Modèle : … »'),'aide modèles correcte')
- assert.equal((consoleSrc.match(/Exporter les factures CSV/g)||[]).length,1,'un seul export factures CSV')
- assert.equal((consoleSrc.match(/Exporter les paiements CSV/g)||[]).length,1,'un seul export paiements CSV')
+ assert.equal((consoleSrc.match(/Exporter toutes les factures \(CSV\)/g)||[]).length,1,'un seul export factures CSV')
+ assert.equal((consoleSrc.match(/Exporter tous les paiements \(CSV\)/g)||[]).length,1,'un seul export paiements CSV')
  assert.ok(!consoleSrc.includes("csv('Factures',[['Numéro'"),'export factures en double supprimé')
  const pageSrc=readFileSync(new URL('./app/page.jsx',import.meta.url),'utf8')
  assert.ok(pageSrc.includes('tb.sa.search.'),'recherche sauvegardée par rubrique')
  const cssSrc=readFileSync(new URL('./app/globals.css',import.meta.url),'utf8')
  assert.ok(cssSrc.includes('.night .studio>.studioTop'),'bandeau supérieur lisible en mode sombre')
+}
+
+// --- Derniers défauts du retest ciblé ---
+{
+ const consoleSrc=readFileSync(new URL('./app/Console.jsx',import.meta.url),'utf8')
+ const cssSrc=readFileSync(new URL('./app/globals.css',import.meta.url),'utf8')
+ // 1. Exports : un par rubrique et par format, libellés sans ambiguïté
+ for(const label of ['Exporter tous les paiements (CSV)','Exporter tous les paiements (PDF)',
+  'Exporter toutes les factures (CSV)','Exporter toutes les factures (PDF)',
+  'Exporter les boutiques (CSV)','Exporter tout le journal (CSV)','Exporter tout le journal (PDF)',
+  'Cette facture (PDF)','Ce reçu (PDF)'])
+  assert.ok(consoleSrc.includes(label),'export clair : '+label)
+ for(const label of ['Exporter tous les paiements (CSV)','Exporter tous les paiements (PDF)',
+  'Exporter toutes les factures (CSV)','Exporter toutes les factures (PDF)',
+  'Exporter tout le journal (CSV)','Exporter tout le journal (PDF)'])
+  assert.equal(consoleSrc.split(label).length-1,1,'export unique : '+label)
+ assert.ok(!consoleSrc.includes("btn('Exporter',"),'pas d’export sans libellé précis')
+ assert.ok(!consoleSrc.includes('Exporter le journal'),'pas d’export journal en double dans Sécurité')
+ // Statistiques et tableau de bord ne réexportent pas les paiements
+ assert.equal((consoleSrc.match(/exportMoney\(\)/g)||[]).length,1,'export paiements seulement dans Paiements')
+ // 2. Fiche depuis le tableau de bord : filtre cible effacé
+ assert.ok(consoleSrc.includes("localStorage.removeItem('tb.sa.filter.'+idx)"),'fiche sans filtre hérité')
+ assert.ok(consoleSrc.includes("link('Fiche',()=>goTo(1,x.name))"),'fiche tableau de bord via goTo')
+ assert.ok(consoleSrc.includes("link('Voir toutes les boutiques',()=>goTo(1,''))"),'voir toutes sans filtre')
+ // 3. Sélection en lot réinitialisée après écriture
+ assert.ok(consoleSrc.includes('useEffect(()=>{SEL([])},[d.audit.length,raw?.rev])'),
+  'sélection réinitialisée après action')
+ // 4. Campagne : boutique affichée = boutique enregistrée
+ assert.ok(consoleSrc.includes('defaultValue={shops.some(([id])=>id===x?.sid)?x.sid:(shops[0]?.[0]||\'\')}'),
+  'select boutique initialisé sur la valeur affichée')
+ assert.ok(consoleSrc.includes('c’est elle qui sera enregistrée'),'boutique choisie annoncée')
+ {const sim3=asSuperadmin();let v3=sim3()
+  v3=sim3({op:'campaign',sid:'techzone',title:'Campagne TECHZONE retest',place:'En tête du marché',
+   start:v3.today,end:v3.today,rate:50000,active:true})
+  const ad3=v3.ads.find(x=>x.title==='Campagne TECHZONE retest')
+  assert.ok(ad3&&ad3.sid==='techzone','campagne rattachée à la boutique choisie : '+ad3?.sid)}
+ // 5. Mode sombre hors bandeau : modale, KPI, graphique
+ for(const marker of ['.night form{','.night .metrics b{','.night .spark small{',
+  '.night .chart{','.night .warning{','.night .chip.amber{'])
+  assert.ok(cssSrc.includes(marker),'mode sombre lisible : '+marker)
+ // 6. Filtre publicité exact, avertissement unique, doublons regroupés
+ assert.ok(consoleSrc.includes("choose(['En attente','En cours','Programmée','En pause','Terminée','Refusée'])"),
+  'filtre publicité par état affiché exact')
+ assert.ok(!consoleSrc.includes("choose(['En attente','Validée','Refusée'])"),
+  'plus de filtre Validée fourre-tout')
+ assert.ok(consoleSrc.includes('doublons anciens regroupés'),'anciennes relances regroupées et expliquées')
+ assert.ok(!consoleSrc.includes('Je confirme une nouvelle relance malgré le doublon'),
+  'avertissement relance non répété')
+ // Anciennes relances strictement identiques nettoyées à la réparation
+ {const sim4=asSuperadmin();let v4=sim4()
+  const bill4=v4.bills.find(x=>x.status==='À payer'&&!v4.reminders.some(r=>r.bill===x.id))||v4.bills.find(x=>x.status==='À payer');assert.ok(bill4)
+  v4=sim4({op:'remind',id:bill4.id,confirmDuplicate:true})
+  const n4=v4.reminders.filter(x=>x.bill===bill4.id).length
+  assert.ok(n4>=1,'relance préparée pour doublon exact')
+  // Le moteur refuse un doublon non confirmé, sans mutation
+  assert.throws(()=>sim4({op:'remind',id:bill4.id}),/Relance déjà préparée/)
+  assert.equal(sim4().reminders.filter(x=>x.bill===bill4.id).length,n4,'doublon exact non empilé')}
 }
 
 console.log('OK • Superadmin A-Z : vue sans interne, tableau de bord, file À traiter, création guidée, demandes, cycle de vie, forfaits/factures/paiements, publicités, promotions, notifications, tickets, personnel, journal, sauvegardes, recherche, persistance et migration')

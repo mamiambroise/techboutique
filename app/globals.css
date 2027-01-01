@@ -124,3 +124,34 @@ summary{cursor:pointer}
 .night .studioTop span{color:#cfe8df}
 .night .studioTop a{color:#8ff0d2;text-decoration:underline}
 @media(max-width:800px){.studio .studioTop span{display:block;width:100%;order:3}}
+
+/* Mode sombre Superadmin : modales, KPI et graphiques lisibles.
+   La modale de suspension et les Statistiques restaient quasi
+   illisibles (fond blanc, textes clairs, libellés sombres). */
+.night form{background:#192a40;color:#f4f7fd;border:1px solid #38506b}
+.night form :is(h2,h3,p,small,label,legend){color:#e8f1f6}
+.night :is(.overlay,.shade){background:#050d1acc}
+.night :is(input,select,textarea){background-color:#243c53;color:#edfaff;border-color:#405b73}
+.night select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='none' stroke='%23a9c2d8' stroke-width='2' d='M4 7l6 6 6-6'/%3E%3C/svg%3E")}
+.night :is(.ghost,.link){background-color:#243c53;color:#bfe9dc}
+.night .warning{background:#4a3512;color:#ffe2ae}
+.night .warning :is(p,small,label){color:#ffe2ae}
+.night .chip{background:#173f38;color:#8ff0d2}
+.night .chip.amber{background:#4a3512;color:#ffd28a}
+.night .metrics section>div{color:#d4e4ef}
+.night .metrics b{color:#ffffff}
+.night .metrics small{color:#b9cbdd}
+.night .ico{background:#173f38;color:#8ff0d2}
+.night .spark{background:repeating-linear-gradient(to top,transparent 0 37px,#2b425c 37px 38px)}
+.night .spark small{background:transparent;color:#b9cbdd}
+.night .spark b{color:#ffffff}
+.night .chart{background:repeating-linear-gradient(#2b425c 0 1px,transparent 1px 25%)}
+.night .chart small{color:#b9cbdd}
+.night :is(.row,.storeline,.taskrow){border-color:#2b425c}
+.night .taskrow{background:transparent;color:#e8f1f6}
+.night .message{background:#223850;color:#e8f1f6}
+.night fieldset{border-color:#405b73}
+.night :is(.search,.box){background:#192a40;color:#f4f7fd;border-color:#38506b}
+.night .search input{background:transparent;color:#edfaff}
+.night .tiles article :is(h3,b,small){color:#e8f1f6}
+.night code{color:#8ff0d2}

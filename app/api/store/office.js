@@ -113,6 +113,11 @@ export function setup(d){
     p.no=candidate}
    payUsed.add(p.no)}}
  for(const x of o.reminders){for(const k of ['id','bill','sid','shop','no','at','by','text','channel'])x[k]=str(x[k]);x.amount=num(x.amount)}
+ // Relances anciennes strictement identiques (même identifiant, ou
+ // même facture + même texte + même instant) : un seul exemplaire.
+ // Une relance confirmée plus tard a un instant différent : elle
+ // est conservée et regroupée à l'affichage avec explication.
+ {const seen=new Set();o.reminders=o.reminders.filter(x=>{const keys=[x.id,[x.bill,x.text,x.at].join('~')].filter(Boolean);if(keys.some(k=>seen.has(k)))return false;keys.forEach(k=>seen.add(k));return true})}
  for(const x of o.templates){x.id=str(x.id);x.title=str(x.title);x.text=str(x.text)}
  if(!o.security||typeof o.security!=='object'||Array.isArray(o.security))o.security={sessions:[],alerts:[],mfa:false,alertOnLogin:true}
  o.security.sessions=(Array.isArray(o.security.sessions)?o.security.sessions:[]).filter(x=>x&&typeof x==='object')

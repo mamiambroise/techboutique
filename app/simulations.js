@@ -971,6 +971,7 @@ export function repairSimData(d){
    ['payments',x=>x.ref||x.id],
    ['ads',x=>x.title?(x.sid||'')+'~'+x.title+'~'+(x.start||'')+'~'+(x.end||''):x.id],
    ['tickets',x=>x.title?(x.sid||'')+'~'+x.title+'~'+(Array.isArray(x.messages)?x.messages.map(m=>m?.text||'').join('|'):''):x.id],
+   ['reminders',x=>[x.bill||'',x.text||'',x.at||''].join('~')],
    ['team',x=>x.email||x.id],['profiles',x=>x.email||x.id]]){
    if(Array.isArray(d.office[field])){
     const before=d.office[field].length
